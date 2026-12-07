@@ -716,6 +716,10 @@ class DatabaseMigrationManager
         }
 
         $body = !empty($cleanTables) ? $this->exportTablesSeedSQL($dbName, $cleanTables) : '';
+        $singletonSql = $this->exportSingletonCounterInitializersSQL($dbName);
+        if ($singletonSql !== '') {
+            $body = (trim($body) !== '' ? rtrim($body) . "\n\n" : '') . $singletonSql;
+        }
 
         $lines = [];
         $lines[] = "-- ============================================================";
@@ -979,6 +983,10 @@ class DatabaseMigrationManager
             $seedBody = '';
             if (!empty($seedTables)) {
                 $seedBody .= $this->exportTablesSeedSQL($sourceDb, $seedTables);
+            }
+            $singletonSql = $this->exportSingletonCounterInitializersSQL($sourceDb);
+            if ($singletonSql !== '') {
+                $seedBody .= ($seedBody !== '' ? "\n" : '') . $singletonSql;
             }
             if ($customSeedSql !== '') {
                 $seedBody .= "\n-- ---- Custom Seed SQL ----\n"
@@ -1324,13 +1332,62 @@ class DatabaseMigrationManager
         return $value;
     }
 
+    private function exportSingletonCounterInitializersSQL(string $dbName): string
+    {
+        $allowedTables = $this->getTables($dbName);
+        $colsByTable = $this->getAllColumnsByTable($dbName, $this->pdo);
+
+        $singletons = [
+            'audio_counter' => ['id' => 1, 'next_audio' => 1],
+            'frame_counter' => ['id' => 1, 'next_frame' => 1],
+            'video_counter' => ['id' => 1, 'next_video' => 1],
+        ];
+
+        $lines = [];
+        foreach ($singletons as $table => $defaults) {
+            if (!in_array($table, $allowedTables, true)) {
+                continue;
+            }
+            $cols = [];
+            $vals = [];
+            foreach (($colsByTable[$table] ?? []) as $colMeta) {
+                if (stripos((string)($colMeta['EXTRA'] ?? ''), 'GENERATED') !== false) {
+                    continue;
+                }
+                $cName = $colMeta['COLUMN_NAME'];
+                if (array_key_exists($cName, $defaults)) {
+                    $cols[] = "`{$cName}`";
+                    $vals[] = (string)$defaults[$cName];
+                } elseif ($colMeta['IS_NULLABLE'] === 'NO' && $colMeta['COLUMN_DEFAULT'] === null) {
+                    $cols[] = "`{$cName}`";
+                    $vals[] = '1';
+                }
+            }
+            if (empty($cols)) {
+                continue;
+            }
+            if (empty($lines)) {
+                $lines[] = "-- Singleton counter initializers (idempotent: initializes to 1 only if empty)";
+            }
+            $colList = implode(', ', $cols);
+            $valList = implode(', ', $vals);
+            $lines[] = "INSERT INTO `{$table}` ({$colList}) SELECT {$valList} FROM DUAL WHERE NOT EXISTS (SELECT 1 FROM `{$table}`);";
+        }
+
+        if (!empty($lines)) {
+            $lines[] = "";
+        }
+        return implode("\n", $lines);
+    }
+
     private function exportTablesSeedSQL(string $dbName, array $tables): string
     {
         $allowedTables = $this->getTables($dbName);
         $colsByTable = $this->getAllColumnsByTable($dbName, $this->pdo);
         $lines = [];
+        $singletonCounters = ['audio_counter', 'frame_counter', 'video_counter'];
         foreach ($tables as $table) {
-            if (!in_array($table, $allowedTables, true)) {
+            if (!in_array($table, $allowedTables, true) || in_array($table, $singletonCounters, true)) {
                 continue;
             }
 

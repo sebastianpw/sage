@@ -1,7 +1,7 @@
 -- ============================================================
 -- SAGE Idempotent Seed Update SQL
 -- Source DB : starlight_guardians_nu
--- Generated : 2026-12-07 13:49:50 UTC
+-- Generated : 2026-12-07 14:01:39 UTC
 -- ============================================================
 
 SET FOREIGN_KEY_CHECKS = 0;
@@ -1999,5 +1999,10 @@ INSERT INTO `sketch_categories` (`id`, `name`, `description`, `created_at`) VALU
 INSERT INTO `sketch_categories` (`id`, `name`, `description`, `created_at`) VALUES ('4', 'STANDARD_COVERAGE', 'The Dialogue Engine. Universal cinematic techniques for character interaction, conversation, and clear narrative action. (Standard IDs)', '2026-01-27 10:57:54') ON DUPLICATE KEY UPDATE `name` = VALUES(`name`), `description` = VALUES(`description`), `created_at` = VALUES(`created_at`);
 INSERT INTO `sketch_categories` (`id`, `name`, `description`, `created_at`) VALUES ('5', 'COMPOSITIONAL_ARTS', 'The Visual Mood. Shots relying on lighting, geometry, contrast, and abstract framing to create emotional atmosphere. (Standard IDs)', '2026-01-27 10:57:54') ON DUPLICATE KEY UPDATE `name` = VALUES(`name`), `description` = VALUES(`description`), `created_at` = VALUES(`created_at`);
 INSERT INTO `sketch_categories` (`id`, `name`, `description`, `created_at`) VALUES ('6', 'ENVIRONMENTAL_SCOPE', 'The World Builder. Establishing shots, camera movement, and techniques to reveal scale, location, and geography. (Standard IDs)', '2026-01-27 10:57:54') ON DUPLICATE KEY UPDATE `name` = VALUES(`name`), `description` = VALUES(`description`), `created_at` = VALUES(`created_at`);
+
+-- Singleton counter initializers (idempotent: initializes to 1 only if empty)
+INSERT INTO `audio_counter` (`id`, `next_audio`) SELECT 1, 1 FROM DUAL WHERE NOT EXISTS (SELECT 1 FROM `audio_counter`);
+INSERT INTO `frame_counter` (`id`, `next_frame`) SELECT 1, 1 FROM DUAL WHERE NOT EXISTS (SELECT 1 FROM `frame_counter`);
+INSERT INTO `video_counter` (`next_video`) SELECT 1 FROM DUAL WHERE NOT EXISTS (SELECT 1 FROM `video_counter`);
 
 SET FOREIGN_KEY_CHECKS = 1;
