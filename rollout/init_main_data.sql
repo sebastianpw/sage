@@ -1,7 +1,7 @@
 -- ============================================================
 -- SAGE Idempotent Seed Update SQL
 -- Source DB : starlight_guardians_nu
--- Generated : 2026-12-07 13:23:36 UTC
+-- Generated : 2026-12-07 13:30:31 UTC
 -- ============================================================
 
 SET FOREIGN_KEY_CHECKS = 0;
@@ -1991,5 +1991,13 @@ INSERT INTO `shot_types` (`id`, `name`, `created_at`) VALUES ('14', 'TWO_SHOT', 
 INSERT INTO `shot_types` (`id`, `name`, `created_at`) VALUES ('15', 'ACTION', '2026-01-21 09:30:52') ON DUPLICATE KEY UPDATE `name` = VALUES(`name`), `created_at` = VALUES(`created_at`);
 INSERT INTO `shot_types` (`id`, `name`, `created_at`) VALUES ('16', 'MONTAGE', '2026-01-21 09:30:52') ON DUPLICATE KEY UPDATE `name` = VALUES(`name`), `created_at` = VALUES(`created_at`);
 INSERT INTO `shot_types` (`id`, `name`, `created_at`) VALUES ('17', 'FOCUS_SHIFT', '2026-01-21 09:30:52') ON DUPLICATE KEY UPDATE `name` = VALUES(`name`), `created_at` = VALUES(`created_at`);
+
+-- Seed rows for `sketch_categories` (6 rows)
+INSERT INTO `sketch_categories` (`id`, `name`, `description`, `created_at`) VALUES ('1', 'NARRATIVE_CORE', 'The Storyteller. Fundamental grammar of anime controlling pacing, focus, and internal psychology. (Vol 1-8)', '2026-01-27 10:51:41') ON DUPLICATE KEY UPDATE `name` = VALUES(`name`), `description` = VALUES(`description`), `created_at` = VALUES(`created_at`);
+INSERT INTO `sketch_categories` (`id`, `name`, `description`, `created_at`) VALUES ('2', 'STYLIZED_ART', 'The Artist. Breaks reality with exaggeration, genre tropes, avant-garde distortion, and visual flair. (Vol 9-14)', '2026-01-27 10:51:41') ON DUPLICATE KEY UPDATE `name` = VALUES(`name`), `description` = VALUES(`description`), `created_at` = VALUES(`created_at`);
+INSERT INTO `sketch_categories` (`id`, `name`, `description`, `created_at`) VALUES ('3', 'CINEMATIC_REALISM', 'The Photographer. Mimics physical cameras, optics, natural light, texture, and high-budget immersion. (Vol 15-22)', '2026-01-27 10:51:41') ON DUPLICATE KEY UPDATE `name` = VALUES(`name`), `description` = VALUES(`description`), `created_at` = VALUES(`created_at`);
+INSERT INTO `sketch_categories` (`id`, `name`, `description`, `created_at`) VALUES ('4', 'STANDARD_COVERAGE', 'The Dialogue Engine. Universal cinematic techniques for character interaction, conversation, and clear narrative action. (Standard IDs)', '2026-01-27 10:57:54') ON DUPLICATE KEY UPDATE `name` = VALUES(`name`), `description` = VALUES(`description`), `created_at` = VALUES(`created_at`);
+INSERT INTO `sketch_categories` (`id`, `name`, `description`, `created_at`) VALUES ('5', 'COMPOSITIONAL_ARTS', 'The Visual Mood. Shots relying on lighting, geometry, contrast, and abstract framing to create emotional atmosphere. (Standard IDs)', '2026-01-27 10:57:54') ON DUPLICATE KEY UPDATE `name` = VALUES(`name`), `description` = VALUES(`description`), `created_at` = VALUES(`created_at`);
+INSERT INTO `sketch_categories` (`id`, `name`, `description`, `created_at`) VALUES ('6', 'ENVIRONMENTAL_SCOPE', 'The World Builder. Establishing shots, camera movement, and techniques to reveal scale, location, and geography. (Standard IDs)', '2026-01-27 10:57:54') ON DUPLICATE KEY UPDATE `name` = VALUES(`name`), `description` = VALUES(`description`), `created_at` = VALUES(`created_at`);
 
 SET FOREIGN_KEY_CHECKS = 1;

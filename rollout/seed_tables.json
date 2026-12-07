@@ -49,7 +49,8 @@
         "poses",
         "prompt_globals",
         "prompt_negative_globals",
-        "shot_types"
+        "shot_types",
+        "sketch_categories"
     ],
     "checked": [
         "sage_settings",
@@ -101,7 +102,8 @@
         "poses",
         "prompt_globals",
         "prompt_negative_globals",
-        "shot_types"
+        "shot_types",
+        "sketch_categories"
     ],
-    "updated_at": "2026-12-07T13:23:21Z"
+    "updated_at": "2026-12-07T13:30:18Z"
 }
