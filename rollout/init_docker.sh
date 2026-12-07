@@ -248,6 +248,7 @@ echo "Structure and data imports finished."
 
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 git config --system --add safe.directory "$REPO_ROOT" 2>/dev/null || true
+git -C "$REPO_ROOT" config core.filemode false 2>/dev/null || true
 if id www-data >/dev/null 2>&1; then
     echo "Setting www-data ownership on $REPO_ROOT for web self-updater..."
     chown -R www-data:www-data "$REPO_ROOT"

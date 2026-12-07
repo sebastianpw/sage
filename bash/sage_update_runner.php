@@ -178,9 +178,9 @@ if ($isPostPhase) {
 // =========================================================================
 // PHASE 1: PRE-RESET (Safety checks, lock acquisition, git fetch + reset)
 // =========================================================================
-$dirty = trim((string)shell_exec("git status --porcelain 2>/dev/null"));
+$dirty = trim((string)shell_exec("git status --porcelain --untracked-files=no 2>/dev/null"));
 if ($dirty !== '') {
-    out("[-] ABORT: Uncommitted changes detected in working tree. Refusing to run git reset.");
+    out("[-] ABORT: Uncommitted changes detected in working tree:\n" . $dirty);
     @unlink($startingFile);
     write_update_status(false, 'Dirty working tree');
     exit(1);

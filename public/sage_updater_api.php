@@ -89,7 +89,7 @@ function check_update_safety(string $dir): array {
         ];
     }
 
-    $statusRes = run_git_cmd($dir, 'status --porcelain');
+    $statusRes = run_git_cmd($dir, 'status --porcelain --untracked-files=no');
     if (!$statusRes['ok']) {
         return [
             'allowed' => false,
@@ -99,9 +99,11 @@ function check_update_safety(string $dir): array {
     }
 
     if ($statusRes['output'] !== '') {
+        $lines = array_slice(explode("\n", $statusRes['output']), 0, 5);
+        $preview = implode(', ', array_map('trim', $lines));
         return [
             'allowed' => false,
-            'reason'  => '🔒 Dev Protection: Local uncommitted code changes detected.',
+            'reason'  => "🔒 Dev Protection: Local uncommitted changes ({$preview}).",
             'branch'  => $configuredBranch !== '' ? $configuredBranch : ($branch ?: 'main'),
         ];
     }
