@@ -99,13 +99,23 @@ function check_update_safety(string $dir): array {
     }
 
     if ($statusRes['output'] !== '') {
-        $lines = array_slice(explode("\n", $statusRes['output']), 0, 5);
-        $preview = implode(', ', array_map('trim', $lines));
-        return [
-            'allowed' => false,
-            'reason'  => "🔒 Dev Protection: Local uncommitted changes ({$preview}).",
-            'branch'  => $configuredBranch !== '' ? $configuredBranch : ($branch ?: 'main'),
-        ];
+        $dirtyLines = array_values(array_filter(
+            explode("\n", $statusRes['output']),
+            function($line) {
+                $t = trim($line);
+                if ($t === '') return false;
+                if (preg_match('/(?:^|\s)\.env(?:\.local)?$/', $t)) return false;
+                return true;
+            }
+        ));
+        if (!empty($dirtyLines)) {
+            $preview = implode(', ', array_map('trim', array_slice($dirtyLines, 0, 5)));
+            return [
+                'allowed' => false,
+                'reason'  => "🔒 Dev Protection: Local uncommitted changes ({$preview}).",
+                'branch'  => $configuredBranch !== '' ? $configuredBranch : ($branch ?: 'main'),
+            ];
+        }
     }
 
     if ($configuredBranch !== '') {

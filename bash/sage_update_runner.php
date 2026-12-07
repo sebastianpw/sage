@@ -178,9 +178,18 @@ if ($isPostPhase) {
 // =========================================================================
 // PHASE 1: PRE-RESET (Safety checks, lock acquisition, git fetch + reset)
 // =========================================================================
-$dirty = trim((string)shell_exec("git status --porcelain --untracked-files=no 2>/dev/null"));
-if ($dirty !== '') {
-    out("[-] ABORT: Uncommitted changes detected in working tree:\n" . $dirty);
+$dirtyRaw = trim((string)shell_exec("git status --porcelain --untracked-files=no 2>/dev/null"));
+$dirtyLines = array_values(array_filter(
+    $dirtyRaw !== '' ? explode("\n", $dirtyRaw) : [],
+    function($line) {
+        $t = trim($line);
+        if ($t === '') return false;
+        if (preg_match('/(?:^|\s)\.env(?:\.local)?$/', $t)) return false;
+        return true;
+    }
+));
+if (!empty($dirtyLines)) {
+    out("[-] ABORT: Uncommitted changes detected in working tree:\n" . implode("\n", $dirtyLines));
     @unlink($startingFile);
     write_update_status(false, 'Dirty working tree');
     exit(1);
@@ -257,8 +266,14 @@ if ($localHash === $remoteHash) {
     out("[i] Code is already at latest commit: " . substr($localHash, 0, 7));
 } else {
     out("[+] Updating codebase from " . substr($localHash, 0, 7) . " to " . substr($remoteHash, 0, 7) . "...");
+    $envPath = $projectDir . '/.env.local';
+    $envBackup = is_file($envPath) ? @file_get_contents($envPath) : null;
     exec("git reset --hard " . escapeshellarg("origin/{$branch}") . " 2>&1", $resetOut, $resetRet);
     foreach ($resetOut as $line) out("  " . $line);
+    if ($envBackup !== null && $envBackup !== false) {
+        @file_put_contents($envPath, $envBackup);
+        out("  [i] Preserved local .env.local configuration.");
+    }
     if ($resetRet !== 0) {
         out("[-] ABORT: git reset --hard failed with exit code {$resetRet}.");
         write_update_status(false, 'git reset failed');

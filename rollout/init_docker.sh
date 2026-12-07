@@ -137,13 +137,15 @@ chmod 777 "$KAGGLE_TOKEN_DIR" 2>/dev/null || true
 export KAGGLE_CONFIG_DIR="$KAGGLE_TOKEN_DIR"
 
 
-# install zrok
-curl -LO https://github.com/openziti/zrok/releases/download/v1.1.10/zrok_1.1.10_linux_amd64.tar.gz
-
-tar -xzf zrok_1.1.10_linux_amd64.tar.gz
-
-mv zrok /usr/local/bin/
-chmod +x /usr/local/bin/zrok
+# install zrok in /tmp so pyapi/ stays clean
+(
+  cd /tmp
+  curl -fsSLO https://github.com/openziti/zrok/releases/download/v1.1.10/zrok_1.1.10_linux_amd64.tar.gz
+  tar -xzf zrok_1.1.10_linux_amd64.tar.gz zrok
+  mv zrok /usr/local/bin/
+  chmod +x /usr/local/bin/zrok
+  rm -f zrok_1.1.10_linux_amd64.tar.gz
+)
 
 # install chroma vector db
 ("$SCRIPT_DIR/init_chroma.sh")
