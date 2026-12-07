@@ -349,6 +349,30 @@ html, body {
   display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: wrap;
 }
 
+/* Tree Picker inside Doc Modal */
+.doc-picker-tree-wrap {
+  flex: 1; min-height: 220px; max-height: 52vh; overflow-y: auto; padding: 6px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+}
+.doc-tree-node {
+  display: flex; align-items: center; gap: 6px; padding: 5px 8px; cursor: pointer;
+  user-select: none; transition: background 0.1s; font-size: 0.76rem; border-radius: 4px; margin: 1px 0;
+  font-family: var(--mono);
+}
+.doc-tree-node:hover { background: var(--card-hover); }
+.doc-tree-node input[type=checkbox] { width: 14px; height: 14px; accent-color: var(--teal); cursor: pointer; flex-shrink: 0; margin: 0; }
+.doc-tree-node input[type=checkbox]:indeterminate { opacity: 0.7; }
+.doc-node-toggle {
+  width: 16px; height: 16px; display: flex; align-items: center; justify-content: center;
+  flex-shrink: 0; font-size: 0.65rem; color: var(--text-dim); cursor: pointer; border-radius: 3px;
+  transition: transform 0.15s;
+}
+.doc-node-toggle.open { transform: rotate(90deg); }
+.doc-node-label { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+.doc-tree-node.is-folder > .doc-node-label { font-weight: 700; color: var(--teal); }
+.doc-tree-children { display: none; }
+.doc-tree-children.open { display: block; }
+
 .toast-box { position: fixed; bottom: 18px; right: 18px; z-index: 9999; display: flex; flex-direction: column; gap: 6px; pointer-events: none; }
 .toast { padding: 8px 14px; border-radius: var(--radius); background: var(--card); border: 1px solid var(--teal); font-family: var(--mono); font-size: 0.74rem; color: var(--text); box-shadow: 0 4px 20px rgba(0,0,0,0.45); pointer-events: all; }
 .toast.error { border-color: var(--red); color: var(--red); }
@@ -427,7 +451,7 @@ html, body {
               </div>
             </div>
             <div style="font-size:0.78rem;color:var(--text);">
-              Generate, download, or write your leading dev DB to <code>rollout/init_main_structure.sql</code> (full structure) and <code>rollout/init_main_data.sql</code> (idempotent seed data) for Docker builds and the GitHub Updater.
+              Generate, download, or write your leading dev DB to <code>rollout/init_main_structure.sql</code> (full structure) and <code>rollout/init_main_data.sql</code> (idempotent seed data &amp; selected MD documentations) for Docker builds and the GitHub Updater.
             </div>
           </div>
 
@@ -435,7 +459,7 @@ html, body {
             <div class="st-section-title">1. Source &amp; Seed Table Selection</div>
             <div class="f-group">
               <div class="f-label-row"><label class="f-label" for="pubSourceDb">Source Database (Leading Dev DB)</label></div>
-              <select id="pubSourceDb" class="f-select">
+              <select id="pubSourceDb" class="f-select" onchange="DBM.onSourceDbChange()">
                 <?php foreach ($databases as $db): ?>
                   <option value="<?= htmlspecialchars($db, ENT_QUOTES, 'UTF-8') ?>" <?= $db === $currentDb ? 'selected' : '' ?>>
                     <?= htmlspecialchars($db, ENT_QUOTES, 'UTF-8') ?><?= $db === $currentDb ? ' (current)' : '' ?>
@@ -446,13 +470,25 @@ html, body {
 
             <div class="f-group">
               <div class="f-label-row">
-                <label class="f-label">Include Idempotent Seed Rows (→ rollout/init_main_data.sql)</label>
+                <label class="f-label">Include Idempotent Seed Tables (→ rollout/init_main_data.sql)</label>
                 <button type="button" class="f-attach-btn" onclick="DBM.openSeedTablesModal()" title="Configure &amp; add seed data table sources">
-                  <i class="bi bi-plus-lg"></i> Add
+                  <i class="bi bi-plus-lg"></i> Add Tables
                 </button>
               </div>
               <div class="seed-checks" id="pkgSeedChecks">
                 <span style="font-family:var(--mono);font-size:0.72rem;color:var(--text-dim);">Loading saved seed sources...</span>
+              </div>
+            </div>
+
+            <div class="f-group">
+              <div class="f-label-row">
+                <label class="f-label">Seed Documentation Articles (→ rollout/init_main_data.sql)</label>
+                <button type="button" class="f-attach-btn" onclick="DBM.openDocPickerModal()" title="Select specific documentation articles to include in seed data">
+                  <i class="bi bi-journal-text"></i> Pick Docs
+                </button>
+              </div>
+              <div class="seed-checks" id="pkgDocChecks">
+                <span style="font-family:var(--mono);font-size:0.72rem;color:var(--text-dim);">No documentation articles selected — click "Pick Docs" to select.</span>
               </div>
             </div>
 
@@ -611,7 +647,7 @@ html, body {
   </main>
 </div>
 
-<!-- Seed Data Table Sources Modal -->
+<!-- Table Sources Modal -->
 <div class="st-modal-overlay" id="seedTablesModal" onclick="if(event.target===this) DBM.closeSeedTablesModal()">
   <div class="st-modal" style="max-width:700px;">
     <div class="st-modal-header">
@@ -644,14 +680,54 @@ html, body {
   </div>
 </div>
 
+<!-- Documentation Articles Picker Modal -->
+<div class="st-modal-overlay" id="docPickerModal" onclick="if(event.target===this) DBM.closeDocPickerModal()">
+  <div class="st-modal" style="max-width:760px;">
+    <div class="st-modal-header">
+      <div class="st-modal-title">
+        <i class="bi bi-journal-text"></i> <span>Seed Documentation Articles</span>
+        <span class="chip running" id="docModalDbBadge" style="margin-left:4px;"></span>
+      </div>
+      <button type="button" class="st-modal-close" onclick="DBM.closeDocPickerModal()"><i class="bi bi-x-lg"></i></button>
+    </div>
+    <div style="padding:10px 16px;border-bottom:1px solid var(--border);background:var(--card);display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+      <input type="text" id="docPickerSearch" class="f-input" style="flex:1;min-width:180px;" placeholder="Search docs by ID, title or content..." oninput="DBM.debounceDocSearch()">
+      <span id="docSearchSpinner" style="display:none;font-size:0.8rem;color:var(--teal);"><i class="spinner-inline"></i></span>
+      <button type="button" class="btn-sec" onclick="DBM.docPickerToggleAll(true)">Select All</button>
+      <button type="button" class="btn-sec" onclick="DBM.docPickerToggleAll(false)">Clear</button>
+      <button type="button" class="btn-sec" onclick="DBM.refreshDocPickerTree()" title="Reload documentation tree"><i class="bi bi-arrow-clockwise"></i></button>
+    </div>
+    <div class="st-modal-body" style="display:flex;flex-direction:column;gap:8px;">
+      <div style="font-family:var(--mono);font-size:0.68rem;color:var(--text-dim);">
+        Select specific documentation articles to include in <code>rollout/init_main_data.sql</code>. All selected articles and their category references are exported with safe escaping.
+      </div>
+      <div class="doc-picker-tree-wrap" id="docPickerTreeWrap">
+        <div style="font-family:var(--mono);font-size:0.75rem;color:var(--text-dim);padding:14px;text-align:center;">Loading tree…</div>
+      </div>
+    </div>
+    <div class="st-modal-footer">
+      <span style="flex:1;font-family:var(--mono);font-size:0.74rem;color:var(--text-dim);" id="docPickerCount">0 selected</span>
+      <button type="button" class="btn-sec" onclick="DBM.closeDocPickerModal()">Cancel</button>
+      <button type="button" id="btnSaveDocPicker" class="btn-launch" style="flex:none;min-width:170px;padding:9px 16px;" onclick="DBM.saveAndApplyDocPicker()">
+        <i class="bi bi-check2-circle"></i> Save &amp; Apply
+      </button>
+    </div>
+  </div>
+</div>
+
 <div class="toast-box" id="toastBox"></div>
 
 <script>
 const DBM = {
   activeTab: 'rollout',
-  seedConfig: { sources: [], checked: [] },
+  seedConfig: { sources: [], checked: [], doc_ids: [], doc_titles: {} },
   seedModalTables: [],
   seedModalChecked: new Set(),
+
+  docTreeRaw: [],
+  docTreeChecked: new Set(),
+  docSearchTimer: null,
+
   currentComparison: null,
   currentStatements: null,
 
@@ -707,7 +783,8 @@ const DBM = {
   closeMenu() {
     const dd = document.getElementById('stMenuDropdown');
     const btn = document.getElementById('btnStudioMenu');
-    if (dd) dd.classList.remove('open');
+    if (!dd) return;
+    dd.classList.remove('open');
     if (btn) btn.setAttribute('aria-expanded', 'false');
   },
 
@@ -718,6 +795,10 @@ const DBM = {
     if (tab === 'rollout') {
       this.loadRolloutInfo();
     }
+  },
+
+  onSourceDbChange() {
+    this.refreshSeedModalTables();
   },
 
   attachSqlFile(fieldId) {
@@ -802,9 +883,12 @@ const DBM = {
       if (data.status === 'ok' && data.config) {
         this.seedConfig = {
           sources: Array.isArray(data.config.sources) ? data.config.sources : [],
-          checked: Array.isArray(data.config.checked) ? data.config.checked : []
+          checked: Array.isArray(data.config.checked) ? data.config.checked : [],
+          doc_ids: Array.isArray(data.config.doc_ids) ? data.config.doc_ids.map(Number) : [],
+          doc_titles: (typeof data.config.doc_titles === 'object' && data.config.doc_titles !== null) ? data.config.doc_titles : {}
         };
         this.renderSeedChips();
+        this.renderDocChips();
       }
     } catch (e) {}
   },
@@ -815,7 +899,7 @@ const DBM = {
     const sources = this.seedConfig.sources || [];
     const checkedSet = new Set(this.seedConfig.checked || []);
     if (!sources.length) {
-      wrap.innerHTML = '<span style="font-family:var(--mono);font-size:0.72rem;color:var(--text-dim);">No seed tables configured — click "+ Add" to select tables.</span>';
+      wrap.innerHTML = '<span style="font-family:var(--mono);font-size:0.72rem;color:var(--text-dim);">No seed tables configured — click "+ Add Tables" to select tables.</span>';
       return;
     }
     wrap.innerHTML = sources.map(tbl => {
@@ -830,15 +914,41 @@ const DBM = {
     }).join('');
   },
 
+  renderDocChips() {
+    const wrap = document.getElementById('pkgDocChecks');
+    if (!wrap) return;
+    const docIds = this.seedConfig.doc_ids || [];
+    if (!docIds.length) {
+      wrap.innerHTML = '<span style="font-family:var(--mono);font-size:0.72rem;color:var(--text-dim);">No documentation articles selected — click "Pick Docs" to select.</span>';
+      return;
+    }
+    wrap.innerHTML = docIds.map(id => {
+      const title = this.seedConfig.doc_titles?.[id] || `Doc #${id}`;
+      return `
+        <label class="seed-chip">
+          <i class="bi bi-file-earmark-text" style="color:var(--teal);"></i>
+          <span title="#${id}: ${this.esc(title)}"><strong>#${id}</strong> ${this.esc(title)}</span>
+          <button type="button" class="seed-chip-del" title="Remove document from seed data" onclick="event.preventDefault(); event.stopPropagation(); DBM.removeSeedDoc(${id})">&times;</button>
+        </label>
+      `;
+    }).join('');
+  },
+
   async persistSeedConfig(showToast = false) {
     try {
       const data = await this.apiPost('save_seed_table_config', {
         sources: this.seedConfig.sources,
-        checked: this.seedConfig.checked
+        checked: this.seedConfig.checked,
+        doc_ids: this.seedConfig.doc_ids
       });
       if (data.status === 'ok' && data.config) {
-        this.seedConfig = data.config;
-        if (showToast) this.toast('Seed table configuration saved', 'info');
+        this.seedConfig.sources = data.config.sources || [];
+        this.seedConfig.checked = data.config.checked || [];
+        this.seedConfig.doc_ids = data.config.doc_ids || [];
+        if (data.config.doc_titles) {
+          this.seedConfig.doc_titles = data.config.doc_titles;
+        }
+        if (showToast) this.toast('Seed configuration saved', 'info');
       } else if (data.message) {
         this.toast('Save failed: ' + data.message, 'error');
       }
@@ -859,6 +969,13 @@ const DBM = {
     await this.persistSeedConfig(true);
   },
 
+  async removeSeedDoc(id) {
+    this.seedConfig.doc_ids = (this.seedConfig.doc_ids || []).filter(i => Number(i) !== Number(id));
+    this.renderDocChips();
+    await this.persistSeedConfig(true);
+  },
+
+  // ── TABLE SOURCES MODAL ──
   async openSeedTablesModal() {
     const db = document.getElementById('pubSourceDb').value;
     document.getElementById('seedModalDbBadge').textContent = db || 'DB';
@@ -963,11 +1080,275 @@ const DBM = {
     }
   },
 
+  // ── DOCUMENTATION PICKER MODAL ──
+  async openDocPickerModal() {
+    const db = document.getElementById('pubSourceDb').value;
+    document.getElementById('docModalDbBadge').textContent = db || 'DB';
+    document.getElementById('docPickerSearch').value = '';
+    document.getElementById('docPickerModal').classList.add('open');
+
+    this.docTreeChecked = new Set((this.seedConfig.doc_ids || []).map(id => 'd_' + id));
+    await this.refreshDocPickerTree();
+  },
+
+  closeDocPickerModal() {
+    document.getElementById('docPickerModal').classList.remove('open');
+    document.getElementById('docPickerSearch').value = '';
+  },
+
+  async refreshDocPickerTree() {
+    const db = document.getElementById('pubSourceDb').value;
+    const wrap = document.getElementById('docPickerTreeWrap');
+    wrap.innerHTML = '<div style="font-family:var(--mono);font-size:0.75rem;color:var(--text-dim);padding:14px;text-align:center;"><span class="spinner-inline"></span> Loading documentation tree from ' + this.esc(db) + '...</div>';
+
+    try {
+      const res = await this.apiPost('get_doc_tree', { db_name: db });
+      if (res.status !== 'ok') throw new Error(res.message || 'Failed to load docs');
+
+      this.docTreeRaw = [];
+      this.docTreeRaw.push({ id: 'c_0', parent: '#', text: 'Uncategorized', type: 'folder' });
+
+      (res.categories || []).forEach(c => {
+        this.docTreeRaw.push({ id: 'c_' + c.id, parent: '#', text: c.name, type: 'folder' });
+      });
+
+      (res.docs || []).forEach(d => {
+        const catId = d.category_id ? 'c_' + d.category_id : 'c_0';
+        this.docTreeRaw.push({ id: 'd_' + d.id, parent: catId, text: d.name, type: 'node', doc_id: Number(d.id) });
+        if (!this.seedConfig.doc_titles) this.seedConfig.doc_titles = {};
+        this.seedConfig.doc_titles[Number(d.id)] = d.name;
+      });
+
+      // Sync checked state with parent folders
+      (this.seedConfig.doc_ids || []).forEach(id => {
+        this.docPickerSyncAncestors('d_' + id);
+      });
+
+      this.renderDocTree(null);
+    } catch (e) {
+      wrap.innerHTML = `<div style="color:var(--red);font-family:var(--mono);font-size:0.75rem;padding:12px;">${this.esc(e.message)}</div>`;
+    }
+  },
+
+  renderDocTree(hits = null) {
+    const wrap = document.getElementById('docPickerTreeWrap');
+    const childMap = {};
+    this.docTreeRaw.forEach(n => {
+      if (!childMap[n.parent]) childMap[n.parent] = [];
+      childMap[n.parent].push(n);
+    });
+    wrap.innerHTML = this.buildDocLevel('#', childMap, 0, hits);
+    this.updateDocPickerCount();
+  },
+
+  getDescendantDocs(folderId, childMap) {
+    const docs = [];
+    const children = childMap[folderId] || [];
+    children.forEach(n => {
+      if (n.type === 'node') docs.push(n.doc_id);
+      if (n.type === 'folder') docs.push(...this.getDescendantDocs(n.id, childMap));
+    });
+    return docs;
+  },
+
+  buildDocLevel(parentId, childMap, depth, hits) {
+    const children = childMap[parentId] || [];
+    if (!children.length) return '';
+    const indent = depth * 14;
+    let html = '';
+
+    children.forEach(node => {
+      const isFolder = node.type === 'folder';
+      const jsId = node.id;
+      const checked = this.docTreeChecked.has(jsId);
+      const hasKids = !!(childMap[jsId] && childMap[jsId].length);
+      const icon = isFolder
+        ? '<i class="bi bi-folder-fill" style="color:var(--amber);"></i>'
+        : '<i class="bi bi-file-earmark-text" style="color:var(--teal);"></i>';
+
+      let isVisible = true;
+      let labelHtml = isFolder
+        ? this.esc(node.text)
+        : `<span style="color:var(--teal);font-weight:700;margin-right:5px;">#${node.doc_id}</span>${this.esc(node.text)}`;
+      let excerptHtml = '';
+
+      if (hits !== null) {
+        if (isFolder) {
+          const descendantDocs = this.getDescendantDocs(jsId, childMap);
+          isVisible = descendantDocs.some(dId => hits[dId]);
+        } else {
+          if (hits[node.doc_id]) {
+            isVisible = true;
+            labelHtml = `<span style="color:var(--teal);font-weight:700;margin-right:5px;">#${node.doc_id}</span>${hits[node.doc_id].name_hl}`;
+            if (hits[node.doc_id].excerpt) {
+              excerptHtml = `<div style="font-size:0.7rem; color:var(--text-dim); margin-top:2px; margin-bottom:6px; margin-left:26px; padding-left:8px; border-left:2px solid var(--teal);">${hits[node.doc_id].excerpt}</div>`;
+            }
+          } else {
+            isVisible = false;
+          }
+        }
+      }
+
+      if (!isVisible) return;
+
+      const isOpenClass = (isFolder && hasKids && hits !== null) ? 'open' : '';
+      const toggleBtn = (isFolder && hasKids)
+        ? `<span class="doc-node-toggle ${isOpenClass}" onclick="DBM.docPickerToggleFolder('${jsId}', this)"><i class="bi bi-chevron-right"></i></span>`
+        : `<span style="width:16px;display:inline-block;flex-shrink:0;"></span>`;
+
+      html += `
+        <div style="display:flex; flex-direction:column;">
+          <div class="doc-tree-node ${isFolder ? 'is-folder' : 'is-node'}"
+               style="padding-left:${8 + indent}px;"
+               data-jid="${jsId}">
+            ${toggleBtn}
+            <input type="checkbox" ${checked ? 'checked' : ''} onchange="DBM.docPickerCheck('${jsId}', this.checked)">
+            <span style="font-size:0.85rem;display:flex;align-items:center;">${icon}</span>
+            <span class="doc-node-label">${labelHtml}</span>
+          </div>
+          ${excerptHtml ? `<div style="padding-left:${8 + indent + 24}px;">${excerptHtml}</div>` : ''}
+        </div>`;
+
+      if (hasKids) {
+        html += `<div class="doc-tree-children ${isOpenClass}" id="doc-kids-${jsId}">`;
+        html += this.buildDocLevel(jsId, childMap, depth + 1, hits);
+        html += `</div>`;
+      }
+    });
+
+    return html;
+  },
+
+  docPickerToggleFolder(jsId, btn) {
+    const kids = document.getElementById('doc-kids-' + jsId);
+    if (!kids) return;
+    kids.classList.toggle('open');
+    btn.classList.toggle('open');
+  },
+
+  docPickerCheck(jsId, checked) {
+    const ids = this.docPickerDescendants(jsId);
+    ids.forEach(id => {
+      if (checked) this.docTreeChecked.add(id);
+      else this.docTreeChecked.delete(id);
+    });
+    ids.forEach(id => {
+      const el = document.querySelector(`.doc-tree-node[data-jid="${id}"] input[type=checkbox]`);
+      if (el) { el.checked = checked; el.indeterminate = false; }
+    });
+    this.docPickerSyncAncestors(jsId);
+    this.updateDocPickerCount();
+  },
+
+  docPickerDescendants(jsId) {
+    const result = [jsId];
+    const queue = [jsId];
+    while (queue.length) {
+      const cur = queue.shift();
+      this.docTreeRaw.filter(n => n.parent === cur).forEach(n => {
+        result.push(n.id);
+        queue.push(n.id);
+      });
+    }
+    return result;
+  },
+
+  docPickerSyncAncestors(jsId) {
+    const node = this.docTreeRaw.find(n => n.id === jsId);
+    if (!node || !node.parent || node.parent === '#') return;
+    const parentJid = node.parent;
+    const siblings = this.docTreeRaw.filter(n => n.parent === parentJid);
+    const allChecked = siblings.every(s => this.docTreeChecked.has(s.id));
+    const noneChecked = siblings.every(s => !this.docTreeChecked.has(s.id));
+    const el = document.querySelector(`.doc-tree-node[data-jid="${parentJid}"] input[type=checkbox]`);
+    if (el) {
+      if (allChecked) {
+        el.checked = true; el.indeterminate = false;
+        this.docTreeChecked.add(parentJid);
+      } else if (noneChecked) {
+        el.checked = false; el.indeterminate = false;
+        this.docTreeChecked.delete(parentJid);
+      } else {
+        el.checked = false; el.indeterminate = true;
+        this.docTreeChecked.delete(parentJid);
+      }
+    }
+    this.docPickerSyncAncestors(parentJid);
+  },
+
+  docPickerToggleAll(state) {
+    if (state) {
+      this.docTreeRaw.forEach(n => this.docTreeChecked.add(n.id));
+    } else {
+      this.docTreeChecked.clear();
+    }
+    const q = (document.getElementById('docPickerSearch')?.value || '').trim();
+    if (q === '') { this.renderDocTree(null); } else { this.docSearch(); }
+  },
+
+  updateDocPickerCount() {
+    const count = this.docTreeRaw.filter(n => n.type === 'node' && this.docTreeChecked.has(n.id)).length;
+    const total = this.docTreeRaw.filter(n => n.type === 'node').length;
+    const el = document.getElementById('docPickerCount');
+    if (el) el.textContent = `${count} of ${total} documentation article(s) selected`;
+  },
+
+  debounceDocSearch() {
+    clearTimeout(this.docSearchTimer);
+    this.docSearchTimer = setTimeout(() => this.docSearch(), 280);
+  },
+
+  async docSearch() {
+    const q = (document.getElementById('docPickerSearch')?.value || '').trim();
+    if (q === '') {
+      this.renderDocTree(null);
+      return;
+    }
+    const db = document.getElementById('pubSourceDb').value;
+    const spinner = document.getElementById('docSearchSpinner');
+    if (spinner) spinner.style.display = 'inline-block';
+
+    try {
+      const res = await this.apiPost('search_docs', { db_name: db, q: q });
+      if (spinner) spinner.style.display = 'none';
+      if (res.status === 'ok') {
+        const hitMap = {};
+        (res.hits || []).forEach(h => hitMap[h.id] = h);
+        this.renderDocTree(hitMap);
+      }
+    } catch (e) {
+      if (spinner) spinner.style.display = 'none';
+    }
+  },
+
+  async saveAndApplyDocPicker() {
+    const btn = document.getElementById('btnSaveDocPicker');
+    const orig = btn.innerHTML;
+    btn.innerHTML = '<span class="spinner-inline"></span> Saving...';
+    btn.disabled = true;
+
+    try {
+      const selectedDocIds = this.docTreeRaw
+        .filter(n => n.type === 'node' && this.docTreeChecked.has(n.id))
+        .map(n => Number(n.doc_id));
+
+      this.seedConfig.doc_ids = selectedDocIds;
+      await this.persistSeedConfig(false);
+      this.renderDocChips();
+      this.closeDocPickerModal();
+      this.toast(`Saved & applied (${selectedDocIds.length} seed doc(s))`, 'info');
+    } finally {
+      btn.innerHTML = orig;
+      btn.disabled = false;
+    }
+  },
+
   buildPublishPayload(writeStructure, writeSeed) {
     const seedTables = Array.from(document.querySelectorAll('.pkg-seed-cb:checked')).map(el => el.value);
     const payload = {
       source_db: document.getElementById('pubSourceDb').value,
       seed_tables: seedTables,
+      seed_doc_ids: this.seedConfig.doc_ids || [],
       custom_seed_sql: document.getElementById('pubCustomSeedSql').value,
       include_modify_column: document.getElementById('pubIncludeModify').checked,
       write_to_repo: !!(writeStructure && writeSeed),
@@ -997,7 +1378,7 @@ const DBM = {
         const seedSql = ro.seed_update_sql || '';
 
         document.getElementById('rolloutPreviewCard').style.display = 'block';
-        document.getElementById('rolloutPreviewStats').textContent = `${ro.diff_engine} · ${stmts.length} diff(s)`;
+        document.getElementById('rolloutPreviewStats').textContent = `${ro.diff_engine} · ${stmts.length} diff(s) · ${(ro.stats?.seed_docs || 0)} doc(s)`;
         document.getElementById('rolloutDiffCountChip').textContent = stmts.length;
         document.getElementById('pubStructureSqlText').value = structSql;
         document.getElementById('pubSeedSqlText').value = seedSql;
@@ -1074,7 +1455,6 @@ const DBM = {
     const sql = document.getElementById('pubSeedSqlText').value;
     if (sql) this.downloadBlob(sql, 'init_main_data.sql');
   },
-
 
   // ── 2. PARALLEL SYNC ───────────────────────────────────────────────────
   resetParallel() {
@@ -1263,7 +1643,11 @@ document.addEventListener('click', (e) => {
   if (wrap && !wrap.contains(e.target)) DBM.closeMenu();
 });
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') { DBM.closeMenu(); DBM.closeSeedTablesModal(); }
+  if (e.key === 'Escape') {
+    DBM.closeMenu();
+    DBM.closeSeedTablesModal();
+    DBM.closeDocPickerModal();
+  }
 });
 document.addEventListener('DOMContentLoaded', () => DBM.init());
 </script>

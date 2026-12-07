@@ -40,7 +40,6 @@ try {
             handlePublishRollout();
             break;
 
-
         case 'list_db_tables':
             handleListDbTables();
             break;
@@ -51,6 +50,14 @@ try {
 
         case 'save_seed_table_config':
             handleSaveSeedTableConfig();
+            break;
+
+        case 'get_doc_tree':
+            handleGetDocTree();
+            break;
+
+        case 'search_docs':
+            handleSearchDocs();
             break;
 
         default:
@@ -228,12 +235,95 @@ function handleSaveSeedTableConfig() {
     $input = json_decode(file_get_contents('php://input'), true) ?: [];
     $sources = is_array($input['sources'] ?? null) ? $input['sources'] : [];
     $checked = is_array($input['checked'] ?? null) ? $input['checked'] : [];
+    $docIds = is_array($input['doc_ids'] ?? null) ? $input['doc_ids'] : [];
 
     $mgr = new DatabaseMigrationManager($pdo, $fileLogger);
-    $config = $mgr->saveSeedTableConfig($sources, $checked);
+    $config = $mgr->saveSeedTableConfig($sources, $checked, $docIds);
 
     echo json_encode([
         'status' => 'ok',
         'config' => $config,
     ]);
+}
+
+function handleGetDocTree() {
+    global $spw;
+
+    $input = json_decode(file_get_contents('php://input'), true) ?: [];
+    $dbName = trim((string)($input['db_name'] ?? $_GET['db_name'] ?? ''));
+    if ($dbName === '') {
+        $dbName = $spw->getDbName();
+    }
+
+    $targetPdo = $spw->getPDOForDatabase($dbName);
+
+    $cats = [];
+    $docs = [];
+    try {
+        $stmtCats = $targetPdo->query("SELECT id, name FROM `{$dbName}`.`documentation_categories` ORDER BY name ASC");
+        $cats = $stmtCats ? $stmtCats->fetchAll(PDO::FETCH_ASSOC) : [];
+    } catch (\Throwable $e) {}
+
+    try {
+        $stmtDocs = $targetPdo->query("SELECT id, name, category_id FROM `{$dbName}`.`documentations` WHERE is_active = 1 ORDER BY id DESC");
+        $docs = $stmtDocs ? $stmtDocs->fetchAll(PDO::FETCH_ASSOC) : [];
+    } catch (\Throwable $e) {}
+
+    echo json_encode([
+        'status' => 'ok',
+        'categories' => $cats,
+        'docs' => $docs,
+    ]);
+}
+
+function handleSearchDocs() {
+    global $spw;
+
+    $input = json_decode(file_get_contents('php://input'), true) ?: [];
+    $dbName = trim((string)($input['db_name'] ?? $_GET['db_name'] ?? ''));
+    $q = trim((string)($input['q'] ?? $_GET['q'] ?? ''));
+    if ($dbName === '') {
+        $dbName = $spw->getDbName();
+    }
+
+    $targetPdo = $spw->getPDOForDatabase($dbName);
+
+    if ($q === '') {
+        echo json_encode(['status' => 'ok', 'hits' => []]);
+        return;
+    }
+
+    $term = '%' . $q . '%';
+    if (is_numeric($q)) {
+        $stmt = $targetPdo->prepare("SELECT id, name, content FROM `{$dbName}`.`documentations` WHERE is_active = 1 AND (id = ? OR name LIKE ? OR content LIKE ?)");
+        $stmt->execute([(int)$q, $term, $term]);
+    } else {
+        $stmt = $targetPdo->prepare("SELECT id, name, content FROM `{$dbName}`.`documentations` WHERE is_active = 1 AND (name LIKE ? OR content LIKE ?)");
+        $stmt->execute([$term, $term]);
+    }
+    $results = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+    $hits = [];
+    foreach ($results as $r) {
+        $nameHit = htmlspecialchars($r['name']);
+        $nameHit = preg_replace("/(" . preg_quote($q, '/') . ")/i", "<mark style='background:rgba(245,158,11,0.4); color:inherit; border-radius:2px; padding:0 2px;'>$1</mark>", $nameHit);
+
+        $excerpt = '';
+        $snippet = strip_tags($r['content'] ?? '');
+        $pos = stripos($snippet, $q);
+        if ($pos !== false) {
+            $start = max(0, $pos - 40);
+            $snippetSub = mb_substr($snippet, $start, 100);
+            $snippetSub = htmlspecialchars($snippetSub);
+            $snippetSub = preg_replace("/(" . preg_quote($q, '/') . ")/i", "<mark style='background:rgba(245,158,11,0.4); color:inherit; border-radius:2px; padding:0 2px;'>$1</mark>", $snippetSub);
+            $excerpt = '...' . $snippetSub . '...';
+        }
+
+        $hits[] = [
+            'id' => (int)$r['id'],
+            'name_hl' => $nameHit,
+            'excerpt' => $excerpt
+        ];
+    }
+    echo json_encode(['status' => 'ok', 'hits' => $hits]);
 }

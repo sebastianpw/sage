@@ -705,7 +705,7 @@ class DatabaseMigrationManager
         return implode("\n", $lines);
     }
 
-    public function generateFullSeedSQL(string $dbName, array $tables): string
+    public function generateFullSeedSQL(string $dbName, array $tables, array $docIds = []): string
     {
         $cleanTables = [];
         foreach ($tables as $t) {
@@ -716,6 +716,13 @@ class DatabaseMigrationManager
         }
 
         $body = !empty($cleanTables) ? $this->exportTablesSeedSQL($dbName, $cleanTables) : '';
+        if (!empty($docIds)) {
+            $docSql = $this->exportDocsSeedSQL($dbName, $docIds);
+            if ($docSql !== '') {
+                $body = (trim($body) !== '' ? rtrim($body) . "\n\n" : '') . $docSql;
+            }
+        }
+
         $singletonSql = $this->exportSingletonCounterInitializersSQL($dbName);
         if ($singletonSql !== '') {
             $body = (trim($body) !== '' ? rtrim($body) . "\n\n" : '') . $singletonSql;
@@ -726,6 +733,7 @@ class DatabaseMigrationManager
         $lines[] = "-- Full Seed Data Rollout SQL";
         $lines[] = "-- Database : {$dbName}";
         $lines[] = "-- Tables   : " . (!empty($cleanTables) ? implode(', ', $cleanTables) : '(none)');
+        $lines[] = "-- Docs     : " . (!empty($docIds) ? count($docIds) . " selected" : '(none)');
         $lines[] = "-- Generated: " . gmdate('Y-m-d H:i:s') . " UTC";
         $lines[] = "-- ============================================================";
         $lines[] = "";
@@ -736,7 +744,7 @@ class DatabaseMigrationManager
             $lines[] = rtrim($body);
             $lines[] = "";
         } else {
-            $lines[] = "-- (No rows found in selected seed tables)";
+            $lines[] = "-- (No rows found in selected seed tables or documentation articles)";
             $lines[] = "";
         }
         $lines[] = "SET FOREIGN_KEY_CHECKS = 1;";
@@ -917,7 +925,7 @@ class DatabaseMigrationManager
      * Preview or publish the GitHub rollout baseline:
      * - Compares source_db against rollout/init_main_structure.sql (via ShadowDB with parser fallback)
      * - Produces rollout/init_main_structure.sql (canonical structure)
-     * - Produces rollout/seed_update.sql (idempotent seed rows + optional custom SQL)
+     * - Produces rollout/init_main_data.sql (idempotent seed rows, docs + optional custom SQL)
      */
     public function publishRolloutBaseline(array $options): array
     {
@@ -928,6 +936,7 @@ class DatabaseMigrationManager
         }
 
         $seedTables      = is_array($options['seed_tables'] ?? null) ? $options['seed_tables'] : [];
+        $seedDocIds      = is_array($options['seed_doc_ids'] ?? null) ? array_values(array_filter(array_map('intval', $options['seed_doc_ids']), fn($id) => $id > 0)) : [];
         $customSeedSql   = trim((string)($options['custom_seed_sql'] ?? ''));
         $overrideStructSql = $options['override_structure_sql'] ?? null;
         $overrideSeedSql   = $options['override_seed_sql'] ?? null;
@@ -984,6 +993,12 @@ class DatabaseMigrationManager
             if (!empty($seedTables)) {
                 $seedBody .= $this->exportTablesSeedSQL($sourceDb, $seedTables);
             }
+            if (!empty($seedDocIds)) {
+                $docSql = $this->exportDocsSeedSQL($sourceDb, $seedDocIds);
+                if ($docSql !== '') {
+                    $seedBody .= ($seedBody !== '' ? "\n" : '') . $docSql;
+                }
+            }
             $singletonSql = $this->exportSingletonCounterInitializersSQL($sourceDb);
             if ($singletonSql !== '') {
                 $seedBody .= ($seedBody !== '' ? "\n" : '') . $singletonSql;
@@ -1020,6 +1035,7 @@ class DatabaseMigrationManager
             'missing_views'          => count($differences['missing_views'] ?? []),
             'altered_views'          => count($differences['altered_views'] ?? []),
             'seed_tables'            => array_values($seedTables),
+            'seed_docs'              => count($seedDocIds),
         ];
 
         $writtenFiles = [];
@@ -1055,7 +1071,7 @@ class DatabaseMigrationManager
     }
 
     /**
-     * Apply rollout/seed_update.sql to $targetDb.
+     * Apply rollout/init_main_data.sql to $targetDb.
      */
     public function applySeedUpdateFile(string $targetDb, bool $dryRun = false): array
     {
@@ -1180,6 +1196,7 @@ class DatabaseMigrationManager
         $defaults = [
             'sources' => ['sage_settings', 'sage_task_wrappers', 'scheduled_tasks', 'agent_tools', 'agent_recipes'],
             'checked' => [],
+            'doc_ids' => [],
         ];
 
         if (!is_file($configPath)) {
@@ -1211,14 +1228,38 @@ class DatabaseMigrationManager
             }
         }
 
+        $docIds = [];
+        if (isset($decoded['doc_ids']) && is_array($decoded['doc_ids'])) {
+            foreach ($decoded['doc_ids'] as $id) {
+                $id = (int)$id;
+                if ($id > 0 && !in_array($id, $docIds, true)) {
+                    $docIds[] = $id;
+                }
+            }
+        }
+
+        $docTitles = [];
+        if (!empty($docIds)) {
+            try {
+                $placeholders = implode(',', array_fill(0, count($docIds), '?'));
+                $stmt = $this->pdo->prepare("SELECT id, name FROM documentations WHERE id IN ({$placeholders})");
+                $stmt->execute($docIds);
+                while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
+                    $docTitles[(int)$row['id']] = $row['name'];
+                }
+            } catch (\Throwable $e) {}
+        }
+
         return [
-            'sources' => $sources,
-            'checked' => $checked,
+            'sources'    => $sources,
+            'checked'    => $checked,
+            'doc_ids'    => $docIds,
+            'doc_titles' => $docTitles,
             'updated_at' => $decoded['updated_at'] ?? null,
         ];
     }
 
-    public function saveSeedTableConfig(array $sources, array $checked): array
+    public function saveSeedTableConfig(array $sources, array $checked, array $docIds = []): array
     {
         $projectRoot = defined('PROJECT_ROOT') ? PROJECT_ROOT : dirname(__DIR__, 2);
         $rolloutDir = $projectRoot . '/rollout';
@@ -1245,9 +1286,19 @@ class DatabaseMigrationManager
             }
         }
 
+        $cleanDocIds = [];
+        foreach ($docIds as $id) {
+            $id = (int)$id;
+            if ($id > 0 && !in_array($id, $cleanDocIds, true)) {
+                $cleanDocIds[] = $id;
+            }
+        }
+        sort($cleanDocIds);
+
         $payload = [
             'sources'    => $cleanSources,
             'checked'    => $cleanChecked,
+            'doc_ids'    => $cleanDocIds,
             'updated_at' => gmdate('Y-m-d\TH:i:s\Z'),
         ];
 
@@ -1257,6 +1308,18 @@ class DatabaseMigrationManager
         }
         @chmod($configPath, 0664);
 
+        $docTitles = [];
+        if (!empty($cleanDocIds)) {
+            try {
+                $placeholders = implode(',', array_fill(0, count($cleanDocIds), '?'));
+                $stmt = $this->pdo->prepare("SELECT id, name FROM documentations WHERE id IN ({$placeholders})");
+                $stmt->execute($cleanDocIds);
+                while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
+                    $docTitles[(int)$row['id']] = $row['name'];
+                }
+            } catch (\Throwable $e) {}
+        }
+        $payload['doc_titles'] = $docTitles;
 
         return $payload;
     }
@@ -1380,6 +1443,121 @@ class DatabaseMigrationManager
         return implode("\n", $lines);
     }
 
+    public function exportDocsSeedSQL(string $dbName, array $docIds): string
+    {
+        $cleanDocIds = array_values(array_filter(array_map('intval', $docIds), fn($id) => $id > 0));
+        if (empty($cleanDocIds)) {
+            return '';
+        }
+
+        try {
+            $pdo = SpwBase::getInstance()->getPDOForDatabase($dbName);
+        } catch (\Throwable $e) {
+            $pdo = $this->pdo;
+        }
+
+        $tables = $this->getTables($dbName, $pdo);
+        if (!in_array('documentations', $tables, true)) {
+            return '';
+        }
+
+        $colsByTable = $this->getAllColumnsByTable($dbName, $pdo);
+        $docColsMeta = $colsByTable['documentations'] ?? [];
+        $cols = [];
+        foreach ($docColsMeta as $colMeta) {
+            if (stripos((string)($colMeta['EXTRA'] ?? ''), 'GENERATED') !== false) {
+                continue;
+            }
+            $cols[] = $colMeta['COLUMN_NAME'];
+        }
+        if (empty($cols)) {
+            return '';
+        }
+
+        $placeholders = implode(',', array_fill(0, count($cleanDocIds), '?'));
+        $selectCols = implode(', ', array_map(fn($c) => "`{$c}`", $cols));
+        $stmt = $pdo->prepare("SELECT {$selectCols} FROM `{$dbName}`.`documentations` WHERE id IN ({$placeholders}) ORDER BY id ASC");
+        $stmt->execute($cleanDocIds);
+        $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+        if (empty($rows)) {
+            return '';
+        }
+
+        $lines = [];
+
+        // Check and export referenced documentation_categories first to ensure integrity
+        if (in_array('documentation_categories', $tables, true)) {
+            $catIds = [];
+            foreach ($rows as $r) {
+                if (!empty($r['category_id']) && (int)$r['category_id'] > 0) {
+                    $catIds[(int)$r['category_id']] = true;
+                }
+            }
+            $catIds = array_keys($catIds);
+            if (!empty($catIds)) {
+                $catPlaceholders = implode(',', array_fill(0, count($catIds), '?'));
+                $catColsMeta = $colsByTable['documentation_categories'] ?? [];
+                $catCols = [];
+                foreach ($catColsMeta as $cm) {
+                    if (stripos((string)($cm['EXTRA'] ?? ''), 'GENERATED') !== false) {
+                        continue;
+                    }
+                    $catCols[] = $cm['COLUMN_NAME'];
+                }
+                if (!empty($catCols)) {
+                    $catSelect = implode(', ', array_map(fn($c) => "`{$c}`", $catCols));
+                    $catStmt = $pdo->prepare("SELECT {$catSelect} FROM `{$dbName}`.`documentation_categories` WHERE id IN ({$catPlaceholders}) ORDER BY id ASC");
+                    $catStmt->execute($catIds);
+                    $catRows = $catStmt->fetchAll(PDO::FETCH_ASSOC);
+                    if (!empty($catRows)) {
+                        $lines[] = "-- Categories for seed documentations (" . count($catRows) . " categories)";
+                        $catUpdateCols = array_filter($catCols, fn($c) => $c !== 'id');
+                        $catUpdateClause = implode(', ', array_map(fn($c) => "`{$c}` = VALUES(`{$c}`)", $catUpdateCols));
+                        foreach ($catRows as $crow) {
+                            $cvals = array_map(function($v) use ($pdo) {
+                                if ($v === null) return 'NULL';
+                                return $pdo->quote((string)$v);
+                            }, array_values($crow));
+                            $cvalList = implode(', ', $cvals);
+                            if ($catUpdateClause !== '') {
+                                $lines[] = "INSERT INTO `documentation_categories` ({$catSelect}) VALUES ({$cvalList}) ON DUPLICATE KEY UPDATE {$catUpdateClause};";
+                            } else {
+                                $lines[] = "INSERT IGNORE INTO `documentation_categories` ({$catSelect}) VALUES ({$cvalList});";
+                            }
+                        }
+                        $lines[] = "";
+                    }
+                }
+            }
+        }
+
+        $lines[] = "-- Seed documentation articles (" . count($rows) . " docs)";
+        $colList = $selectCols;
+        $updateCols = array_filter($cols, fn($c) => $c !== 'id');
+        $updateClause = implode(', ', array_map(fn($c) => "`{$c}` = VALUES(`{$c}`)", $updateCols));
+        $rewrites = $this->getRolloutPathRewrites();
+
+        foreach ($rows as $row) {
+            $vals = array_map(function($v) use ($rewrites, $pdo) {
+                if ($v === null) {
+                    return 'NULL';
+                }
+                $str = !empty($rewrites) ? $this->rewriteSeedPathValue((string)$v, $rewrites) : (string)$v;
+                return $pdo->quote($str);
+            }, array_values($row));
+            $valList = implode(', ', $vals);
+            if ($updateClause !== '') {
+                $lines[] = "INSERT INTO `documentations` ({$colList}) VALUES ({$valList}) ON DUPLICATE KEY UPDATE {$updateClause};";
+            } else {
+                $lines[] = "INSERT IGNORE INTO `documentations` ({$colList}) VALUES ({$valList});";
+            }
+        }
+        $lines[] = "";
+
+        return implode("\n", $lines);
+    }
+
     private function exportTablesSeedSQL(string $dbName, array $tables): string
     {
         $allowedTables = $this->getTables($dbName);
@@ -1492,13 +1670,23 @@ class DatabaseMigrationManager
             }
 
             if ($ch === "'" && !$inDouble && !$inBacktick) {
-                $escaped = ($i > 0 && $sql[$i - 1] === '\\');
-                if (!$escaped) {
+                $numBs = 0;
+                $k = $i - 1;
+                while ($k >= 0 && $sql[$k] === '\\') {
+                    $numBs++;
+                    $k--;
+                }
+                if ($numBs % 2 === 0) {
                     $inSingle = !$inSingle;
                 }
             } elseif ($ch === '"' && !$inSingle && !$inBacktick) {
-                $escaped = ($i > 0 && $sql[$i - 1] === '\\');
-                if (!$escaped) {
+                $numBs = 0;
+                $k = $i - 1;
+                while ($k >= 0 && $sql[$k] === '\\') {
+                    $numBs++;
+                    $k--;
+                }
+                if ($numBs % 2 === 0) {
                     $inDouble = !$inDouble;
                 }
             } elseif ($ch === '`' && !$inSingle && !$inDouble) {

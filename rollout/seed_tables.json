@@ -105,5 +105,8 @@
         "shot_types",
         "sketch_categories"
     ],
-    "updated_at": "2026-12-07T13:30:18Z"
+    "doc_ids": [
+        1616
+    ],
+    "updated_at": "2026-12-07T17:24:33Z"
 }
