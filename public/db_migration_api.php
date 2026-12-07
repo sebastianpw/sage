@@ -145,11 +145,15 @@ function handleExecuteMigration() {
 }
 
 function handleGetRolloutInfo() {
+    global $pdo, $fileLogger;
+
     $canonicalPath = DatabaseMigrationManager::resolveCanonicalStructurePath();
     $seedPath = PROJECT_ROOT . '/rollout/init_main_data.sql';
 
     $structExists = file_exists($canonicalPath);
     $seedExists = file_exists($seedPath);
+
+    $mgr = new DatabaseMigrationManager($pdo, $fileLogger);
 
     echo json_encode([
         'status' => 'ok',
@@ -165,6 +169,7 @@ function handleGetRolloutInfo() {
             'size'        => $seedExists ? filesize($seedPath) : 0,
             'modified_at' => $seedExists ? gmdate('Y-m-d H:i:s', filemtime($seedPath)) . ' UTC' : null,
         ],
+        'path_rewrites' => $mgr->getRolloutPathRewrites(),
     ]);
 }
 

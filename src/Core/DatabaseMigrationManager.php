@@ -1253,6 +1253,77 @@ class DatabaseMigrationManager
         return $payload;
     }
 
+    public function getRolloutPathRewrites(): array
+    {
+        $rewrites = [];
+        $rolloutRoot = trim((string)($_ENV['SAGE_ROLLOUT_PROJECT_ROOT'] ?? getenv('SAGE_ROLLOUT_PROJECT_ROOT') ?: ''));
+        $rolloutRoot = rtrim($rolloutRoot, '/');
+
+        if ($rolloutRoot !== '') {
+            $devRaw = trim((string)($_ENV['SAGE_DEV_PROJECT_ROOT'] ?? getenv('SAGE_DEV_PROJECT_ROOT') ?: ''));
+            $candidates = [];
+            if ($devRaw !== '') {
+                foreach (explode(',', $devRaw) as $p) {
+                    $p = rtrim(trim($p), '/');
+                    if ($p !== '') $candidates[] = $p;
+                }
+            } else {
+                $projRoot = defined('PROJECT_ROOT') ? rtrim((string)PROJECT_ROOT, '/') : rtrim(dirname(__DIR__, 2), '/');
+                if ($projRoot !== '') $candidates[] = $projRoot;
+                $realRoot = @realpath($projRoot);
+                if ($realRoot && rtrim($realRoot, '/') !== $projRoot) {
+                    $candidates[] = rtrim($realRoot, '/');
+                }
+            }
+
+            foreach (array_unique($candidates) as $from) {
+                if ($from !== '' && $from !== $rolloutRoot) {
+                    $rewrites[$from] = $rolloutRoot;
+                }
+            }
+        }
+
+        $extraMap = trim((string)($_ENV['SAGE_ROLLOUT_PATH_MAP'] ?? getenv('SAGE_ROLLOUT_PATH_MAP') ?: ''));
+        if ($extraMap !== '') {
+            foreach (preg_split('/[;\n]+/', $extraMap) as $pair) {
+                $pair = trim($pair);
+                if ($pair === '' || strpos($pair, '=>') === false) continue;
+                [$from, $to] = array_map('trim', explode('=>', $pair, 2));
+                $from = rtrim($from, '/');
+                $to = rtrim($to, '/');
+                if ($from !== '' && $to !== '' && $from !== $to) {
+                    $rewrites[$from] = $to;
+                }
+            }
+        }
+
+        // Longest source paths first to avoid partial prefix replacements
+        uksort($rewrites, fn($a, $b) => strlen($b) <=> strlen($a));
+
+        $list = [];
+        foreach ($rewrites as $from => $to) {
+            $list[] = ['from' => $from, 'to' => $to];
+        }
+        return $list;
+    }
+
+    private function rewriteSeedPathValue(string $value, array $rewrites): string
+    {
+        foreach ($rewrites as $rw) {
+            $from = $rw['from'];
+            $to   = $rw['to'];
+            if (strpos($value, $from) !== false) {
+                $value = str_replace($from, $to, $value);
+            }
+            $fromEsc = str_replace('/', '\\/', $from);
+            $toEsc   = str_replace('/', '\\/', $to);
+            if ($fromEsc !== $from && strpos($value, $fromEsc) !== false) {
+                $value = str_replace($fromEsc, $toEsc, $value);
+            }
+        }
+        return $value;
+    }
+
     private function exportTablesSeedSQL(string $dbName, array $tables): string
     {
         $allowedTables = $this->getTables($dbName);
@@ -1285,9 +1356,14 @@ class DatabaseMigrationManager
             $updateCols = array_filter($cols, fn($c) => $c !== 'id');
             $updateClause = implode(', ', array_map(fn($c) => "`{$c}` = VALUES(`{$c}`)", $updateCols));
 
+            $rewrites = $this->getRolloutPathRewrites();
             foreach ($rows as $row) {
-                $vals = array_map(function($v) {
-                    return $v === null ? 'NULL' : $this->pdo->quote((string)$v);
+                $vals = array_map(function($v) use ($rewrites) {
+                    if ($v === null) {
+                        return 'NULL';
+                    }
+                    $str = !empty($rewrites) ? $this->rewriteSeedPathValue((string)$v, $rewrites) : (string)$v;
+                    return $this->pdo->quote($str);
                 }, array_values($row));
                 $valList = implode(', ', $vals);
                 if ($updateClause !== '') {

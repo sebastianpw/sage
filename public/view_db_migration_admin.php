@@ -423,6 +423,7 @@ html, body {
               <div style="display:flex;gap:6px;flex-wrap:wrap;">
                 <span class="chip running" id="rolloutStructBadge">init_main_structure.sql: ...</span>
                 <span class="chip running" id="rolloutSeedBadge">init_main_data.sql: ...</span>
+                <span class="chip warning" id="rolloutRewriteBadge" style="display:none;"></span>
               </div>
             </div>
             <div style="font-size:0.78rem;color:var(--text);">
@@ -778,6 +779,17 @@ const DBM = {
         } else {
           db.textContent = 'init_main_data.sql: missing';
           db.className = 'chip pending';
+        }
+      }
+      const rb = document.getElementById('rolloutRewriteBadge');
+      if (rb) {
+        const rws = Array.isArray(data.path_rewrites) ? data.path_rewrites : [];
+        if (rws.length > 0) {
+          rb.style.display = 'inline-block';
+          rb.textContent = `Path Rewrite: ${rws[0].from} → ${rws[0].to}` + (rws.length > 1 ? ` (+${rws.length - 1})` : '');
+          rb.title = rws.map(r => `${r.from} → ${r.to}`).join('\n');
+        } else {
+          rb.style.display = 'none';
         }
       }
     } catch(e) {}
