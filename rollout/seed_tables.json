@@ -50,7 +50,15 @@
         "prompt_globals",
         "prompt_negative_globals",
         "shot_types",
-        "sketch_categories"
+        "sketch_categories",
+        "splash_templates",
+        "splash_template_roles",
+        "sqlish_op_template_columns",
+        "sqlish_op_templates",
+        "swarmish_templates",
+        "agentish_templates",
+        "bang_page_templates",
+        "bang_fonts"
     ],
     "checked": [
         "sage_settings",
@@ -103,10 +111,18 @@
         "prompt_globals",
         "prompt_negative_globals",
         "shot_types",
-        "sketch_categories"
+        "sketch_categories",
+        "splash_templates",
+        "splash_template_roles",
+        "sqlish_op_template_columns",
+        "sqlish_op_templates",
+        "swarmish_templates",
+        "agentish_templates",
+        "bang_page_templates",
+        "bang_fonts"
     ],
     "doc_ids": [
         1616
     ],
-    "updated_at": "2026-12-07T17:24:33Z"
+    "updated_at": "2026-12-07T18:02:09Z"
 }
