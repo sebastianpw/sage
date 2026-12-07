@@ -431,7 +431,7 @@ class SqlishEngine
      *   run's writeback (e.g. {"episode_id": 42} passed in explicitly by
      *   the caller, such as a WTF step reading a prior step's result).
      */
-    public function runOnce(int $userId, int $templateId, string $sourceText, array $extraContext = [], ?string $title = null): array
+    public function runOnce(int $userId, int $templateId, string $sourceText, array $extraContext = [], ?string $title = null, ?string $modelOverride = null, ?string $fallbackModel = null): array
     {
         $template = $this->getTemplate($userId, $templateId);
         if (!$template) {
@@ -456,12 +456,22 @@ class SqlishEngine
         $stmt->execute([$userId, $templateId, $runTitle, $sourceText, json_encode($extraContext, JSON_UNESCAPED_UNICODE)]);
         $runId = (int)$this->pdo->lastInsertId();
 
+        if (!class_exists('\App\Service\PolliTelemetry', false) && is_file(__DIR__ . '/PolliTelemetry.php')) {
+            require_once __DIR__ . '/PolliTelemetry.php';
+        }
+        $sqTel = false;
+        if (class_exists('\App\Service\PolliTelemetry', false)) {
+            \App\Service\PolliTelemetry::pushContext(['user_id' => $userId, 'module_key' => 'sqlish', 'module_run_id' => (string)$runId, 'sub_ref' => 'extract']);
+            $sqTel = true;
+        }
         try {
-            $items = $this->extractItemsNoRetry($userId, $runId, $templateId, $template, $sourceText, $aiColumns);
+            $items = $this->extractItemsNoRetry($userId, $runId, $templateId, $template, $sourceText, $aiColumns, $modelOverride, $fallbackModel);
         } catch (Exception $e) {
             $this->pdo->prepare("UPDATE sqlish_runs SET status='failed', last_error=?, finished_at=NOW() WHERE id=?")
                 ->execute([$e->getMessage(), $runId]);
             return $this->getRun($userId, $runId);
+        } finally {
+            if ($sqTel) \App\Service\PolliTelemetry::popContext();
         }
 
         $writtenCount = 0;
@@ -491,6 +501,12 @@ class SqlishEngine
         }
 
         $finalStatus = ($failedCount > 0 && $writtenCount === 0) ? 'failed' : 'done';
+        if ($finalStatus === 'failed' && empty($GLOBALS['spw_in_superfish']) && class_exists('\App\Service\SuperfishEngine')) {
+            $sf = new \App\Service\SuperfishEngine();
+            if ($sf->shouldTrigger($userId, 'sqlish', 'on_failure')) {
+                $sf->rescueOrQaSync($userId, 'sqlish', (string)$runId, "Template #{$templateId}", 'on_failure', "Extraction produced zero written items ({$failedCount} failed).", ['template_id' => $templateId, 'items_failed' => $failedCount]);
+            }
+        }
 
         $stmt = $this->pdo->prepare("
             UPDATE sqlish_runs
@@ -523,7 +539,7 @@ class SqlishEngine
      * that as "zero items produced," which is a valid, non-halting
      * outcome, not an exception that stops the run from being recorded.
      */
-    private function extractItemsNoRetry(int $userId, int $runId, int $templateId, array $template, string $sourceText, array $aiColumns): array
+    private function extractItemsNoRetry(int $userId, int $runId, int $templateId, array $template, string $sourceText, array $aiColumns, ?string $modelOverride = null, ?string $fallbackModel = null): array
     {
         $schema = $this->buildJsonSchema($aiColumns);
         $prompt = $this->buildExtractionPrompt($template, $aiColumns, $schema, $sourceText);
@@ -532,13 +548,26 @@ class SqlishEngine
         try {
             $raw = $this->callGenerator($userId, self::EXTRACTOR_CONFIG_ID, [
                 ['role' => 'user', 'content' => $prompt],
-            ]);
+            ], $modelOverride, $fallbackModel);
         } catch (Exception $e) {
             $this->logExtractionAttempt($runId, $userId, $templateId, $sourceText, $schema, '', false, 0, $e->getMessage());
             return [];
         }
 
         $items = $this->parseExtractionOutput($raw);
+        $fbClean = trim((string)$fallbackModel);
+        if ($items === null && $fbClean !== '' && $fbClean !== trim((string)$modelOverride)) {
+            try {
+                $rawFb = $this->callGenerator($userId, self::EXTRACTOR_CONFIG_ID, [
+                    ['role' => 'user', 'content' => $prompt],
+                ], $fbClean, null);
+                $itemsFb = $this->parseExtractionOutput($rawFb);
+                if ($itemsFb !== null) {
+                    $raw = $rawFb;
+                    $items = $itemsFb;
+                }
+            } catch (\Throwable $ignore) {}
+        }
         $ok = $items !== null;
         $count = $ok ? count($items) : 0;
 
@@ -827,7 +856,19 @@ class SqlishEngine
     // AI CALL PLUMBING — identical shape to WrishEngine::callGenerator()
     // ═════════════════════════════════════════════════════════════════════
 
-    private function callGenerator(int $userId, string $configId, array $conversationMessages): string
+    private function isRetryableAiError(string $msg): bool
+    {
+        $ai = $this->spw->getAIProvider();
+        if (method_exists($ai, 'isContentFilterError') && $ai::isContentFilterError($msg)) return true;
+        if (method_exists($ai, 'isTransientError') && $ai::isTransientError($msg)) return true;
+        $l = strtolower($msg);
+        foreach (['422', 'data_inspection_failed', 'inappropriate content', 'content_filter', '429', '502', '503', '504', '408', 'timeout', 'timed out', 'gateway', 'curl'] as $needle) {
+            if (str_contains($l, $needle)) return true;
+        }
+        return false;
+    }
+
+    private function callGenerator(int $userId, string $configId, array $conversationMessages, ?string $modelOverride = null, ?string $fallbackModel = null): string
     {
         $rec = $this->repo->findActiveForUser($configId, $userId);
         if (!$rec) {
@@ -835,29 +876,39 @@ class SqlishEngine
         }
 
         $sysParts = [];
-        if ($rec->systemRole) {
-            $sysParts[] = $rec->systemRole;
-        }
-        if (!empty($rec->instructions)) {
-            $sysParts[] = "═══ RULES & PROTOCOLS ═══\n" . implode("\n\n", $rec->instructions);
-        }
+        if ($rec->systemRole) $sysParts[] = $rec->systemRole;
+        if (!empty($rec->instructions)) $sysParts[] = "═══ RULES & PROTOCOLS ═══\n" . implode("\n\n", $rec->instructions);
 
         $messages = [['role' => 'system', 'content' => implode("\n\n", $sysParts)]];
         foreach ($conversationMessages as $msg) {
-            $messages[] = [
-                'role' => ($msg['role'] === 'user') ? 'user' : 'assistant',
-                'content' => $msg['content'],
-            ];
+            $messages[] = ['role' => ($msg['role'] === 'user') ? 'user' : 'assistant', 'content' => $msg['content']];
         }
 
         $aiOptions = [];
-        if (isset($rec->parameters['temperature'])) {
-            $aiOptions['temperature'] = (float)$rec->parameters['temperature']['default'];
-        }
-        $aiOptions['max_tokens'] = isset($rec->parameters['max_tokens'])
-            ? (int)$rec->parameters['max_tokens']['default']
-            : 16384;
+        if (isset($rec->parameters['temperature'])) $aiOptions['temperature'] = (float)$rec->parameters['temperature']['default'];
+        $aiOptions['max_tokens'] = isset($rec->parameters['max_tokens']) ? (int)$rec->parameters['max_tokens']['default'] : 16384;
 
-        return $this->spw->getAIProvider()->sendMessage($rec->model, $messages, $aiOptions);
+        $primary = !empty($modelOverride) ? trim($modelOverride) : $rec->model;
+        $models = [$primary];
+        $fb = trim((string)$fallbackModel);
+        if ($fb !== '' && $fb !== $primary) $models[] = $fb;
+
+        $lastEx = null;
+        $ai = $this->spw->getAIProvider();
+        foreach ($models as $m) {
+            for ($attempt = 1; $attempt <= 3; $attempt++) {
+                try {
+                    return $ai->sendMessage($m, $messages, $aiOptions);
+                } catch (\Throwable $e) {
+                    $lastEx = $e;
+                    if ($attempt < 3 && $this->isRetryableAiError($e->getMessage())) {
+                        sleep($attempt * 3);
+                        continue;
+                    }
+                    break;
+                }
+            }
+        }
+        throw $lastEx ?? new Exception('Sqlish AI call failed.');
     }
 }

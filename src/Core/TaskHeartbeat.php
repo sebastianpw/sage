@@ -19,7 +19,7 @@ class TaskHeartbeat
     public function updateSchedulerHeartbeat(): void
     {
         $pdo = $this->spw->getPDO();
-        $now = date('Y-m-d H:i:s');
+        $now = gmdate('Y-m-d H:i:s');
 
         $stmt = $pdo->prepare("
             INSERT INTO scheduler_heartbeat (id, last_seen)
@@ -45,7 +45,7 @@ class TaskHeartbeat
             SELECT id, task_id, lock_id, pid
             FROM task_runs
             WHERE status IN ('pending', 'running')
-              AND started_at < (NOW() - INTERVAL :minutes MINUTE)
+              AND started_at < (UTC_TIMESTAMP() - INTERVAL :minutes MINUTE)
         ");
         $stmt->execute([':minutes' => $maxRunMinutes]);
         $staleTasks = $stmt->fetchAll(\PDO::FETCH_ASSOC);
@@ -58,7 +58,7 @@ class TaskHeartbeat
             // Mark task as stale
             $stmt = $pdo->prepare("
                 UPDATE task_runs
-                SET finished_at = NOW(), 
+                SET finished_at = UTC_TIMESTAMP(), 
                     exit_code = -1,
                     status = 'stale'
                 WHERE id = :id
@@ -93,7 +93,7 @@ class TaskHeartbeat
     }
 
     /**
-     * Check for orphaned locks (locks whose PIDs no longer exist)
+     * Check for orphaned locks (locks whose PIDs no longer exist or are zombies)
      * This catches the case where tasks finish but locks remain
      */
     public function checkOrphanedLocks(): void
@@ -115,8 +115,8 @@ class TaskHeartbeat
         foreach ($activeLocks as $lock) {
             $pid = (int)$lock['pid'];
             
-            // Check if process is still running
-            if ($pid > 0 && !posix_kill($pid, 0)) {
+            // Check if process is dead or a zombie
+            if ($pid > 0 && !$this->isPidAlive($pid)) {
                 // Process is dead, release the lock
                 $stmt = $pdo->prepare("
                     UPDATE task_locks
@@ -145,6 +145,22 @@ class TaskHeartbeat
         }
     }
 
+    private function isPidAlive(int $pid): bool
+    {
+        if ($pid <= 0) return false;
+        $procStatus = "/proc/{$pid}/status";
+        if (file_exists($procStatus)) {
+            $content = @file_get_contents($procStatus);
+            if ($content !== false && preg_match('/^State:\s+([A-Z])/m', $content, $m)) {
+                return $m[1] !== 'Z';
+            }
+        }
+        if (function_exists('posix_kill')) {
+            return @posix_kill($pid, 0);
+        }
+        return file_exists("/proc/{$pid}");
+    }
+
     /**
      * Check for locks whose associated task_run has finished
      * This is the most important check for stuck locks!
@@ -168,7 +184,7 @@ class TaskHeartbeat
             LEFT JOIN task_runs tr ON tl.run_id = tr.id
             WHERE tl.status = 'active'
             AND (
-                tr.status IN ('completed', 'failed', 'stale')
+                tr.status IN ('completed', 'failed', 'stale', 'cancelled')
                 OR tr.id IS NULL
             )
         ");
@@ -188,7 +204,7 @@ class TaskHeartbeat
             // Release the lock
             $stmt = $pdo->prepare("
                 UPDATE task_locks
-                SET status = 'released'
+                SET status = 'released', released_at = UTC_TIMESTAMP()
                 WHERE id = :id
             ");
             $success = $stmt->execute([':id' => $lock['lock_id']]);
@@ -236,7 +252,7 @@ class TaskHeartbeat
             return false;
         }
 
-        return (strtotime($last) + $timeoutSeconds) >= time();
+        return (strtotime($last . ' UTC') + $timeoutSeconds) >= time();
     }
 
     /**
@@ -254,7 +270,7 @@ class TaskHeartbeat
 
         $stmt = $pdo->prepare("
             UPDATE task_runs
-            SET finished_at = NOW(),
+            SET finished_at = UTC_TIMESTAMP(),
                 exit_code = :exit_code,
                 status = :status
             WHERE id = :id
@@ -316,7 +332,7 @@ class TaskHeartbeat
             SELECT id, task_id, lock_key, expires_at
             FROM task_locks
             WHERE status = 'active'
-            AND expires_at < NOW()
+            AND expires_at < UTC_TIMESTAMP()
         ");
         
         $expiredLocks = $stmt->fetchAll(\PDO::FETCH_ASSOC);

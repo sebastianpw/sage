@@ -4,6 +4,7 @@
     "bash",
     "notebooks",
     "pyapi",
+    "rollout",
     "templates",
     "public/js",
     "public/css",
@@ -19,6 +20,7 @@
     "public/mannequin",
     "public/posts",
     "public/sceki",
+    "public/sceki3",
     "public/ved",
     "public/vedtriccs",
     "public/*.php"

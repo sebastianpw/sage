@@ -1,10 +1,11 @@
 # pyapi/services/backup_download_service.py
 """
 Backup Download Service — FastAPI service for browsing and downloading
-remote backup files from any configured backup destination.
+backup files from any configured backup destination (SCP or Local).
 
-This is a READ-ONLY service — it never writes to the remote.
-It reuses SCPDestination's SSH infrastructure (ControlMaster socket).
+This is a READ-ONLY service — it never writes to the destination.
+For 'scp' destinations: reuses SCPDestination's SSH infrastructure.
+For 'local' destinations: directly inspects and streams from the local filesystem.
 
 Register in serv.conf.json as:
   "backup_download": {
@@ -20,13 +21,13 @@ Endpoints:
       — list all active destinations (reuses backup service DB)
 
   GET /backup-dl/destinations/{dest_id}/tree?path=sage_backup/media
-      — list files and subdirectories at a remote path
+      — list files and subdirectories at a path
 
   GET /backup-dl/destinations/{dest_id}/fetch?path=sage_backup/media/frames/backup_42_frames_xxx.tar
-      — stream the remote file to the client as a download
-      — uses scp pull into a server-side temp file, then streams it
+      — stream the file to the client as a download
 """
 from __future__ import annotations
+from datetime import datetime
 import logging
 import os
 import shutil
@@ -43,7 +44,7 @@ from services.db_connector import get_db_connection
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["backup-download"])
 
-# Reuse the same SSH options as scp_destination.py (no key needed — ControlMaster handles it)
+# Reuse the same SSH options as scp_destination.py
 _SSH_OPTS = [
     '-o', 'StrictHostKeyChecking=no',
     '-o', 'BatchMode=yes',
@@ -51,13 +52,31 @@ _SSH_OPTS = [
     '-o', 'ServerAliveInterval=30',
 ]
 
-# Temp dir for staging downloaded files before streaming to client
-# Files are deleted immediately after the response is sent
+# Temp dir for staging SCP downloaded files before streaming to client
 _STAGE_DIR = Path(tempfile.gettempdir()) / 'bkpdl_stage'
 _STAGE_DIR.mkdir(parents=True, exist_ok=True)
 
 
-# ── DB helpers ─────────────────────────────────────────────────────────────
+# ── Project Root & DB helpers ──────────────────────────────────────────────
+
+def _resolve_project_root() -> Path:
+    """Resolve PROJECT_ROOT from .env.local or parent directories."""
+    env_root = os.environ.get('PROJECT_ROOT')
+    if env_root and Path(env_root).exists():
+        return Path(env_root)
+
+    here = Path(__file__).resolve()
+    for parent in [here.parent, here.parent.parent, here.parent.parent.parent]:
+        env_file = parent / '.env.local'
+        if env_file.exists():
+            for line in env_file.read_text().splitlines():
+                if line.startswith('PROJECT_ROOT='):
+                    val = line.split('=', 1)[1].strip().strip('"').strip("'")
+                    if val and Path(val).exists():
+                        return Path(val)
+
+    return Path(__file__).resolve().parents[2]
+
 
 def _load_destination(dest_id: int):
     """Load a single destination row from DB. Returns dict or None."""
@@ -88,14 +107,10 @@ def _load_all_destinations():
         conn.close()
 
 
-# ── SSH helpers ────────────────────────────────────────────────────────────
+# ── SSH helpers (Used for 'scp' destinations) ──────────────────────────────
 
 def _resolve_host(dest: dict) -> str:
-    """
-    Resolve the SSH host for this destination.
-    For ap0_scan mode we do a quick scan (same logic as scp_destination.py).
-    For static mode we return dest['host'].
-    """
+    """Resolve the SSH host for SCP destinations."""
     if dest['host_mode'] == 'static':
         if not dest.get('host'):
             raise ValueError("Destination has no static host configured")
@@ -146,33 +161,59 @@ def list_destinations():
 @router.get("/destinations/{dest_id}/tree")
 def list_remote_tree(
     dest_id: int,
-    path: str = Query(default="sage_backup", description="Remote path to list"),
+    path: str = Query(default="sage_backup", description="Path to list"),
 ):
     """
-    List files and subdirectories at a remote path.
-
-    Returns:
-      {
-        "ok": true,
-        "path": "sage_backup/media",
-        "entries": [
-          {"name": "frames", "type": "dir",  "size": null,    "mtime": "..."},
-          {"name": "backup_42_frames.tar", "type": "file", "size": 104857600, "mtime": "..."},
-          ...
-        ]
-      }
+    List files and subdirectories at a path (SCP or Local).
     """
     dest = _load_destination(dest_id)
     if not dest:
         raise HTTPException(404, "Destination not found")
 
+    # Security: prevent path traversal
+    if '..' in path or path.startswith('/'):
+        raise HTTPException(400, "Invalid path")
+
+    # ── BRANCH A: LOCAL DESTINATION ────────────────────────────────────────
+    if dest.get('type') == 'local':
+        project_root = _resolve_project_root()
+        full_dir = project_root / path
+
+        if not full_dir.exists() or not full_dir.is_dir():
+            raise HTTPException(404, f"Local path not found: {path}")
+
+        entries = []
+        try:
+            for item in full_dir.iterdir():
+                if item.name.startswith('.'):
+                    continue
+                is_dir = item.is_dir()
+                try:
+                    stat = item.stat()
+                    size = stat.st_size if not is_dir else None
+                    mtime = datetime.fromtimestamp(stat.st_mtime).strftime("%Y-%m-%d %H:%M")
+                except OSError:
+                    size = None
+                    mtime = ""
+
+                entries.append({
+                    "name": item.name,
+                    "type": "dir" if is_dir else "file",
+                    "size": size,
+                    "mtime": mtime,
+                })
+        except Exception as e:
+            raise HTTPException(500, f"Failed to read local directory: {e}")
+
+        entries.sort(key=lambda e: (0 if e['type'] == 'dir' else 1, e['name'].lower()))
+        return {"ok": True, "path": path, "host": "localhost", "entries": entries}
+
+    # ── BRANCH B: SCP DESTINATION ──────────────────────────────────────────
     try:
         host = _resolve_host(dest)
     except (ValueError, ConnectionError) as e:
         raise HTTPException(503, str(e))
 
-    # Use ls -la --time-style=long-iso for parseable output
-    # --color=never prevents ANSI codes on some systems; -p appends / to dirs
     remote_cmd = f'ls -lap --time-style=long-iso "{path}" 2>&1'
     try:
         stdout = _ssh_run(host, dest['port'], remote_cmd, timeout=15)
@@ -191,16 +232,12 @@ def list_remote_tree(
 @router.get("/destinations/{dest_id}/fetch")
 def fetch_remote_file(
     dest_id: int,
-    path: str = Query(..., description="Full remote path to the file"),
+    path: str = Query(..., description="Full path to the file"),
 ):
     """
-    Download a single file from the remote backup destination.
-
-    The file is pulled via scp into a server-side staging temp file,
-    then streamed to the client. The temp file is auto-deleted after
-    FastAPI finishes streaming (via background task).
-
-    This keeps memory usage low even for large tar archives.
+    Download a single file from the backup destination.
+    For local destinations: streams directly using FileResponse.
+    For SCP destinations: pulls to staging temp file and streams.
     """
     dest = _load_destination(dest_id)
     if not dest:
@@ -210,18 +247,32 @@ def fetch_remote_file(
     if '..' in path or path.startswith('/'):
         raise HTTPException(400, "Invalid path")
 
-    # Resolve remote host
+    filename = Path(path).name
+    if not filename:
+        raise HTTPException(400, "Path must point to a file, not a directory")
+
+    media_type = _guess_media_type(filename)
+
+    # ── BRANCH A: LOCAL DESTINATION ────────────────────────────────────────
+    if dest.get('type') == 'local':
+        project_root = _resolve_project_root()
+        local_file = project_root / path
+
+        if not local_file.exists() or not local_file.is_file():
+            raise HTTPException(404, f"Local backup file not found: {path}")
+
+        return FileResponse(
+            path=str(local_file),
+            media_type=media_type,
+            filename=filename,
+        )
+
+    # ── BRANCH B: SCP DESTINATION ──────────────────────────────────────────
     try:
         host = _resolve_host(dest)
     except (ValueError, ConnectionError) as e:
         raise HTTPException(503, str(e))
 
-    # Derive filename for Content-Disposition
-    filename = Path(path).name
-    if not filename:
-        raise HTTPException(400, "Path must point to a file, not a directory")
-
-    # Stage locally
     stage_path = _STAGE_DIR / f"dl_{dest_id}_{os.getpid()}_{filename}"
 
     try:
@@ -237,14 +288,7 @@ def fetch_remote_file(
     if not stage_path.exists():
         raise HTTPException(502, "File transfer appeared to succeed but file not found locally")
 
-    # Detect media type from extension
-    media_type = _guess_media_type(filename)
-
-    # FileResponse streams the file and auto-deletes via background_tasks if we pass
-    # delete after response — but FileResponse doesn't support that directly.
-    # Instead we return it and register cleanup via a background task.
-    from fastapi import BackgroundTasks
-    from fastapi.responses import FileResponse
+    from starlette.background import BackgroundTask
 
     def _cleanup():
         try:
@@ -257,27 +301,15 @@ def fetch_remote_file(
         path=str(stage_path),
         media_type=media_type,
         filename=filename,
-        background=None,  # we handle cleanup via lifespan instead
     )
-
-    # Attach cleanup — FileResponse accepts a 'background' BackgroundTask
-    from starlette.background import BackgroundTask
     response.background = BackgroundTask(_cleanup)
-
     return response
 
 
 # ── Parsers / utils ────────────────────────────────────────────────────────
 
 def _parse_ls_output(ls_text: str) -> list:
-    """
-    Parse `ls -lap --time-style=long-iso` output into a list of entry dicts.
-    Skips 'total', '.', '..' lines.
-
-    Example line:
-      -rw-r--r-- 1 u0_a123 u0_a123 104857600 2026-04-13 14:22 backup_42_frames.tar
-      drwxr-xr-x 2 u0_a123 u0_a123      4096 2026-04-13 14:20 frames/
-    """
+    """Parse `ls -lap --time-style=long-iso` output into entry dicts."""
     entries = []
     for line in ls_text.splitlines():
         line = line.rstrip()
@@ -293,7 +325,7 @@ def _parse_ls_output(ls_text: str) -> list:
             continue
 
         is_dir  = perms.startswith('d') or name.endswith('/')
-        name    = name.rstrip('/')  # remove trailing slash from dirs
+        name    = name.rstrip('/')
 
         try:
             size = int(size_str) if not is_dir else None
@@ -309,7 +341,6 @@ def _parse_ls_output(ls_text: str) -> list:
             "mtime": mtime,
         })
 
-    # Dirs first, then files, both sorted by name
     entries.sort(key=lambda e: (0 if e['type'] == 'dir' else 1, e['name'].lower()))
     return entries
 

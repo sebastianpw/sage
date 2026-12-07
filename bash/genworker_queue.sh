@@ -15,6 +15,13 @@ MYSQL_ARGS=$("$SCRIPT_DIR"/db_name.sh main-conn)
 
 PROCESS_LIMIT="${1:-4}"
 WORKER_SCOPE="${2:-global}"
+TARGET_MAP_RUN_ID="${3:-0}"
+MAP_RUN_FILTER=""
+if [[ "$TARGET_MAP_RUN_ID" =~ ^[0-9]+$ ]] && [ "$TARGET_MAP_RUN_ID" -gt 0 ]; then
+  MAP_RUN_FILTER="AND map_run_id = $TARGET_MAP_RUN_ID"
+elif [ "$WORKER_SCOPE" = "global" ]; then
+  MAP_RUN_FILTER="AND map_run_id NOT IN (SELECT id FROM map_runs WHERE note LIKE 'WTF Run #% Frame Batch%')"
+fi
 CURL_TIMEOUT=120
 
 export PAI_TOKEN=$(cat "$SCRIPT_DIR/../token/.pollinationsaitoken")
@@ -160,7 +167,7 @@ mysql $MYSQL_ARGS -e "
   SET status = 'processing', 
       started_at = NOW(), 
       error_msg = '$WORKER_CLAIM_ID'
-  WHERE status = 'pending' AND asset_type = 'frames'
+  WHERE status = 'pending' AND asset_type = 'frames' $MAP_RUN_FILTER
   ORDER BY priority DESC, id ASC 
   LIMIT $PROCESS_LIMIT;
 "
@@ -366,9 +373,24 @@ for i in "${!Q_IDS[@]}"; do
     mapfile -t styles < <(mysql $MYSQL_ARGS -N -e "SELECT id, prompt FROM v_styles_helper;")
     TOTAL_STYLES=${#styles[@]}
 
-    START=$((OFFSET > 0 ? OFFSET - 1 : 0))
-    END=$((LIMIT > 0 ? START + LIMIT - 1 : TOTAL_STYLES - 1))
-    [ "$END" -ge "$TOTAL_STYLES" ] && END=$((TOTAL_STYLES - 1))
+    if [ "$NO_STYLES" -eq 1 ]; then
+        if [ "$TOTAL_STYLES" -eq 0 ]; then
+            FALLBACK_STYLE_ID=$(mysql $MYSQL_ARGS -N -e "SELECT id FROM styles ORDER BY visible DESC, active DESC, id ASC LIMIT 1;")
+            FALLBACK_STYLE_ID=${FALLBACK_STYLE_ID:-1}
+            styles=("${FALLBACK_STYLE_ID} no_style")
+            TOTAL_STYLES=1
+        fi
+        START=0
+        END=0
+    elif [ "$TOTAL_STYLES" -eq 0 ]; then
+        ERROR_MSG="No active styles in v_styles_helper (enable a style in styles or set no_styles=1)."
+        START=0
+        END=-1
+    else
+        START=$((OFFSET > 0 ? OFFSET - 1 : 0))
+        END=$((LIMIT > 0 ? START + LIMIT - 1 : TOTAL_STYLES - 1))
+        [ "$END" -ge "$TOTAL_STYLES" ] && END=$((TOTAL_STYLES - 1))
+    fi
 
     MAPPING_TABLE="frames_2_${MAPPING_ENTITY_TYPE}"
     TABLE_EXISTS=$(mysql $MYSQL_ARGS -N -e "SHOW TABLES LIKE '$MAPPING_TABLE';")
@@ -532,6 +554,7 @@ for i in "${!Q_IDS[@]}"; do
                 row="${styles[j]}"
                 style_id=$(echo "$row" | awk '{print $1}')
                 style=$(echo "$row" | cut -d' ' -f2-)
+                [ "$NO_STYLES" -eq 1 ] && style=""
 
                 prompt="$BASE_PROMPT"
                 [ "$NO_STYLES" -eq 0 ] && prompt="$prompt, $style"
@@ -596,15 +619,46 @@ for i in "${!Q_IDS[@]}"; do
 
                 FULL_URL="${JOB_BASE_URL}${REQ_PATH}?${QUERY_STRING}"
 
+                TMP_HDR_DIR="${TMPDIR:-$PROJECT_ROOT/temp}"
+                [ ! -d "$TMP_HDR_DIR" ] && TMP_HDR_DIR="$PROJECT_ROOT/temp"
+                mkdir -p "$TMP_HDR_DIR"
+
                 attempt=1
                 gen_success=false
+                last_fail_detail=""
                 while [ $attempt -le $MAX_RETRIES ]; do
-                    curl -m "$CURL_TIMEOUT" -s -L -H "Authorization: Bearer $PAI_TOKEN" \
+                    hdr_file=$(mktemp "$TMP_HDR_DIR/polli_img_hdr_XXXXXX" 2>/dev/null)
+                    [ -z "$hdr_file" ] && hdr_file="$TMP_HDR_DIR/polli_img_hdr_$$_${QUEUE_ID}_${attempt}.txt"
+
+                    req_start_ms=$(date +%s%3N 2>/dev/null)
+                    [[ ! "$req_start_ms" =~ ^[0-9]+$ ]] && req_start_ms=$(( $(date +%s) * 1000 ))
+
+                    http_code=$(curl -m "$CURL_TIMEOUT" -s -L -D "$hdr_file" -w "%{http_code}" -H "Authorization: Bearer $PAI_TOKEN" \
                       "$FULL_URL" \
-                      -o "$outfile"
+                      -o "$outfile")
+                    curl_rc=$?
+
+                    req_end_ms=$(date +%s%3N 2>/dev/null)
+                    [[ ! "$req_end_ms" =~ ^[0-9]+$ ]] && req_end_ms=$(( $(date +%s) * 1000 ))
+                    img_bytes=0
+                    [ -f "$outfile" ] && img_bytes=$(wc -c < "$outfile" 2>/dev/null | tr -d ' ')
 
                     ffmpeg -v error -i "$outfile" -f null - 2>/dev/null
                     if [ $? -eq 0 ]; then
+                        php "$SCRIPT_DIR/polli_log_image.php" \
+                          --map_run_id="$MAP_RUN_ID" \
+                          --queue_id="$QUEUE_ID" \
+                          --entity_type="$MAPPING_ENTITY_TYPE" \
+                          --entity_id="$MAPPING_ENTITY_ID" \
+                          --style_id="$style_id" \
+                          --model="${JOB_PARAMS['model']}" \
+                          --endpoint="${JOB_BASE_URL}${REQ_PATH}" \
+                          --http_code="${http_code:-200}" \
+                          --status="ok" \
+                          --start_ms="$req_start_ms" \
+                          --end_ms="$req_end_ms" \
+                          --bytes="${img_bytes:-0}" \
+                          --header_file="$hdr_file" >/dev/null 2>&1 || rm -f "$hdr_file"
                         echo "Saved valid image: $outfile"
                         
                         SAFE_NEG_PROMPT=$(echo "$NEGATIVE_PROMPT" | sed "s/'/''/g")
@@ -643,14 +697,34 @@ for i in "${!Q_IDS[@]}"; do
                         gen_success=true
                         break
                     else
-                        echo "Broken image. Retry $attempt/$MAX_RETRIES..."
+                        resp_snip=""
+                        if [ -f "$outfile" ] && [ "${img_bytes:-0}" -gt 0 ] && [ "${img_bytes:-0}" -lt 8192 ]; then
+                            resp_snip=$(tr -cd '\11\12\15\40-\176' < "$outfile" | tr '\n\r' ' ' | head -c 240)
+                        fi
+                        last_fail_detail="HTTP ${http_code:-0}, curl_rc=${curl_rc}, bytes=${img_bytes:-0}${resp_snip:+: $resp_snip}"
+                        php "$SCRIPT_DIR/polli_log_image.php" \
+                          --map_run_id="$MAP_RUN_ID" \
+                          --queue_id="$QUEUE_ID" \
+                          --entity_type="$MAPPING_ENTITY_TYPE" \
+                          --entity_id="$MAPPING_ENTITY_ID" \
+                          --style_id="$style_id" \
+                          --model="${JOB_PARAMS['model']}" \
+                          --endpoint="${JOB_BASE_URL}${REQ_PATH}" \
+                          --http_code="${http_code:-0}" \
+                          --status="error" \
+                          --error="$last_fail_detail" \
+                          --start_ms="$req_start_ms" \
+                          --end_ms="$req_end_ms" \
+                          --bytes="${img_bytes:-0}" \
+                          --header_file="$hdr_file" >/dev/null 2>&1 || rm -f "$hdr_file"
+                        echo "Broken image ($last_fail_detail). Retry $attempt/$MAX_RETRIES..."
                         rm -f "$outfile"
                         attempt=$((attempt+1))
                         sleep $RETRY_DELAY
                     fi
                 done
                 if [ "$gen_success" = false ]; then
-                   ERROR_MSG="Failed to generate image after $MAX_RETRIES attempts."
+                   ERROR_MSG="Failed to generate image after $MAX_RETRIES attempts (${last_fail_detail:-unknown})."
                    break
                 fi
             done

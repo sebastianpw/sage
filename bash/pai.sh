@@ -69,6 +69,7 @@ need() {
 }
 need curl
 need jq
+need base64
 
 have_key() { [ -n "$PAI_TOKEN" ]; }
 
@@ -480,12 +481,14 @@ cmd_upload() {
 }
 
 # ============================================================
-# site — deploy only (documented PUT endpoint)
+# site — manage static sites via gen.pollinations.ai
 #
 #   pai.sh site deploy <name>                         # project-root/dist
 #   pai.sh site deploy <name> <dir>                   # explicit folder
 #   pai.sh site deploy <name> --file <path>           # single file
 #   pai.sh site deploy <name> --file <path> --as <n>  # single file, renamed
+#   pai.sh site list                                  # list sites
+#   pai.sh site delete <name>                         # take site offline
 # ============================================================
 cmd_site() {
     local action="${1:-}"; shift || true
@@ -512,6 +515,10 @@ cmd_site() {
             [ -n "$name" ] || die "usage: pai.sh site deploy <name> [dir] | <name> --file <path> [--as <remote-name>]"
             have_key || die "site deploy: needs an API key with 'machines' permission"
 
+            local payload_file
+            payload_file=$(mktemp) || die "site deploy: failed to create temporary payload file"
+            trap 'rm -f "$payload_file"' EXIT INT TERM
+
             # ------------------------------------------------------------------
             # Single-file mode
             # ------------------------------------------------------------------
@@ -527,16 +534,22 @@ cmd_site() {
                     echo "         index.html also exists. Use --as index.html to rename." >&2
                 fi
 
-                local payload
-                payload=$(jq -Rs --arg f "$asname" \
-                    '{files:[{file:$f, data:.}]}' "$single")
+                if _is_text "$single"; then
+                    if ! jq -Rs --arg f "$asname" '{files:[{file:$f, data:.}]}' < "$single" > "$payload_file" 2>/dev/null; then
+                        base64 < "$single" | tr -d '\r\n' | jq -Rs --arg f "$asname" '{files:[{file:$f, data:., encoding:"base64"}]}' > "$payload_file"
+                    fi
+                else
+                    base64 < "$single" | tr -d '\r\n' | jq -Rs --arg f "$asname" '{files:[{file:$f, data:., encoding:"base64"}]}' > "$payload_file"
+                fi
 
                 echo "Deploying single file: $single → $asname" >&2
                 curl -m "$GEN_TIMEOUT" -sS --fail-with-body \
                     -X PUT "$BASE/account/sites/${name}" \
                     -H "Authorization: Bearer $PAI_TOKEN" \
                     -H "Content-Type: application/json" \
-                    --data-binary "$payload" | jq .
+                    --data-binary "@$payload_file" | jq .
+                rm -f "$payload_file"
+                trap - EXIT INT TERM
                 return
             fi
 
@@ -547,38 +560,57 @@ cmd_site() {
             [ -d "$dir"            ] || die "site deploy: not a directory: $dir"
             [ -f "$dir/index.html" ] || die "site deploy: missing $dir/index.html"
 
-            local files_json
-            files_json=$(
-                cd "$dir" || exit 1
-                find . -type f -not -path './.*' -print0 \
-                | while IFS= read -r -d '' f; do
-                    f="${f#./}"
-                    local enc="" data
-                    if _is_text "$f"; then
-                        data=$(jq -Rs . < "$f")
-                    else
-                        data=$(base64 -w0 "$f" | jq -Rs .)
-                        enc="base64"
+            # Stream files directly to avoid shell argument length limits (ARG_MAX)
+            local oldpwd="$PWD"
+            cd "$dir" || die "site deploy: cannot cd to $dir"
+            find . -type f \( ! -path '*/.*' -o -path '*/.well-known/*' \) -print0 \
+            | while IFS= read -r -d '' f; do
+                f="${f#./}"
+                if _is_text "$f"; then
+                    if ! jq -Rs --arg file "$f" '{file:$file, data:.}' < "$f" 2>/dev/null; then
+                        base64 < "$f" | tr -d '\r\n' | jq -Rs --arg file "$f" '{file:$file, data:., encoding:"base64"}'
                     fi
-                    jq -nc \
-                        --arg file "$f" --argjson data "$data" --arg enc "$enc" \
-                        '{file:$file, data:$data}
-                         + (if $enc != "" then {encoding:$enc} else {} end)'
-                done | jq -s '.'
-            )
-            [ "$files_json" = "[]" ] && die "site deploy: no files found in $dir"
+                else
+                    base64 < "$f" | tr -d '\r\n' | jq -Rs --arg file "$f" '{file:$file, data:., encoding:"base64"}'
+                fi
+            done | jq -s '{files: .}' > "$payload_file"
+            cd "$oldpwd" || true
 
-            local payload
-            payload=$(jq -n --argjson files "$files_json" '{files:$files}')
+            local count
+            count=$(jq '.files | length' "$payload_file" 2>/dev/null || echo 0)
+            [ "$count" -gt 0 ] || die "site deploy: no files found in $dir"
 
-            echo "Deploying folder: $dir" >&2
+            local psize
+            psize=$(wc -c < "$payload_file" 2>/dev/null || echo 0)
+            if [ "$psize" -gt 5242880 ]; then
+                echo "WARNING: payload size is $(($psize / 1024 / 1024))MB (Pollinations inline limit is ~5MB per request)" >&2
+            fi
+
+            echo "Deploying folder: $dir ($count files)" >&2
             curl -m "$GEN_TIMEOUT" -sS --fail-with-body -X PUT "$BASE/account/sites/${name}" \
                 -H "Authorization: Bearer $PAI_TOKEN" \
                 -H "Content-Type: application/json" \
-                --data-binary "$payload" | jq .
+                --data-binary "@$payload_file" | jq .
+
+            rm -f "$payload_file"
+            trap - EXIT INT TERM
+            ;;
+        list|ls)
+            have_key || die "site list: needs an API key with 'machines' permission"
+            curl -m "$CURL_TIMEOUT" -sS --fail-with-body \
+                -H "Authorization: Bearer $PAI_TOKEN" \
+                "$BASE/account/sites" | jq .
+            ;;
+        delete|rm)
+            local name="${1:-}"
+            [ -n "$name" ] || die "usage: pai.sh site delete <name>"
+            have_key || die "site delete: needs an API key with 'machines' permission"
+            curl -m "$CURL_TIMEOUT" -sS --fail-with-body \
+                -X DELETE "$BASE/account/sites/${name}" \
+                -H "Authorization: Bearer $PAI_TOKEN" | jq .
             ;;
         *)
-            die "site: unknown action '$action' (use: deploy)"
+            die "site: unknown action '$action' (use: deploy, list, delete)"
             ;;
     esac
 }
@@ -643,6 +675,10 @@ commands:
   site deploy <name> --file <path> [--as <remote-name>]
         Deploy a static folder (default: <project root>/dist) or a single
         file to https://<name>.pollinations.app
+  site list
+        List deployed static sites and quotas under your account.
+  site delete <name>
+        Take a deployed site offline.
   doctor
         Show script location, project root, tokens, and dependency status.
   help | version
@@ -656,11 +692,11 @@ env:
 EOF
 }
 
-cmd_version() { echo "pai.sh 0.2.1"; }
+cmd_version() { echo "pai.sh 0.2.2"; }
 
-# ==============================================================================
+# ============================================================
 # Dispatch
-# ==============================================================================
+# ============================================================
 main() {
     local cmd="${1:-help}"; shift || true
     case "$cmd" in

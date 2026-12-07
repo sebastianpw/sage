@@ -1,36 +1,95 @@
 -- ============================================================
--- Consolidated Structure Rollout
--- Source DB    : starlight_guardians_nu
--- Consolidated : 2026-10-30 10:34:26
--- Supersedes   : init_main_structure.sql + its incremental appendix
+-- Full Structure Rollout SQL
+-- Database : starlight_guardians_nu
+-- Generated: 2026-12-07 11:34:15 UTC
 -- ============================================================
 
-SET SQL_MODE = "NO_AUTO_VALUE_ON_ZERO";
-SET time_zone = "+00:00";
-SET NAMES utf8mb4;
 SET FOREIGN_KEY_CHECKS = 0;
 
-START TRANSACTION;
+-- Table: agentish_runs
+DROP TABLE IF EXISTS `agentish_runs`;
+CREATE TABLE `agentish_runs` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `user_id` int(11) NOT NULL,
+  `template_id` int(11) NOT NULL,
+  `title` varchar(255) DEFAULT NULL,
+  `model_override` varchar(100) DEFAULT NULL,
+  `fallback_model` varchar(100) DEFAULT NULL,
+  `kickstarter_id` int(11) DEFAULT NULL,
+  `kickstarter_values_json` longtext DEFAULT NULL,
+  `status` varchar(30) NOT NULL DEFAULT 'running',
+  `source_text` longtext DEFAULT NULL,
+  `shared_text` longtext DEFAULT NULL,
+  `human_question` text DEFAULT NULL,
+  `human_reply` text DEFAULT NULL,
+  `plan_json` mediumtext DEFAULT NULL,
+  `steps_taken` int(11) NOT NULL DEFAULT 0,
+  `elapsed_seconds` float NOT NULL DEFAULT 0,
+  `protocol_used` varchar(20) DEFAULT NULL,
+  `final_output_text` longtext DEFAULT NULL,
+  `final_output_json` longtext DEFAULT NULL,
+  `last_error` text DEFAULT NULL,
+  `is_generating` tinyint(1) NOT NULL DEFAULT 0,
+  `created_at` timestamp NULL DEFAULT current_timestamp(),
+  `updated_at` timestamp NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  `finished_at` timestamp NULL DEFAULT NULL,
+  `req_total_bytes` int(11) DEFAULT NULL,
+  `req_peak_bytes` int(11) DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_agentish_run_user` (`user_id`),
+  KEY `idx_agentish_run_status` (`status`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
+-- Table: agentish_run_events
+DROP TABLE IF EXISTS `agentish_run_events`;
+CREATE TABLE `agentish_run_events` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `run_id` int(11) NOT NULL,
+  `user_id` int(11) NOT NULL,
+  `event_type` varchar(40) NOT NULL,
+  `tool_call_id` varchar(100) DEFAULT NULL,
+  `tool_name` varchar(100) DEFAULT NULL,
+  `tool_calls_json` mediumtext DEFAULT NULL,
+  `content` mediumtext DEFAULT NULL,
+  `ts` bigint(20) DEFAULT NULL,
+  `req_bytes` int(11) DEFAULT NULL,
+  `resp_bytes` int(11) DEFAULT NULL,
+  `model_used` varchar(100) DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_agentish_ev_run` (`run_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- Multi-Table Export
--- Database: starlight_guardians_nu
--- Generated: 2026-10-30 09:44:08
--- Tables with structure: 480
--- Tables with data: 0
+-- Table: agentish_templates
+DROP TABLE IF EXISTS `agentish_templates`;
+CREATE TABLE `agentish_templates` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `user_id` int(11) NOT NULL,
+  `name` varchar(255) NOT NULL,
+  `description` text DEFAULT NULL,
+  `model` varchar(100) NOT NULL DEFAULT 'openai',
+  `fallback_model` varchar(100) DEFAULT NULL,
+  `system_prompt` longtext DEFAULT NULL,
+  `recipe_slug` varchar(80) DEFAULT NULL,
+  `kickstarter_id` int(11) DEFAULT NULL,
+  `tool_profile` varchar(32) NOT NULL DEFAULT 'production',
+  `tool_protocol` varchar(20) NOT NULL DEFAULT 'auto',
+  `allowed_tools_json` longtext DEFAULT NULL,
+  `autoload_all_allowed` tinyint(1) NOT NULL DEFAULT 1,
+  `allow_ask_human` tinyint(1) NOT NULL DEFAULT 0,
+  `max_steps` int(11) NOT NULL DEFAULT 20,
+  `max_seconds` int(11) NOT NULL DEFAULT 300,
+  `task_prompt_template` longtext DEFAULT NULL,
+  `output_mode` varchar(20) NOT NULL DEFAULT 'text',
+  `output_schema_json` longtext DEFAULT NULL,
+  `is_active` tinyint(1) NOT NULL DEFAULT 1,
+  `created_at` timestamp NULL DEFAULT current_timestamp(),
+  `updated_at` timestamp NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  PRIMARY KEY (`id`),
+  KEY `idx_agentish_tpl_user` (`user_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- Export order: Tables first, then Views
-
--- ========================================================
--- TABLES
--- ========================================================
-
--- --------------------------------------------------------
--- Table: `agent_chat_messages`
--- --------------------------------------------------------
-
+-- Table: agent_chat_messages
 DROP TABLE IF EXISTS `agent_chat_messages`;
-
 CREATE TABLE `agent_chat_messages` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `session_id` varchar(50) NOT NULL,
@@ -38,16 +97,15 @@ CREATE TABLE `agent_chat_messages` (
   `content` mediumtext DEFAULT NULL,
   `operations_log` mediumtext DEFAULT NULL,
   `ts` bigint(20) DEFAULT NULL,
+  `tool_calls_json` mediumtext DEFAULT NULL,
+  `tool_call_id` varchar(100) DEFAULT NULL,
+  `tool_name` varchar(100) DEFAULT NULL,
   PRIMARY KEY (`id`),
   KEY `idx_agent_msg_session` (`session_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `agent_chat_sessions`
--- --------------------------------------------------------
-
+-- Table: agent_chat_sessions
 DROP TABLE IF EXISTS `agent_chat_sessions`;
-
 CREATE TABLE `agent_chat_sessions` (
   `id` varchar(50) NOT NULL,
   `user_id` int(11) NOT NULL,
@@ -56,16 +114,43 @@ CREATE TABLE `agent_chat_sessions` (
   `lore` longtext DEFAULT NULL,
   `model` varchar(100) DEFAULT 'openai',
   `updated_at` timestamp NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  `agent_mode` tinyint(1) DEFAULT 1,
+  `tool_protocol` varchar(20) DEFAULT 'auto',
+  `max_steps` int(11) DEFAULT 15,
+  `max_seconds` int(11) DEFAULT 300,
+  `is_generating` tinyint(1) DEFAULT 0,
+  `plan_json` mediumtext DEFAULT NULL,
+  `tool_profile` varchar(32) DEFAULT 'kg',
   PRIMARY KEY (`id`),
   KEY `idx_agent_sess_user_mod` (`user_id`,`module`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `agent_session_items`
--- --------------------------------------------------------
+-- Table: agent_recipes
+DROP TABLE IF EXISTS `agent_recipes`;
+CREATE TABLE `agent_recipes` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `user_id` int(11) NOT NULL DEFAULT 0,
+  `slug` varchar(80) NOT NULL,
+  `title` varchar(255) NOT NULL,
+  `description` text NOT NULL,
+  `category` varchar(64) NOT NULL DEFAULT 'general',
+  `tool_profile` varchar(32) NOT NULL DEFAULT 'auto',
+  `required_tools_json` longtext DEFAULT NULL,
+  `forbidden_tools_json` longtext DEFAULT NULL,
+  `doc_id` int(11) DEFAULT NULL,
+  `body_md` longtext DEFAULT NULL,
+  `is_enabled` tinyint(1) NOT NULL DEFAULT 1,
+  `is_system` tinyint(1) NOT NULL DEFAULT 0,
+  `schema_hash` varchar(32) DEFAULT NULL,
+  `created_at` timestamp NULL DEFAULT current_timestamp(),
+  `updated_at` timestamp NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uniq_recipe_user_slug` (`user_id`,`slug`),
+  KEY `idx_recipe_enabled` (`user_id`,`is_enabled`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
+-- Table: agent_session_items
 DROP TABLE IF EXISTS `agent_session_items`;
-
 CREATE TABLE `agent_session_items` (
   `session_id` varchar(50) NOT NULL,
   `item_id` int(11) NOT NULL,
@@ -74,12 +159,31 @@ CREATE TABLE `agent_session_items` (
   KEY `idx_agent_item_id` (`item_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `ag_categories`
--- --------------------------------------------------------
+-- Table: agent_tools
+DROP TABLE IF EXISTS `agent_tools`;
+CREATE TABLE `agent_tools` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `user_id` int(11) NOT NULL,
+  `name` varchar(64) NOT NULL,
+  `description` text NOT NULL,
+  `tool_type` varchar(32) NOT NULL DEFAULT 'builtin',
+  `category` varchar(64) NOT NULL DEFAULT 'general',
+  `parameters_json` longtext NOT NULL,
+  `handler_config_json` longtext DEFAULT NULL,
+  `is_enabled` tinyint(1) NOT NULL DEFAULT 1,
+  `autoload` varchar(20) NOT NULL DEFAULT 'always',
+  `is_builtin` tinyint(1) NOT NULL DEFAULT 0,
+  `requires_approval` tinyint(1) NOT NULL DEFAULT 0,
+  `schema_hash` varchar(32) DEFAULT NULL,
+  `created_at` timestamp NULL DEFAULT current_timestamp(),
+  `updated_at` timestamp NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uniq_agent_tool_user_name` (`user_id`,`name`),
+  KEY `idx_agent_tools_user_enabled` (`user_id`,`is_enabled`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
+-- Table: ag_categories
 DROP TABLE IF EXISTS `ag_categories`;
-
 CREATE TABLE `ag_categories` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `doc_id` int(11) NOT NULL,
@@ -91,14 +195,10 @@ CREATE TABLE `ag_categories` (
   PRIMARY KEY (`id`),
   KEY `idx_parent` (`parent_id`),
   KEY `idx_doc_id` (`doc_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `ag_nodes`
--- --------------------------------------------------------
-
+-- Table: ag_nodes
 DROP TABLE IF EXISTS `ag_nodes`;
-
 CREATE TABLE `ag_nodes` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `doc_id` int(11) NOT NULL,
@@ -117,14 +217,10 @@ CREATE TABLE `ag_nodes` (
   KEY `idx_node_type` (`node_type`),
   KEY `idx_status` (`status`),
   KEY `idx_doc_id` (`doc_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `ag_node_items`
--- --------------------------------------------------------
-
+-- Table: ag_node_items
 DROP TABLE IF EXISTS `ag_node_items`;
-
 CREATE TABLE `ag_node_items` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `node_id` int(11) NOT NULL,
@@ -140,14 +236,10 @@ CREATE TABLE `ag_node_items` (
   KEY `idx_node` (`node_id`),
   KEY `idx_item` (`item_type`,`item_id`),
   KEY `idx_source_doc` (`doc_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `aim_chat_messages`
--- --------------------------------------------------------
-
+-- Table: aim_chat_messages
 DROP TABLE IF EXISTS `aim_chat_messages`;
-
 CREATE TABLE `aim_chat_messages` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `session_id` varchar(50) NOT NULL,
@@ -157,14 +249,10 @@ CREATE TABLE `aim_chat_messages` (
   `ts` bigint(20) DEFAULT NULL,
   PRIMARY KEY (`id`),
   KEY `idx_aim_msg_session` (`session_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `aim_chat_sessions`
--- --------------------------------------------------------
-
+-- Table: aim_chat_sessions
 DROP TABLE IF EXISTS `aim_chat_sessions`;
-
 CREATE TABLE `aim_chat_sessions` (
   `id` varchar(50) NOT NULL,
   `user_id` int(11) NOT NULL,
@@ -176,12 +264,8 @@ CREATE TABLE `aim_chat_sessions` (
   KEY `idx_aim_sess_user` (`user_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `aim_clusters`
--- --------------------------------------------------------
-
+-- Table: aim_clusters
 DROP TABLE IF EXISTS `aim_clusters`;
-
 CREATE TABLE `aim_clusters` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `name` varchar(255) NOT NULL,
@@ -190,14 +274,10 @@ CREATE TABLE `aim_clusters` (
   `session_id` varchar(50) DEFAULT NULL,
   PRIMARY KEY (`id`),
   KEY `idx_aim_clusters_session` (`session_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `aim_ideas`
--- --------------------------------------------------------
-
+-- Table: aim_ideas
 DROP TABLE IF EXISTS `aim_ideas`;
-
 CREATE TABLE `aim_ideas` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `cluster_id` int(11) DEFAULT NULL,
@@ -209,14 +289,10 @@ CREATE TABLE `aim_ideas` (
   PRIMARY KEY (`id`),
   KEY `idx_aim_ideas_cluster` (`cluster_id`),
   KEY `idx_aim_ideas_session` (`session_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `aim_settings`
--- --------------------------------------------------------
-
+-- Table: aim_settings
 DROP TABLE IF EXISTS `aim_settings`;
-
 CREATE TABLE `aim_settings` (
   `user_id` int(11) NOT NULL,
   `lore` longtext DEFAULT NULL,
@@ -224,12 +300,8 @@ CREATE TABLE `aim_settings` (
   PRIMARY KEY (`user_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `animas`
--- --------------------------------------------------------
-
+-- Table: animas
 DROP TABLE IF EXISTS `animas`;
-
 CREATE TABLE `animas` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `character_id` int(11) DEFAULT NULL,
@@ -261,14 +333,10 @@ CREATE TABLE `animas` (
   PRIMARY KEY (`id`),
   KEY `idx_character_animas_character` (`character_id`),
   KEY `idx_character_animas_name` (`name`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `animatics`
--- --------------------------------------------------------
-
+-- Table: animatics
 DROP TABLE IF EXISTS `animatics`;
-
 CREATE TABLE `animatics` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `name` varchar(100) NOT NULL,
@@ -291,14 +359,10 @@ CREATE TABLE `animatics` (
   `cnmap_prompt` text DEFAULT NULL,
   PRIMARY KEY (`id`),
   KEY `idx_img2img_frame_id` (`img2img_frame_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `animatic_audios`
--- --------------------------------------------------------
-
+-- Table: animatic_audios
 DROP TABLE IF EXISTS `animatic_audios`;
-
 CREATE TABLE `animatic_audios` (
   `animatic_id` int(11) NOT NULL,
   `audio_id` int(11) NOT NULL,
@@ -307,12 +371,8 @@ CREATE TABLE `animatic_audios` (
   KEY `idx_audio_id` (`audio_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `animatic_cnmap_frames`
--- --------------------------------------------------------
-
+-- Table: animatic_cnmap_frames
 DROP TABLE IF EXISTS `animatic_cnmap_frames`;
-
 CREATE TABLE `animatic_cnmap_frames` (
   `animatic_id` int(11) NOT NULL,
   `frame_id` int(11) NOT NULL,
@@ -321,12 +381,8 @@ CREATE TABLE `animatic_cnmap_frames` (
   KEY `idx_frame_id` (`frame_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `animatic_frames`
--- --------------------------------------------------------
-
+-- Table: animatic_frames
 DROP TABLE IF EXISTS `animatic_frames`;
-
 CREATE TABLE `animatic_frames` (
   `animatic_id` int(11) NOT NULL,
   `frame_id` int(11) NOT NULL,
@@ -335,12 +391,8 @@ CREATE TABLE `animatic_frames` (
   KEY `idx_frame_id` (`frame_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `animatic_meshes`
--- --------------------------------------------------------
-
+-- Table: animatic_meshes
 DROP TABLE IF EXISTS `animatic_meshes`;
-
 CREATE TABLE `animatic_meshes` (
   `animatic_id` int(11) NOT NULL,
   `mesh_id` int(11) NOT NULL,
@@ -349,12 +401,8 @@ CREATE TABLE `animatic_meshes` (
   KEY `idx_mesh_id` (`mesh_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `animatic_videos`
--- --------------------------------------------------------
-
+-- Table: animatic_videos
 DROP TABLE IF EXISTS `animatic_videos`;
-
 CREATE TABLE `animatic_videos` (
   `animatic_id` int(11) NOT NULL,
   `video_id` int(11) NOT NULL,
@@ -363,12 +411,8 @@ CREATE TABLE `animatic_videos` (
   KEY `idx_video_id` (`video_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `animation_mouthshapes`
--- --------------------------------------------------------
-
+-- Table: animation_mouthshapes
 DROP TABLE IF EXISTS `animation_mouthshapes`;
-
 CREATE TABLE `animation_mouthshapes` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `active` tinyint(1) NOT NULL DEFAULT 1,
@@ -377,14 +421,10 @@ CREATE TABLE `animation_mouthshapes` (
   `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
   `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
   PRIMARY KEY (`id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `anivoc_action_effects`
--- --------------------------------------------------------
-
+-- Table: anivoc_action_effects
 DROP TABLE IF EXISTS `anivoc_action_effects`;
-
 CREATE TABLE `anivoc_action_effects` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
   `name` varchar(255) NOT NULL,
@@ -394,14 +434,10 @@ CREATE TABLE `anivoc_action_effects` (
   `is_ingredient` tinyint(1) NOT NULL DEFAULT 1,
   PRIMARY KEY (`id`),
   KEY `idx_name` (`name`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `anivoc_backgrounds`
--- --------------------------------------------------------
-
+-- Table: anivoc_backgrounds
 DROP TABLE IF EXISTS `anivoc_backgrounds`;
-
 CREATE TABLE `anivoc_backgrounds` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
   `name` varchar(255) NOT NULL,
@@ -411,14 +447,10 @@ CREATE TABLE `anivoc_backgrounds` (
   `is_ingredient` tinyint(1) NOT NULL DEFAULT 1,
   PRIMARY KEY (`id`),
   KEY `idx_name` (`name`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `anivoc_categories`
--- --------------------------------------------------------
-
+-- Table: anivoc_categories
 DROP TABLE IF EXISTS `anivoc_categories`;
-
 CREATE TABLE `anivoc_categories` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
   `name` varchar(100) NOT NULL,
@@ -430,14 +462,10 @@ CREATE TABLE `anivoc_categories` (
   `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_table_name` (`table_name`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `anivoc_character_states`
--- --------------------------------------------------------
-
+-- Table: anivoc_character_states
 DROP TABLE IF EXISTS `anivoc_character_states`;
-
 CREATE TABLE `anivoc_character_states` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
   `name` varchar(255) NOT NULL,
@@ -447,14 +475,10 @@ CREATE TABLE `anivoc_character_states` (
   `is_ingredient` tinyint(1) NOT NULL DEFAULT 1,
   PRIMARY KEY (`id`),
   KEY `idx_name` (`name`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `anivoc_chibi_modes`
--- --------------------------------------------------------
-
+-- Table: anivoc_chibi_modes
 DROP TABLE IF EXISTS `anivoc_chibi_modes`;
-
 CREATE TABLE `anivoc_chibi_modes` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
   `name` varchar(255) NOT NULL,
@@ -464,14 +488,10 @@ CREATE TABLE `anivoc_chibi_modes` (
   `is_ingredient` tinyint(1) NOT NULL DEFAULT 1,
   PRIMARY KEY (`id`),
   KEY `idx_name` (`name`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `anivoc_color_coding`
--- --------------------------------------------------------
-
+-- Table: anivoc_color_coding
 DROP TABLE IF EXISTS `anivoc_color_coding`;
-
 CREATE TABLE `anivoc_color_coding` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
   `name` varchar(255) NOT NULL,
@@ -481,14 +501,10 @@ CREATE TABLE `anivoc_color_coding` (
   `is_ingredient` tinyint(1) NOT NULL DEFAULT 1,
   PRIMARY KEY (`id`),
   KEY `idx_name` (`name`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `anivoc_duo_compositions`
--- --------------------------------------------------------
-
+-- Table: anivoc_duo_compositions
 DROP TABLE IF EXISTS `anivoc_duo_compositions`;
-
 CREATE TABLE `anivoc_duo_compositions` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
   `name` varchar(255) NOT NULL,
@@ -498,14 +514,10 @@ CREATE TABLE `anivoc_duo_compositions` (
   `is_ingredient` tinyint(1) NOT NULL DEFAULT 1,
   PRIMARY KEY (`id`),
   KEY `idx_name` (`name`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `anivoc_expressions`
--- --------------------------------------------------------
-
+-- Table: anivoc_expressions
 DROP TABLE IF EXISTS `anivoc_expressions`;
-
 CREATE TABLE `anivoc_expressions` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
   `name` varchar(255) NOT NULL,
@@ -517,14 +529,10 @@ CREATE TABLE `anivoc_expressions` (
   `is_ingredient` tinyint(1) NOT NULL DEFAULT 1,
   PRIMARY KEY (`id`),
   KEY `idx_name` (`name`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `anivoc_hand_gestures`
--- --------------------------------------------------------
-
+-- Table: anivoc_hand_gestures
 DROP TABLE IF EXISTS `anivoc_hand_gestures`;
-
 CREATE TABLE `anivoc_hand_gestures` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
   `name` varchar(255) NOT NULL,
@@ -534,14 +542,10 @@ CREATE TABLE `anivoc_hand_gestures` (
   `is_ingredient` tinyint(1) NOT NULL DEFAULT 1,
   PRIMARY KEY (`id`),
   KEY `idx_name` (`name`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `anivoc_lighting`
--- --------------------------------------------------------
-
+-- Table: anivoc_lighting
 DROP TABLE IF EXISTS `anivoc_lighting`;
-
 CREATE TABLE `anivoc_lighting` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
   `name` varchar(255) NOT NULL,
@@ -551,14 +555,10 @@ CREATE TABLE `anivoc_lighting` (
   `is_ingredient` tinyint(1) NOT NULL DEFAULT 1,
   PRIMARY KEY (`id`),
   KEY `idx_name` (`name`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `anivoc_motion_impact`
--- --------------------------------------------------------
-
+-- Table: anivoc_motion_impact
 DROP TABLE IF EXISTS `anivoc_motion_impact`;
-
 CREATE TABLE `anivoc_motion_impact` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
   `name` varchar(255) NOT NULL,
@@ -568,14 +568,10 @@ CREATE TABLE `anivoc_motion_impact` (
   `is_ingredient` tinyint(1) NOT NULL DEFAULT 1,
   PRIMARY KEY (`id`),
   KEY `idx_name` (`name`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `anivoc_panel_frame`
--- --------------------------------------------------------
-
+-- Table: anivoc_panel_frame
 DROP TABLE IF EXISTS `anivoc_panel_frame`;
-
 CREATE TABLE `anivoc_panel_frame` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
   `name` varchar(255) NOT NULL,
@@ -587,12 +583,8 @@ CREATE TABLE `anivoc_panel_frame` (
   KEY `idx_name` (`name`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `anivoc_scale_perspective`
--- --------------------------------------------------------
-
+-- Table: anivoc_scale_perspective
 DROP TABLE IF EXISTS `anivoc_scale_perspective`;
-
 CREATE TABLE `anivoc_scale_perspective` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
   `name` varchar(255) NOT NULL,
@@ -602,14 +594,10 @@ CREATE TABLE `anivoc_scale_perspective` (
   `is_ingredient` tinyint(1) NOT NULL DEFAULT 1,
   PRIMARY KEY (`id`),
   KEY `idx_name` (`name`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `anivoc_scene_functions`
--- --------------------------------------------------------
-
+-- Table: anivoc_scene_functions
 DROP TABLE IF EXISTS `anivoc_scene_functions`;
-
 CREATE TABLE `anivoc_scene_functions` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
   `name` varchar(255) NOT NULL,
@@ -624,14 +612,10 @@ CREATE TABLE `anivoc_scene_functions` (
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_slug` (`slug`),
   KEY `idx_name` (`name`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `anivoc_shot_pacing`
--- --------------------------------------------------------
-
+-- Table: anivoc_shot_pacing
 DROP TABLE IF EXISTS `anivoc_shot_pacing`;
-
 CREATE TABLE `anivoc_shot_pacing` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
   `name` varchar(255) NOT NULL,
@@ -641,14 +625,10 @@ CREATE TABLE `anivoc_shot_pacing` (
   `is_ingredient` tinyint(1) NOT NULL DEFAULT 1,
   PRIMARY KEY (`id`),
   KEY `idx_name` (`name`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `anivoc_symbolic_objects`
--- --------------------------------------------------------
-
+-- Table: anivoc_symbolic_objects
 DROP TABLE IF EXISTS `anivoc_symbolic_objects`;
-
 CREATE TABLE `anivoc_symbolic_objects` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
   `name` varchar(255) NOT NULL,
@@ -658,14 +638,10 @@ CREATE TABLE `anivoc_symbolic_objects` (
   `is_ingredient` tinyint(1) NOT NULL DEFAULT 1,
   PRIMARY KEY (`id`),
   KEY `idx_name` (`name`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `anivoc_text_graphics`
--- --------------------------------------------------------
-
+-- Table: anivoc_text_graphics
 DROP TABLE IF EXISTS `anivoc_text_graphics`;
-
 CREATE TABLE `anivoc_text_graphics` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
   `name` varchar(255) NOT NULL,
@@ -677,12 +653,8 @@ CREATE TABLE `anivoc_text_graphics` (
   KEY `idx_name` (`name`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `anivoc_transitions`
--- --------------------------------------------------------
-
+-- Table: anivoc_transitions
 DROP TABLE IF EXISTS `anivoc_transitions`;
-
 CREATE TABLE `anivoc_transitions` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
   `name` varchar(255) NOT NULL,
@@ -692,14 +664,10 @@ CREATE TABLE `anivoc_transitions` (
   `is_ingredient` tinyint(1) NOT NULL DEFAULT 1,
   PRIMARY KEY (`id`),
   KEY `idx_name` (`name`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `artifacts`
--- --------------------------------------------------------
-
+-- Table: artifacts
 DROP TABLE IF EXISTS `artifacts`;
-
 CREATE TABLE `artifacts` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `name` varchar(100) NOT NULL,
@@ -729,14 +697,31 @@ CREATE TABLE `artifacts` (
   UNIQUE KEY `uq_artifacts_name` (`name`),
   KEY `idx_artifacts_type` (`type`),
   KEY `idx_artifacts_status` (`status`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `audios`
--- --------------------------------------------------------
+-- Table: async_ai_jobs
+DROP TABLE IF EXISTS `async_ai_jobs`;
+CREATE TABLE `async_ai_jobs` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `user_id` int(11) NOT NULL,
+  `job_type` varchar(64) NOT NULL,
+  `status` varchar(32) NOT NULL DEFAULT 'pending',
+  `model` varchar(120) DEFAULT NULL,
+  `fallback_model` varchar(120) DEFAULT NULL,
+  `input_payload` longtext DEFAULT NULL,
+  `result_json` longtext DEFAULT NULL,
+  `error_text` text DEFAULT NULL,
+  `progress_msg` varchar(255) DEFAULT NULL,
+  `pid` int(11) DEFAULT NULL,
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  `finished_at` timestamp NULL DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_async_ai_user_status` (`user_id`,`status`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
+-- Table: audios
 DROP TABLE IF EXISTS `audios`;
-
 CREATE TABLE `audios` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `map_run_id` int(11) DEFAULT NULL,
@@ -750,14 +735,10 @@ CREATE TABLE `audios` (
   `wav2wav_audio_id` int(11) DEFAULT NULL,
   `wav2wav_audio_filename` varchar(255) DEFAULT NULL,
   PRIMARY KEY (`id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `audios_2_audio_ambiences`
--- --------------------------------------------------------
-
+-- Table: audios_2_audio_ambiences
 DROP TABLE IF EXISTS `audios_2_audio_ambiences`;
-
 CREATE TABLE `audios_2_audio_ambiences` (
   `from_id` int(11) NOT NULL,
   `to_id` int(11) NOT NULL,
@@ -765,12 +746,8 @@ CREATE TABLE `audios_2_audio_ambiences` (
   KEY `idx_to_id` (`to_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `audios_2_audio_cues`
--- --------------------------------------------------------
-
+-- Table: audios_2_audio_cues
 DROP TABLE IF EXISTS `audios_2_audio_cues`;
-
 CREATE TABLE `audios_2_audio_cues` (
   `from_id` int(11) NOT NULL,
   `to_id` int(11) NOT NULL,
@@ -778,12 +755,8 @@ CREATE TABLE `audios_2_audio_cues` (
   KEY `idx_to_id` (`to_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `audios_2_audio_dialogue_lines`
--- --------------------------------------------------------
-
+-- Table: audios_2_audio_dialogue_lines
 DROP TABLE IF EXISTS `audios_2_audio_dialogue_lines`;
-
 CREATE TABLE `audios_2_audio_dialogue_lines` (
   `from_id` int(11) NOT NULL,
   `to_id` int(11) NOT NULL,
@@ -791,12 +764,8 @@ CREATE TABLE `audios_2_audio_dialogue_lines` (
   KEY `idx_to_id` (`to_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `audios_2_audio_foleys`
--- --------------------------------------------------------
-
+-- Table: audios_2_audio_foleys
 DROP TABLE IF EXISTS `audios_2_audio_foleys`;
-
 CREATE TABLE `audios_2_audio_foleys` (
   `from_id` int(11) NOT NULL,
   `to_id` int(11) NOT NULL,
@@ -804,12 +773,8 @@ CREATE TABLE `audios_2_audio_foleys` (
   KEY `idx_to_id` (`to_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `audios_2_audio_fxsounds`
--- --------------------------------------------------------
-
+-- Table: audios_2_audio_fxsounds
 DROP TABLE IF EXISTS `audios_2_audio_fxsounds`;
-
 CREATE TABLE `audios_2_audio_fxsounds` (
   `from_id` int(11) NOT NULL,
   `to_id` int(11) NOT NULL,
@@ -817,12 +782,8 @@ CREATE TABLE `audios_2_audio_fxsounds` (
   KEY `idx_to_id` (`to_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `audios_2_audio_themes`
--- --------------------------------------------------------
-
+-- Table: audios_2_audio_themes
 DROP TABLE IF EXISTS `audios_2_audio_themes`;
-
 CREATE TABLE `audios_2_audio_themes` (
   `from_id` int(11) NOT NULL,
   `to_id` int(11) NOT NULL,
@@ -830,12 +791,8 @@ CREATE TABLE `audios_2_audio_themes` (
   KEY `idx_to_id` (`to_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `audios_2_daw_projects`
--- --------------------------------------------------------
-
+-- Table: audios_2_daw_projects
 DROP TABLE IF EXISTS `audios_2_daw_projects`;
-
 CREATE TABLE `audios_2_daw_projects` (
   `from_id` int(11) NOT NULL,
   `to_id` int(11) NOT NULL,
@@ -843,12 +800,8 @@ CREATE TABLE `audios_2_daw_projects` (
   KEY `idx_to_id` (`to_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `audios_2_documentations`
--- --------------------------------------------------------
-
+-- Table: audios_2_documentations
 DROP TABLE IF EXISTS `audios_2_documentations`;
-
 CREATE TABLE `audios_2_documentations` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `from_id` int(11) NOT NULL,
@@ -856,14 +809,10 @@ CREATE TABLE `audios_2_documentations` (
   PRIMARY KEY (`id`),
   KEY `from_id` (`from_id`),
   KEY `to_id` (`to_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `audios_2_editorial_shots`
--- --------------------------------------------------------
-
+-- Table: audios_2_editorial_shots
 DROP TABLE IF EXISTS `audios_2_editorial_shots`;
-
 CREATE TABLE `audios_2_editorial_shots` (
   `from_id` int(11) NOT NULL,
   `to_id` int(11) NOT NULL,
@@ -871,12 +820,8 @@ CREATE TABLE `audios_2_editorial_shots` (
   KEY `idx_to_id` (`to_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `audio_ambiences`
--- --------------------------------------------------------
-
+-- Table: audio_ambiences
 DROP TABLE IF EXISTS `audio_ambiences`;
-
 CREATE TABLE `audio_ambiences` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `name` varchar(100) DEFAULT NULL,
@@ -890,26 +835,18 @@ CREATE TABLE `audio_ambiences` (
   `wav2wav_audio_id` int(11) DEFAULT NULL,
   `wav2wav_audio_filename` varchar(100) DEFAULT NULL,
   PRIMARY KEY (`id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `audio_counter`
--- --------------------------------------------------------
-
+-- Table: audio_counter
 DROP TABLE IF EXISTS `audio_counter`;
-
 CREATE TABLE `audio_counter` (
   `id` int(11) NOT NULL DEFAULT 1,
   `next_audio` bigint(20) NOT NULL,
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `audio_cues`
--- --------------------------------------------------------
-
+-- Table: audio_cues
 DROP TABLE IF EXISTS `audio_cues`;
-
 CREATE TABLE `audio_cues` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `name` varchar(100) DEFAULT NULL,
@@ -923,14 +860,10 @@ CREATE TABLE `audio_cues` (
   `wav2wav_audio_id` int(11) DEFAULT NULL,
   `wav2wav_audio_filename` varchar(100) DEFAULT NULL,
   PRIMARY KEY (`id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `audio_dialogue_lines`
--- --------------------------------------------------------
-
+-- Table: audio_dialogue_lines
 DROP TABLE IF EXISTS `audio_dialogue_lines`;
-
 CREATE TABLE `audio_dialogue_lines` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `name` varchar(100) DEFAULT NULL,
@@ -948,14 +881,10 @@ CREATE TABLE `audio_dialogue_lines` (
   `wav2wav_audio_filename` varchar(255) DEFAULT NULL,
   `active_audio_id` int(11) DEFAULT NULL,
   PRIMARY KEY (`id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `audio_foleys`
--- --------------------------------------------------------
-
+-- Table: audio_foleys
 DROP TABLE IF EXISTS `audio_foleys`;
-
 CREATE TABLE `audio_foleys` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `name` varchar(100) DEFAULT NULL,
@@ -969,14 +898,10 @@ CREATE TABLE `audio_foleys` (
   `wav2wav_audio_id` int(11) DEFAULT NULL,
   `wav2wav_audio_filename` varchar(100) DEFAULT NULL,
   PRIMARY KEY (`id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `audio_fxsounds`
--- --------------------------------------------------------
-
+-- Table: audio_fxsounds
 DROP TABLE IF EXISTS `audio_fxsounds`;
-
 CREATE TABLE `audio_fxsounds` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `name` varchar(100) DEFAULT NULL,
@@ -990,14 +915,10 @@ CREATE TABLE `audio_fxsounds` (
   `wav2wav_audio_id` int(11) DEFAULT NULL,
   `wav2wav_audio_filename` varchar(100) DEFAULT NULL,
   PRIMARY KEY (`id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `audio_themes`
--- --------------------------------------------------------
-
+-- Table: audio_themes
 DROP TABLE IF EXISTS `audio_themes`;
-
 CREATE TABLE `audio_themes` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `name` varchar(100) DEFAULT NULL,
@@ -1011,14 +932,10 @@ CREATE TABLE `audio_themes` (
   `wav2wav_audio_id` int(11) DEFAULT NULL,
   `wav2wav_audio_filename` varchar(100) DEFAULT NULL,
   PRIMARY KEY (`id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `audio_voice_identity`
--- --------------------------------------------------------
-
+-- Table: audio_voice_identity
 DROP TABLE IF EXISTS `audio_voice_identity`;
-
 CREATE TABLE `audio_voice_identity` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `name` varchar(100) NOT NULL,
@@ -1027,14 +944,10 @@ CREATE TABLE `audio_voice_identity` (
   `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
   `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
   PRIMARY KEY (`id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `audio_voice_identity_xmpl`
--- --------------------------------------------------------
-
+-- Table: audio_voice_identity_xmpl
 DROP TABLE IF EXISTS `audio_voice_identity_xmpl`;
-
 CREATE TABLE `audio_voice_identity_xmpl` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `voice_identity_id` int(11) NOT NULL COMMENT 'FK → audio_voice_identity.id',
@@ -1043,14 +956,10 @@ CREATE TABLE `audio_voice_identity_xmpl` (
   `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
   PRIMARY KEY (`id`),
   UNIQUE KEY `uq_voice_identity` (`voice_identity_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `backgrounds`
--- --------------------------------------------------------
-
+-- Table: backgrounds
 DROP TABLE IF EXISTS `backgrounds`;
-
 CREATE TABLE `backgrounds` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `name` varchar(100) NOT NULL,
@@ -1079,16 +988,11 @@ CREATE TABLE `backgrounds` (
   PRIMARY KEY (`id`),
   UNIQUE KEY `uq_backgrounds_name` (`name`),
   KEY `idx_backgrounds_type` (`type`),
-  KEY `idx_backgrounds_location` (`location_id`),
-  CONSTRAINT `fk_backgrounds_location` FOREIGN KEY (`location_id`) REFERENCES `locations` (`id`) ON DELETE SET NULL
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+  KEY `idx_backgrounds_location` (`location_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `backups_media`
--- --------------------------------------------------------
-
+-- Table: backups_media
 DROP TABLE IF EXISTS `backups_media`;
-
 CREATE TABLE `backups_media` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `created_at` datetime NOT NULL DEFAULT current_timestamp(),
@@ -1109,14 +1013,10 @@ CREATE TABLE `backups_media` (
   PRIMARY KEY (`id`),
   KEY `idx_created_at` (`created_at`),
   KEY `idx_status` (`status`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `backup_destinations`
--- --------------------------------------------------------
-
+-- Table: backup_destinations
 DROP TABLE IF EXISTS `backup_destinations`;
-
 CREATE TABLE `backup_destinations` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `created_at` datetime NOT NULL DEFAULT current_timestamp(),
@@ -1132,14 +1032,10 @@ CREATE TABLE `backup_destinations` (
   `note` varchar(255) DEFAULT NULL,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uq_slug` (`slug`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `backup_jobs`
--- --------------------------------------------------------
-
+-- Table: backup_jobs
 DROP TABLE IF EXISTS `backup_jobs`;
-
 CREATE TABLE `backup_jobs` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `created_at` datetime NOT NULL DEFAULT current_timestamp(),
@@ -1158,14 +1054,10 @@ CREATE TABLE `backup_jobs` (
   UNIQUE KEY `uq_slug` (`slug`),
   KEY `idx_active` (`active`),
   KEY `idx_dest` (`destination_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `backup_runs`
--- --------------------------------------------------------
-
+-- Table: backup_runs
 DROP TABLE IF EXISTS `backup_runs`;
-
 CREATE TABLE `backup_runs` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `created_at` datetime NOT NULL DEFAULT current_timestamp(),
@@ -1188,14 +1080,10 @@ CREATE TABLE `backup_runs` (
   KEY `idx_job_id` (`job_id`),
   KEY `idx_status` (`status`),
   KEY `idx_created` (`created_at`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `bang_arrangements`
--- --------------------------------------------------------
-
+-- Table: bang_arrangements
 DROP TABLE IF EXISTS `bang_arrangements`;
-
 CREATE TABLE `bang_arrangements` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `canvas_id` int(11) NOT NULL COMMENT 'FK → bang_canvases.id',
@@ -1208,14 +1096,10 @@ CREATE TABLE `bang_arrangements` (
   PRIMARY KEY (`id`),
   KEY `idx_bang_arr_canvas` (`canvas_id`),
   KEY `idx_bang_arr_composite` (`composite_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='BANG! — saved Konva scene arrangements (versioned)';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='BANG! — saved Konva scene arrangements (versioned)';
 
--- --------------------------------------------------------
--- Table: `bang_canvases`
--- --------------------------------------------------------
-
+-- Table: bang_canvases
 DROP TABLE IF EXISTS `bang_canvases`;
-
 CREATE TABLE `bang_canvases` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `composite_id` int(11) NOT NULL COMMENT 'FK → composites.id (image layer container)',
@@ -1228,14 +1112,10 @@ CREATE TABLE `bang_canvases` (
   `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
   PRIMARY KEY (`id`),
   KEY `idx_bang_canvas_composite` (`composite_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='BANG! comic panel composer — canvas metadata per composite';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='BANG! comic panel composer — canvas metadata per composite';
 
--- --------------------------------------------------------
--- Table: `bang_elements`
--- --------------------------------------------------------
-
+-- Table: bang_elements
 DROP TABLE IF EXISTS `bang_elements`;
-
 CREATE TABLE `bang_elements` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `arrangement_id` int(11) NOT NULL COMMENT 'FK → bang_arrangements.id',
@@ -1253,14 +1133,10 @@ CREATE TABLE `bang_elements` (
   KEY `idx_bang_elem_canvas` (`canvas_id`),
   KEY `idx_bang_elem_frame` (`frame_id`),
   KEY `idx_bang_elem_type` (`element_type`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='BANG! — flat element index (mirrors scene_json for lookups)';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='BANG! — flat element index (mirrors scene_json for lookups)';
 
--- --------------------------------------------------------
--- Table: `bang_exports`
--- --------------------------------------------------------
-
+-- Table: bang_exports
 DROP TABLE IF EXISTS `bang_exports`;
-
 CREATE TABLE `bang_exports` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `canvas_id` int(11) NOT NULL COMMENT 'FK → bang_canvases.id',
@@ -1276,14 +1152,10 @@ CREATE TABLE `bang_exports` (
   PRIMARY KEY (`id`),
   KEY `idx_bang_exp_canvas` (`canvas_id`),
   KEY `idx_bang_exp_frame` (`frame_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='BANG! — PNG export job tracker';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='BANG! — PNG export job tracker';
 
--- --------------------------------------------------------
--- Table: `bang_fonts`
--- --------------------------------------------------------
-
+-- Table: bang_fonts
 DROP TABLE IF EXISTS `bang_fonts`;
-
 CREATE TABLE `bang_fonts` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `name` varchar(100) NOT NULL COMMENT 'Display name shown in UI',
@@ -1295,14 +1167,35 @@ CREATE TABLE `bang_fonts` (
   `sort_order` int(11) NOT NULL DEFAULT 0,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uq_bang_font_key` (`font_key`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='BANG! — registered fonts for the lettering system';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='BANG! — registered fonts for the lettering system';
 
--- --------------------------------------------------------
--- Table: `beap_beats`
--- --------------------------------------------------------
+-- Table: bang_page_templates
+DROP TABLE IF EXISTS `bang_page_templates`;
+CREATE TABLE `bang_page_templates` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `template_key` varchar(128) NOT NULL,
+  `name` varchar(255) NOT NULL,
+  `pack_name` varchar(128) DEFAULT 'Default',
+  `description` text DEFAULT NULL,
+  `panel_count` int(11) NOT NULL DEFAULT 1,
+  `canvas_width` int(11) NOT NULL DEFAULT 1024,
+  `canvas_height` int(11) NOT NULL DEFAULT 1536,
+  `bg_color` varchar(20) NOT NULL DEFAULT '#000000',
+  `border_style` varchar(32) NOT NULL DEFAULT 'borderless',
+  `stroke_color` varchar(20) NOT NULL DEFAULT '#222222',
+  `stroke_width` float NOT NULL DEFAULT 2,
+  `template_json` longtext NOT NULL CHECK (json_valid(`template_json`)),
+  `is_system` tinyint(1) NOT NULL DEFAULT 0,
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_bpt_key` (`template_key`),
+  KEY `idx_bpt_pack` (`pack_name`),
+  KEY `idx_bpt_panel_count` (`panel_count`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
+-- Table: beap_beats
 DROP TABLE IF EXISTS `beap_beats`;
-
 CREATE TABLE `beap_beats` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `session_id` int(11) NOT NULL,
@@ -1314,16 +1207,11 @@ CREATE TABLE `beap_beats` (
   `created_at` datetime NOT NULL DEFAULT current_timestamp(),
   `updated_at` datetime NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
   PRIMARY KEY (`id`),
-  KEY `idx_beap_beats_session` (`session_id`),
-  CONSTRAINT `fk_beap_beats_session` FOREIGN KEY (`session_id`) REFERENCES `beap_sessions` (`id`) ON DELETE CASCADE
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='Individual beats/steps within a BEAP session';
+  KEY `idx_beap_beats_session` (`session_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='Individual beats/steps within a BEAP session';
 
--- --------------------------------------------------------
--- Table: `beap_sessions`
--- --------------------------------------------------------
-
+-- Table: beap_sessions
 DROP TABLE IF EXISTS `beap_sessions`;
-
 CREATE TABLE `beap_sessions` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `sketch_id` int(11) NOT NULL COMMENT 'Source sketches.id',
@@ -1338,14 +1226,10 @@ CREATE TABLE `beap_sessions` (
   PRIMARY KEY (`id`),
   KEY `idx_beap_sketch` (`sketch_id`),
   KEY `idx_beap_status` (`status`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='BEAP workflow sessions — one per scene-to-panel run';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='BEAP workflow sessions — one per scene-to-panel run';
 
--- --------------------------------------------------------
--- Table: `boards`
--- --------------------------------------------------------
-
+-- Table: boards
 DROP TABLE IF EXISTS `boards`;
-
 CREATE TABLE `boards` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `category_id` int(11) DEFAULT NULL,
@@ -1356,14 +1240,10 @@ CREATE TABLE `boards` (
   `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
   PRIMARY KEY (`id`),
   KEY `idx_category` (`category_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `boards_categories`
--- --------------------------------------------------------
-
+-- Table: boards_categories
 DROP TABLE IF EXISTS `boards_categories`;
-
 CREATE TABLE `boards_categories` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `parent_id` int(11) DEFAULT NULL,
@@ -1372,14 +1252,10 @@ CREATE TABLE `boards_categories` (
   `sort_order` int(11) DEFAULT 0,
   PRIMARY KEY (`id`),
   KEY `idx_parent` (`parent_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `boards_items`
--- --------------------------------------------------------
-
+-- Table: boards_items
 DROP TABLE IF EXISTS `boards_items`;
-
 CREATE TABLE `boards_items` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `board_id` int(11) NOT NULL,
@@ -1391,14 +1267,10 @@ CREATE TABLE `boards_items` (
   PRIMARY KEY (`id`),
   KEY `idx_board` (`board_id`),
   KEY `idx_item_lookup` (`item_type`,`item_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `camera_angles`
--- --------------------------------------------------------
-
+-- Table: camera_angles
 DROP TABLE IF EXISTS `camera_angles`;
-
 CREATE TABLE `camera_angles` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `name` varchar(100) NOT NULL,
@@ -1407,14 +1279,10 @@ CREATE TABLE `camera_angles` (
   `is_ingredient` tinyint(1) NOT NULL DEFAULT 1,
   PRIMARY KEY (`id`),
   UNIQUE KEY `name` (`name`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `camera_perspectives`
--- --------------------------------------------------------
-
+-- Table: camera_perspectives
 DROP TABLE IF EXISTS `camera_perspectives`;
-
 CREATE TABLE `camera_perspectives` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `name` varchar(100) NOT NULL,
@@ -1422,14 +1290,10 @@ CREATE TABLE `camera_perspectives` (
   `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
   PRIMARY KEY (`id`),
   UNIQUE KEY `name` (`name`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `characters`
--- --------------------------------------------------------
-
+-- Table: characters
 DROP TABLE IF EXISTS `characters`;
-
 CREATE TABLE `characters` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `name` varchar(100) NOT NULL,
@@ -1461,14 +1325,10 @@ CREATE TABLE `characters` (
   PRIMARY KEY (`id`),
   UNIQUE KEY `uq_characters_name` (`name`),
   KEY `idx_characters_role` (`role`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `character_anima_poses`
--- --------------------------------------------------------
-
+-- Table: character_anima_poses
 DROP TABLE IF EXISTS `character_anima_poses`;
-
 CREATE TABLE `character_anima_poses` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `name` varchar(100) NOT NULL,
@@ -1499,14 +1359,10 @@ CREATE TABLE `character_anima_poses` (
   KEY `character_id` (`character_id`),
   KEY `pose_id` (`pose_id`),
   KEY `angle_id` (`angle_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `character_expressions`
--- --------------------------------------------------------
-
+-- Table: character_expressions
 DROP TABLE IF EXISTS `character_expressions`;
-
 CREATE TABLE `character_expressions` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `name` varchar(100) NOT NULL,
@@ -1539,14 +1395,10 @@ CREATE TABLE `character_expressions` (
   KEY `expression_id` (`expression_id`),
   KEY `angle_id` (`angle_id`),
   KEY `idx_perspective_id` (`perspective_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `character_poses`
--- --------------------------------------------------------
-
+-- Table: character_poses
 DROP TABLE IF EXISTS `character_poses`;
-
 CREATE TABLE `character_poses` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `name` varchar(100) NOT NULL,
@@ -1577,29 +1429,67 @@ CREATE TABLE `character_poses` (
   KEY `character_id` (`character_id`),
   KEY `pose_id` (`pose_id`),
   KEY `angle_id` (`angle_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `chatty_chat_sessions`
--- --------------------------------------------------------
+-- Table: chargrid_items
+DROP TABLE IF EXISTS `chargrid_items`;
+CREATE TABLE `chargrid_items` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `session_id` int(11) NOT NULL,
+  `sort_order` int(11) NOT NULL DEFAULT 0,
+  `source_sketch_id` int(11) NOT NULL,
+  `source_sketch_name` varchar(100) DEFAULT NULL,
+  `group_frame_id` int(11) DEFAULT NULL,
+  `group_map_run_id` int(11) DEFAULT NULL,
+  `group_queue_id` bigint(20) DEFAULT NULL,
+  `enhancement_id` int(11) DEFAULT NULL,
+  `grid_frame_id` int(11) DEFAULT NULL,
+  `grid_map_run_id` int(11) DEFAULT NULL,
+  `grid_queue_id` bigint(20) DEFAULT NULL,
+  `cut_map_run_id` int(11) DEFAULT NULL,
+  `output_json` longtext DEFAULT NULL,
+  `status` varchar(32) NOT NULL DEFAULT 'pending',
+  `message` text DEFAULT NULL,
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  PRIMARY KEY (`id`),
+  KEY `idx_cg_session` (`session_id`),
+  KEY `idx_cg_source_sketch` (`source_sketch_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
+-- Table: chargrid_sessions
+DROP TABLE IF EXISTS `chargrid_sessions`;
+CREATE TABLE `chargrid_sessions` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `name` varchar(255) NOT NULL,
+  `status` enum('idle','queued','running','completed','stopped','error') NOT NULL DEFAULT 'idle',
+  `current_stage` varchar(64) NOT NULL DEFAULT 'idle',
+  `config_json` longtext DEFAULT NULL,
+  `progress_json` longtext DEFAULT NULL,
+  `logs_text` longtext DEFAULT NULL,
+  `narrative_sequence_id` int(11) DEFAULT NULL,
+  `cancel_requested` tinyint(1) NOT NULL DEFAULT 0,
+  `error_message` text DEFAULT NULL,
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  PRIMARY KEY (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+-- Table: chatty_chat_sessions
 DROP TABLE IF EXISTS `chatty_chat_sessions`;
-
 CREATE TABLE `chatty_chat_sessions` (
   `session_id` varchar(50) NOT NULL,
   `user_id` int(11) NOT NULL,
   `title` varchar(255) DEFAULT NULL,
   `updated_at` timestamp NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  `is_generating` tinyint(1) DEFAULT 0,
+  `plan_json` mediumtext DEFAULT NULL,
   PRIMARY KEY (`session_id`),
   KEY `idx_chatty_chats_user` (`user_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `chatty_conversation`
--- --------------------------------------------------------
-
+-- Table: chatty_conversation
 DROP TABLE IF EXISTS `chatty_conversation`;
-
 CREATE TABLE `chatty_conversation` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `user_id` int(11) NOT NULL,
@@ -1607,47 +1497,77 @@ CREATE TABLE `chatty_conversation` (
   `role` varchar(50) DEFAULT NULL,
   `content` mediumtext DEFAULT NULL,
   `ts` bigint(20) DEFAULT NULL,
+  `tool_calls_json` mediumtext DEFAULT NULL,
+  `tool_call_id` varchar(100) DEFAULT NULL,
+  `tool_name` varchar(100) DEFAULT NULL,
   PRIMARY KEY (`id`),
   KEY `idx_chatty_conversation_user` (`user_id`),
   KEY `idx_chatty_conv_session` (`session_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `chatty_session_settings`
--- --------------------------------------------------------
+-- Table: chatty_kickstarters
+DROP TABLE IF EXISTS `chatty_kickstarters`;
+CREATE TABLE `chatty_kickstarters` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `user_id` int(11) NOT NULL,
+  `slug` varchar(64) NOT NULL,
+  `title` varchar(255) NOT NULL,
+  `description` text DEFAULT NULL,
+  `fields_json` longtext NOT NULL,
+  `prompt_template` longtext NOT NULL,
+  `requires_agent_mode` tinyint(1) NOT NULL DEFAULT 1,
+  `is_default` tinyint(1) NOT NULL DEFAULT 0,
+  `is_enabled` tinyint(1) NOT NULL DEFAULT 1,
+  `is_system` tinyint(1) NOT NULL DEFAULT 0,
+  `created_at` timestamp NULL DEFAULT current_timestamp(),
+  `updated_at` timestamp NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  `i18n_json` longtext DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_kickstarter_user_slug` (`user_id`,`slug`),
+  KEY `idx_kickstarter_user` (`user_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_uca1400_ai_ci;
 
+-- Table: chatty_session_settings
 DROP TABLE IF EXISTS `chatty_session_settings`;
-
 CREATE TABLE `chatty_session_settings` (
   `session_id` varchar(50) NOT NULL,
   `user_id` int(11) NOT NULL,
   `model` varchar(100) DEFAULT 'openai',
   `system_prompt` longtext DEFAULT NULL,
+  `agent_mode` tinyint(1) DEFAULT 0,
+  `max_steps` int(11) DEFAULT 15,
+  `max_seconds` int(11) DEFAULT 300,
+  `tool_protocol` varchar(20) DEFAULT 'auto',
+  `tool_profile` varchar(32) DEFAULT 'full',
+  `tool_loading` varchar(20) DEFAULT 'manifest',
+  `audience_level` varchar(20) DEFAULT 'creator',
+  `fallback_model` varchar(100) DEFAULT NULL,
   PRIMARY KEY (`session_id`),
   KEY `idx_chatty_session_settings_user` (`user_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `chatty_settings`
--- --------------------------------------------------------
-
+-- Table: chatty_settings
 DROP TABLE IF EXISTS `chatty_settings`;
-
 CREATE TABLE `chatty_settings` (
   `user_id` int(11) NOT NULL,
   `model` varchar(100) DEFAULT 'openai',
   `system_prompt` longtext DEFAULT NULL,
   `mute_notifications` tinyint(1) DEFAULT 0,
   `last_read_msg_id` int(11) DEFAULT 0,
+  `agent_mode` tinyint(1) DEFAULT 0,
+  `max_steps` int(11) DEFAULT 15,
+  `max_seconds` int(11) DEFAULT 300,
+  `tool_protocol` varchar(20) DEFAULT 'auto',
+  `tool_profile` varchar(32) DEFAULT 'full',
+  `tool_loading` varchar(20) DEFAULT 'manifest',
+  `audience_level` varchar(20) DEFAULT 'creator',
+  `fallback_model` varchar(100) DEFAULT NULL,
+  `landing_mode` varchar(20) DEFAULT NULL,
   PRIMARY KEY (`user_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `chat_message`
--- --------------------------------------------------------
-
+-- Table: chat_message
 DROP TABLE IF EXISTS `chat_message`;
-
 CREATE TABLE `chat_message` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `session_id` int(11) NOT NULL,
@@ -1657,14 +1577,10 @@ CREATE TABLE `chat_message` (
   `created_at` datetime NOT NULL,
   PRIMARY KEY (`id`),
   KEY `session_id` (`session_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `chat_session`
--- --------------------------------------------------------
-
+-- Table: chat_session
 DROP TABLE IF EXISTS `chat_session`;
-
 CREATE TABLE `chat_session` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `session_id` varchar(36) NOT NULL,
@@ -1676,14 +1592,10 @@ CREATE TABLE `chat_session` (
   PRIMARY KEY (`id`),
   UNIQUE KEY `session_id` (`session_id`),
   KEY `idx_chat_session_type` (`type`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `chat_summary`
--- --------------------------------------------------------
-
+-- Table: chat_summary
 DROP TABLE IF EXISTS `chat_summary`;
-
 CREATE TABLE `chat_summary` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `session_id` int(11) NOT NULL,
@@ -1694,12 +1606,8 @@ CREATE TABLE `chat_summary` (
   KEY `session_id` (`session_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `chroma_collections`
--- --------------------------------------------------------
-
+-- Table: chroma_collections
 DROP TABLE IF EXISTS `chroma_collections`;
-
 CREATE TABLE `chroma_collections` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `name` varchar(255) NOT NULL COMMENT 'Exact Chroma collection name',
@@ -1711,14 +1619,10 @@ CREATE TABLE `chroma_collections` (
   PRIMARY KEY (`id`),
   UNIQUE KEY `idx_name` (`name`),
   KEY `idx_type` (`type`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `cinemagics`
--- --------------------------------------------------------
-
+-- Table: cinemagics
 DROP TABLE IF EXISTS `cinemagics`;
-
 CREATE TABLE `cinemagics` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `name` varchar(255) NOT NULL DEFAULT 'Untitled Cinemagic',
@@ -1726,14 +1630,10 @@ CREATE TABLE `cinemagics` (
   `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
   `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
   PRIMARY KEY (`id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `cinemagics_2_sequences`
--- --------------------------------------------------------
-
+-- Table: cinemagics_2_sequences
 DROP TABLE IF EXISTS `cinemagics_2_sequences`;
-
 CREATE TABLE `cinemagics_2_sequences` (
   `cinemagic_id` int(11) NOT NULL,
   `sequence_id` int(11) NOT NULL,
@@ -1746,17 +1646,11 @@ CREATE TABLE `cinemagics_2_sequences` (
   PRIMARY KEY (`cinemagic_id`,`sequence_id`),
   KEY `idx_c2s_cinemagic` (`cinemagic_id`),
   KEY `idx_c2s_sequence` (`sequence_id`),
-  KEY `idx_c2s_sort` (`cinemagic_id`,`sort_order`),
-  CONSTRAINT `fk_c2s_cinemagic` FOREIGN KEY (`cinemagic_id`) REFERENCES `cinemagics` (`id`) ON DELETE CASCADE,
-  CONSTRAINT `fk_c2s_sequence` FOREIGN KEY (`sequence_id`) REFERENCES `narrative_sequences` (`id`) ON DELETE CASCADE
+  KEY `idx_c2s_sort` (`cinemagic_id`,`sort_order`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `cinemagic_hub_posts`
--- --------------------------------------------------------
-
+-- Table: cinemagic_hub_posts
 DROP TABLE IF EXISTS `cinemagic_hub_posts`;
-
 CREATE TABLE `cinemagic_hub_posts` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `title` varchar(255) NOT NULL,
@@ -1784,14 +1678,10 @@ CREATE TABLE `cinemagic_hub_posts` (
   KEY `idx_cm_cinemagic` (`cinemagic_id`),
   KEY `idx_cm_series` (`series_label`,`season_label`,`tree_sort_order`),
   KEY `idx_cm_sort` (`sort_order`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='SAGE Cinemagic Hub — cinematic content organised by series/season/episode';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='SAGE Cinemagic Hub — cinematic content organised by series/season/episode';
 
--- --------------------------------------------------------
--- Table: `cinemagic_series`
--- --------------------------------------------------------
-
+-- Table: cinemagic_series
 DROP TABLE IF EXISTS `cinemagic_series`;
-
 CREATE TABLE `cinemagic_series` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `title` varchar(255) NOT NULL,
@@ -1817,15 +1707,12 @@ CREATE TABLE `cinemagic_series` (
   `web_disable_texts` tinyint(1) NOT NULL DEFAULT 0,
   `web_disable_fuki` tinyint(1) NOT NULL DEFAULT 0,
   `is_adult_18_plus` tinyint(1) NOT NULL DEFAULT 0,
+  `is_paused` tinyint(1) NOT NULL DEFAULT 0,
   PRIMARY KEY (`id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `cinemagic_series_2_cinemagics`
--- --------------------------------------------------------
-
+-- Table: cinemagic_series_2_cinemagics
 DROP TABLE IF EXISTS `cinemagic_series_2_cinemagics`;
-
 CREATE TABLE `cinemagic_series_2_cinemagics` (
   `series_id` int(11) NOT NULL,
   `cinemagic_id` int(11) NOT NULL,
@@ -1835,12 +1722,8 @@ CREATE TABLE `cinemagic_series_2_cinemagics` (
   PRIMARY KEY (`series_id`,`cinemagic_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `cinemagic_series_seasons`
--- --------------------------------------------------------
-
+-- Table: cinemagic_series_seasons
 DROP TABLE IF EXISTS `cinemagic_series_seasons`;
-
 CREATE TABLE `cinemagic_series_seasons` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `series_id` int(11) NOT NULL COMMENT 'FK → cinemagic_series.id',
@@ -1849,14 +1732,10 @@ CREATE TABLE `cinemagic_series_seasons` (
   `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
   PRIMARY KEY (`id`),
   KEY `idx_css_series` (`series_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='Optional season grouping containers for a cinemagic_series';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='Optional season grouping containers for a cinemagic_series';
 
--- --------------------------------------------------------
--- Table: `clipboard_items`
--- --------------------------------------------------------
-
+-- Table: clipboard_items
 DROP TABLE IF EXISTS `clipboard_items`;
-
 CREATE TABLE `clipboard_items` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
   `content` text NOT NULL,
@@ -1864,14 +1743,10 @@ CREATE TABLE `clipboard_items` (
   `created_at` datetime NOT NULL DEFAULT current_timestamp(),
   `updated_at` datetime NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
   PRIMARY KEY (`id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `clipboard_visibility`
--- --------------------------------------------------------
-
+-- Table: clipboard_visibility
 DROP TABLE IF EXISTS `clipboard_visibility`;
-
 CREATE TABLE `clipboard_visibility` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
   `clipboard_item_id` int(10) unsigned NOT NULL,
@@ -1879,16 +1754,11 @@ CREATE TABLE `clipboard_visibility` (
   `pinned` tinyint(1) NOT NULL DEFAULT 0,
   `sort_order` int(11) NOT NULL DEFAULT 0,
   PRIMARY KEY (`id`),
-  UNIQUE KEY `uq_item_area` (`clipboard_item_id`,`view_area`),
-  CONSTRAINT `fk_cv_item` FOREIGN KEY (`clipboard_item_id`) REFERENCES `clipboard_items` (`id`) ON DELETE CASCADE
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+  UNIQUE KEY `uq_item_area` (`clipboard_item_id`,`view_area`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `color_grade_presets`
--- --------------------------------------------------------
-
+-- Table: color_grade_presets
 DROP TABLE IF EXISTS `color_grade_presets`;
-
 CREATE TABLE `color_grade_presets` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `name` varchar(100) NOT NULL,
@@ -1902,12 +1772,8 @@ CREATE TABLE `color_grade_presets` (
   UNIQUE KEY `uq_cgpreset_name` (`name`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `color_grade_profiles`
--- --------------------------------------------------------
-
+-- Table: color_grade_profiles
 DROP TABLE IF EXISTS `color_grade_profiles`;
-
 CREATE TABLE `color_grade_profiles` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `frame_id` int(11) NOT NULL COMMENT 'Source frame this grade was applied to',
@@ -1924,14 +1790,10 @@ CREATE TABLE `color_grade_profiles` (
   KEY `idx_cgp_frame` (`frame_id`),
   KEY `idx_cgp_derived` (`derived_frame_id`),
   KEY `idx_cgp_entity` (`entity_type`,`entity_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `composites`
--- --------------------------------------------------------
-
+-- Table: composites
 DROP TABLE IF EXISTS `composites`;
-
 CREATE TABLE `composites` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `name` varchar(100) NOT NULL,
@@ -1954,14 +1816,10 @@ CREATE TABLE `composites` (
   `cnmap_frame_filename` varchar(100) DEFAULT NULL,
   `cnmap_prompt` text DEFAULT NULL,
   PRIMARY KEY (`id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `composite_audios`
--- --------------------------------------------------------
-
+-- Table: composite_audios
 DROP TABLE IF EXISTS `composite_audios`;
-
 CREATE TABLE `composite_audios` (
   `composite_id` int(11) NOT NULL,
   `audio_id` int(11) NOT NULL,
@@ -1970,12 +1828,8 @@ CREATE TABLE `composite_audios` (
   KEY `idx_audio_id` (`audio_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `composite_frames`
--- --------------------------------------------------------
-
+-- Table: composite_frames
 DROP TABLE IF EXISTS `composite_frames`;
-
 CREATE TABLE `composite_frames` (
   `composite_id` int(11) NOT NULL,
   `frame_id` int(11) NOT NULL,
@@ -1984,12 +1838,8 @@ CREATE TABLE `composite_frames` (
   KEY `idx_frame_id` (`frame_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `content_elements`
--- --------------------------------------------------------
-
+-- Table: content_elements
 DROP TABLE IF EXISTS `content_elements`;
-
 CREATE TABLE `content_elements` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `page_id` int(11) NOT NULL,
@@ -1998,16 +1848,11 @@ CREATE TABLE `content_elements` (
   `created_at` timestamp NULL DEFAULT current_timestamp(),
   `updated_at` timestamp NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
   PRIMARY KEY (`id`),
-  KEY `page_id` (`page_id`),
-  CONSTRAINT `content_elements_ibfk_1` FOREIGN KEY (`page_id`) REFERENCES `pages` (`id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+  KEY `page_id` (`page_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `content_hub_posts`
--- --------------------------------------------------------
-
+-- Table: content_hub_posts
 DROP TABLE IF EXISTS `content_hub_posts`;
-
 CREATE TABLE `content_hub_posts` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `title` varchar(255) NOT NULL,
@@ -2035,14 +1880,10 @@ CREATE TABLE `content_hub_posts` (
   KEY `idx_scheduled` (`scheduled_at`),
   KEY `idx_sort` (`sort_order`),
   KEY `idx_status_platform` (`status`,`platform`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='SAGE Content Hub — Social media post planning & scheduling';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='SAGE Content Hub — Social media post planning & scheduling';
 
--- --------------------------------------------------------
--- Table: `continuity_entities`
--- --------------------------------------------------------
-
+-- Table: continuity_entities
 DROP TABLE IF EXISTS `continuity_entities`;
-
 CREATE TABLE `continuity_entities` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `tag_name` varchar(50) NOT NULL,
@@ -2055,14 +1896,10 @@ CREATE TABLE `continuity_entities` (
   `updated_at` timestamp NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
   PRIMARY KEY (`id`),
   UNIQUE KEY `tag_name` (`tag_name`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `continuity_jobs`
--- --------------------------------------------------------
-
+-- Table: continuity_jobs
 DROP TABLE IF EXISTS `continuity_jobs`;
-
 CREATE TABLE `continuity_jobs` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `sketch_id` int(11) NOT NULL COMMENT 'FK → sketches.id',
@@ -2080,14 +1917,10 @@ CREATE TABLE `continuity_jobs` (
   KEY `idx_cj_sketch` (`sketch_id`),
   KEY `idx_cj_character` (`character_id`),
   KEY `idx_cj_status` (`status`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='Defines which characters must be applied via continuity to which sketches.';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='Defines which characters must be applied via continuity to which sketches.';
 
--- --------------------------------------------------------
--- Table: `controlnet_maps`
--- --------------------------------------------------------
-
+-- Table: controlnet_maps
 DROP TABLE IF EXISTS `controlnet_maps`;
-
 CREATE TABLE `controlnet_maps` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `name` varchar(100) NOT NULL,
@@ -2111,14 +1944,10 @@ CREATE TABLE `controlnet_maps` (
   `cnmap_frame_filename` varchar(100) DEFAULT NULL,
   `cnmap_prompt` text DEFAULT NULL,
   PRIMARY KEY (`id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `cv_batch_sessions`
--- --------------------------------------------------------
-
+-- Table: cv_batch_sessions
 DROP TABLE IF EXISTS `cv_batch_sessions`;
-
 CREATE TABLE `cv_batch_sessions` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `name` varchar(255) NOT NULL,
@@ -2127,14 +1956,10 @@ CREATE TABLE `cv_batch_sessions` (
   `created_at` timestamp NULL DEFAULT current_timestamp(),
   `updated_at` timestamp NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
   PRIMARY KEY (`id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `cv_batch_session_logs`
--- --------------------------------------------------------
-
+-- Table: cv_batch_session_logs
 DROP TABLE IF EXISTS `cv_batch_session_logs`;
-
 CREATE TABLE `cv_batch_session_logs` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `frame_id` int(11) DEFAULT NULL,
@@ -2145,28 +1970,20 @@ CREATE TABLE `cv_batch_session_logs` (
   `created_at` timestamp NULL DEFAULT current_timestamp(),
   PRIMARY KEY (`id`),
   KEY `idx_frame_id` (`frame_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `daw_projects`
--- --------------------------------------------------------
-
+-- Table: daw_projects
 DROP TABLE IF EXISTS `daw_projects`;
-
 CREATE TABLE `daw_projects` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `name` varchar(255) NOT NULL,
   `folder_name` varchar(255) NOT NULL,
   `created_at` timestamp NULL DEFAULT current_timestamp(),
   PRIMARY KEY (`id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `daw_project_files`
--- --------------------------------------------------------
-
+-- Table: daw_project_files
 DROP TABLE IF EXISTS `daw_project_files`;
-
 CREATE TABLE `daw_project_files` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `project_id` int(11) NOT NULL,
@@ -2174,16 +1991,11 @@ CREATE TABLE `daw_project_files` (
   `state_data` longtext NOT NULL,
   `created_at` timestamp NULL DEFAULT current_timestamp(),
   PRIMARY KEY (`id`),
-  KEY `project_id` (`project_id`),
-  CONSTRAINT `fk_daw_project` FOREIGN KEY (`project_id`) REFERENCES `daw_projects` (`id`) ON DELETE CASCADE
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+  KEY `project_id` (`project_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `daw_shot_saves`
--- --------------------------------------------------------
-
+-- Table: daw_shot_saves
 DROP TABLE IF EXISTS `daw_shot_saves`;
-
 CREATE TABLE `daw_shot_saves` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `shot_id` int(11) NOT NULL,
@@ -2192,16 +2004,11 @@ CREATE TABLE `daw_shot_saves` (
   `created_at` timestamp NULL DEFAULT current_timestamp(),
   `updated_at` timestamp NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
   PRIMARY KEY (`id`),
-  KEY `idx_shot_id` (`shot_id`),
-  CONSTRAINT `fk_daw_shot_save_shot` FOREIGN KEY (`shot_id`) REFERENCES `editorial_shots` (`id`) ON DELETE CASCADE
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+  KEY `idx_shot_id` (`shot_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `derivates`
--- --------------------------------------------------------
-
+-- Table: derivates
 DROP TABLE IF EXISTS `derivates`;
-
 CREATE TABLE `derivates` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `name` varchar(100) DEFAULT NULL,
@@ -2219,14 +2026,10 @@ CREATE TABLE `derivates` (
   `vid2vid_video_filename` varchar(100) DEFAULT NULL,
   `vid2vid_prompt` text DEFAULT NULL,
   PRIMARY KEY (`id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `design_axes`
--- --------------------------------------------------------
-
+-- Table: design_axes
 DROP TABLE IF EXISTS `design_axes`;
-
 CREATE TABLE `design_axes` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
   `axis_name` varchar(128) NOT NULL,
@@ -2239,14 +2042,10 @@ CREATE TABLE `design_axes` (
   PRIMARY KEY (`id`),
   KEY `idx_axis_group` (`axis_group`),
   KEY `idx_group_category` (`axis_group`,`category`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `dict_dictionaries`
--- --------------------------------------------------------
-
+-- Table: dict_dictionaries
 DROP TABLE IF EXISTS `dict_dictionaries`;
-
 CREATE TABLE `dict_dictionaries` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `title` varchar(255) NOT NULL,
@@ -2263,14 +2062,10 @@ CREATE TABLE `dict_dictionaries` (
   UNIQUE KEY `slug` (`slug`),
   KEY `sort_order_index` (`sort_order`),
   KEY `language_code` (`language_code`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `dict_lemmas`
--- --------------------------------------------------------
-
+-- Table: dict_lemmas
 DROP TABLE IF EXISTS `dict_lemmas`;
-
 CREATE TABLE `dict_lemmas` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `lemma` varchar(255) NOT NULL COMMENT 'Base form of the word',
@@ -2282,14 +2077,10 @@ CREATE TABLE `dict_lemmas` (
   UNIQUE KEY `lemma_language` (`lemma`,`language_code`),
   KEY `lemma_index` (`lemma`),
   KEY `frequency_index` (`frequency`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `dict_lemma_2_dictionary`
--- --------------------------------------------------------
-
+-- Table: dict_lemma_2_dictionary
 DROP TABLE IF EXISTS `dict_lemma_2_dictionary`;
-
 CREATE TABLE `dict_lemma_2_dictionary` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `dictionary_id` int(11) NOT NULL,
@@ -2299,17 +2090,11 @@ CREATE TABLE `dict_lemma_2_dictionary` (
   PRIMARY KEY (`id`),
   UNIQUE KEY `dict_lemma_unique` (`dictionary_id`,`lemma_id`),
   KEY `dictionary_id` (`dictionary_id`),
-  KEY `lemma_id` (`lemma_id`),
-  CONSTRAINT `fk_dict_id` FOREIGN KEY (`dictionary_id`) REFERENCES `dict_dictionaries` (`id`) ON DELETE CASCADE,
-  CONSTRAINT `fk_lemma_id` FOREIGN KEY (`lemma_id`) REFERENCES `dict_lemmas` (`id`) ON DELETE CASCADE
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+  KEY `lemma_id` (`lemma_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `dict_source_files`
--- --------------------------------------------------------
-
+-- Table: dict_source_files
 DROP TABLE IF EXISTS `dict_source_files`;
-
 CREATE TABLE `dict_source_files` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `dictionary_id` int(11) NOT NULL,
@@ -2326,16 +2111,11 @@ CREATE TABLE `dict_source_files` (
   `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
   PRIMARY KEY (`id`),
   KEY `dictionary_id` (`dictionary_id`),
-  KEY `parse_status` (`parse_status`),
-  CONSTRAINT `fk_source_dict_id` FOREIGN KEY (`dictionary_id`) REFERENCES `dict_dictionaries` (`id`) ON DELETE CASCADE
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+  KEY `parse_status` (`parse_status`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `dimensionals`
--- --------------------------------------------------------
-
+-- Table: dimensionals
 DROP TABLE IF EXISTS `dimensionals`;
-
 CREATE TABLE `dimensionals` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `name` varchar(100) NOT NULL,
@@ -2359,26 +2139,18 @@ CREATE TABLE `dimensionals` (
   `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
   `regenerate_meshes` tinyint(1) NOT NULL DEFAULT 0,
   PRIMARY KEY (`id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `dimensionals_2_meshes`
--- --------------------------------------------------------
-
+-- Table: dimensionals_2_meshes
 DROP TABLE IF EXISTS `dimensionals_2_meshes`;
-
 CREATE TABLE `dimensionals_2_meshes` (
   `from_id` int(11) NOT NULL,
   `to_id` int(11) NOT NULL,
   PRIMARY KEY (`from_id`,`to_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `documentations`
--- --------------------------------------------------------
-
+-- Table: documentations
 DROP TABLE IF EXISTS `documentations`;
-
 CREATE TABLE `documentations` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `name` varchar(255) NOT NULL,
@@ -2401,27 +2173,19 @@ CREATE TABLE `documentations` (
   KEY `idx_active` (`is_active`),
   KEY `idx_created` (`created_at`),
   KEY `idx_target_collection` (`target_collection`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `documentation_categories`
--- --------------------------------------------------------
-
+-- Table: documentation_categories
 DROP TABLE IF EXISTS `documentation_categories`;
-
 CREATE TABLE `documentation_categories` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `name` varchar(255) NOT NULL,
   `created_at` timestamp NULL DEFAULT current_timestamp(),
   PRIMARY KEY (`id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `editorial_episodes`
--- --------------------------------------------------------
-
+-- Table: editorial_episodes
 DROP TABLE IF EXISTS `editorial_episodes`;
-
 CREATE TABLE `editorial_episodes` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `season_id` int(11) NOT NULL,
@@ -2431,14 +2195,10 @@ CREATE TABLE `editorial_episodes` (
   `updated_at` timestamp NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
   PRIMARY KEY (`id`),
   KEY `idx_editorial_season` (`season_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `editorial_scenes`
--- --------------------------------------------------------
-
+-- Table: editorial_scenes
 DROP TABLE IF EXISTS `editorial_scenes`;
-
 CREATE TABLE `editorial_scenes` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `sequence_id` int(11) NOT NULL,
@@ -2454,14 +2214,10 @@ CREATE TABLE `editorial_scenes` (
   PRIMARY KEY (`id`),
   UNIQUE KEY `idx_directory` (`directory`),
   KEY `idx_editorial_sequence` (`sequence_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `editorial_seasons`
--- --------------------------------------------------------
-
+-- Table: editorial_seasons
 DROP TABLE IF EXISTS `editorial_seasons`;
-
 CREATE TABLE `editorial_seasons` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `series_id` int(11) NOT NULL,
@@ -2471,14 +2227,10 @@ CREATE TABLE `editorial_seasons` (
   `updated_at` timestamp NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
   PRIMARY KEY (`id`),
   KEY `idx_editorial_series` (`series_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `editorial_sequences`
--- --------------------------------------------------------
-
+-- Table: editorial_sequences
 DROP TABLE IF EXISTS `editorial_sequences`;
-
 CREATE TABLE `editorial_sequences` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `episode_id` int(11) NOT NULL,
@@ -2488,14 +2240,10 @@ CREATE TABLE `editorial_sequences` (
   `created_at` timestamp NULL DEFAULT current_timestamp(),
   PRIMARY KEY (`id`),
   KEY `idx_editorial_episode` (`episode_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `editorial_series`
--- --------------------------------------------------------
-
+-- Table: editorial_series
 DROP TABLE IF EXISTS `editorial_series`;
-
 CREATE TABLE `editorial_series` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `name` varchar(255) NOT NULL,
@@ -2503,14 +2251,10 @@ CREATE TABLE `editorial_series` (
   `created_at` timestamp NULL DEFAULT current_timestamp(),
   `updated_at` timestamp NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
   PRIMARY KEY (`id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `editorial_shots`
--- --------------------------------------------------------
-
+-- Table: editorial_shots
 DROP TABLE IF EXISTS `editorial_shots`;
-
 CREATE TABLE `editorial_shots` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `scene_id` int(11) NOT NULL,
@@ -2529,14 +2273,10 @@ CREATE TABLE `editorial_shots` (
   PRIMARY KEY (`id`),
   KEY `idx_editorial_scene` (`scene_id`),
   KEY `idx_video` (`video_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `editorial_shots_2_audio_ambiences`
--- --------------------------------------------------------
-
+-- Table: editorial_shots_2_audio_ambiences
 DROP TABLE IF EXISTS `editorial_shots_2_audio_ambiences`;
-
 CREATE TABLE `editorial_shots_2_audio_ambiences` (
   `from_id` int(11) NOT NULL COMMENT 'editorial_shots.id',
   `to_id` int(11) NOT NULL COMMENT 'audio_ambiences.id',
@@ -2544,12 +2284,8 @@ CREATE TABLE `editorial_shots_2_audio_ambiences` (
   KEY `idx_to_id` (`to_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `editorial_shots_2_audio_cues`
--- --------------------------------------------------------
-
+-- Table: editorial_shots_2_audio_cues
 DROP TABLE IF EXISTS `editorial_shots_2_audio_cues`;
-
 CREATE TABLE `editorial_shots_2_audio_cues` (
   `from_id` int(11) NOT NULL COMMENT 'editorial_shots.id',
   `to_id` int(11) NOT NULL COMMENT 'audio_cues.id',
@@ -2557,12 +2293,8 @@ CREATE TABLE `editorial_shots_2_audio_cues` (
   KEY `idx_to_id` (`to_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `editorial_shots_2_audio_foleys`
--- --------------------------------------------------------
-
+-- Table: editorial_shots_2_audio_foleys
 DROP TABLE IF EXISTS `editorial_shots_2_audio_foleys`;
-
 CREATE TABLE `editorial_shots_2_audio_foleys` (
   `from_id` int(11) NOT NULL COMMENT 'editorial_shots.id',
   `to_id` int(11) NOT NULL COMMENT 'audio_foleys.id',
@@ -2570,12 +2302,8 @@ CREATE TABLE `editorial_shots_2_audio_foleys` (
   KEY `idx_to_id` (`to_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `editorial_shots_2_audio_fxsounds`
--- --------------------------------------------------------
-
+-- Table: editorial_shots_2_audio_fxsounds
 DROP TABLE IF EXISTS `editorial_shots_2_audio_fxsounds`;
-
 CREATE TABLE `editorial_shots_2_audio_fxsounds` (
   `from_id` int(11) NOT NULL COMMENT 'editorial_shots.id',
   `to_id` int(11) NOT NULL COMMENT 'audio_fxsounds.id',
@@ -2583,12 +2311,8 @@ CREATE TABLE `editorial_shots_2_audio_fxsounds` (
   KEY `idx_to_id` (`to_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `editorial_shots_2_audio_themes`
--- --------------------------------------------------------
-
+-- Table: editorial_shots_2_audio_themes
 DROP TABLE IF EXISTS `editorial_shots_2_audio_themes`;
-
 CREATE TABLE `editorial_shots_2_audio_themes` (
   `from_id` int(11) NOT NULL COMMENT 'editorial_shots.id',
   `to_id` int(11) NOT NULL COMMENT 'audio_themes.id',
@@ -2596,12 +2320,8 @@ CREATE TABLE `editorial_shots_2_audio_themes` (
   KEY `idx_to_id` (`to_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `editorial_shot_dialogues`
--- --------------------------------------------------------
-
+-- Table: editorial_shot_dialogues
 DROP TABLE IF EXISTS `editorial_shot_dialogues`;
-
 CREATE TABLE `editorial_shot_dialogues` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `shot_id` int(11) NOT NULL,
@@ -2611,14 +2331,10 @@ CREATE TABLE `editorial_shot_dialogues` (
   PRIMARY KEY (`id`),
   KEY `idx_shot` (`shot_id`),
   KEY `idx_dialogue` (`dialogue_line_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `export_flags`
--- --------------------------------------------------------
-
+-- Table: export_flags
 DROP TABLE IF EXISTS `export_flags`;
-
 CREATE TABLE `export_flags` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `scene_part_id` int(11) NOT NULL,
@@ -2630,16 +2346,11 @@ CREATE TABLE `export_flags` (
   PRIMARY KEY (`id`),
   KEY `fk_export_scene_part` (`scene_part_id`),
   KEY `idx_export_ready` (`ready_for_export`),
-  KEY `idx_export_type` (`export_type`),
-  CONSTRAINT `fk_export_scene_part` FOREIGN KEY (`scene_part_id`) REFERENCES `scene_parts` (`id`) ON DELETE CASCADE
+  KEY `idx_export_type` (`export_type`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `factions`
--- --------------------------------------------------------
-
+-- Table: factions
 DROP TABLE IF EXISTS `factions`;
-
 CREATE TABLE `factions` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `name` varchar(100) NOT NULL,
@@ -2669,14 +2380,10 @@ CREATE TABLE `factions` (
   PRIMARY KEY (`id`),
   UNIQUE KEY `uq_factions_name` (`name`),
   KEY `idx_origin` (`origin_source`,`origin_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `feedback_notes`
--- --------------------------------------------------------
-
+-- Table: feedback_notes
 DROP TABLE IF EXISTS `feedback_notes`;
-
 CREATE TABLE `feedback_notes` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `source` varchar(100) NOT NULL,
@@ -2689,16 +2396,11 @@ CREATE TABLE `feedback_notes` (
   PRIMARY KEY (`id`),
   KEY `idx_feedback_source` (`source`),
   KEY `idx_feedback_status` (`resolved_status`),
-  KEY `idx_feedback_scene_part` (`scene_part_id`),
-  CONSTRAINT `fk_feedback_scene_part` FOREIGN KEY (`scene_part_id`) REFERENCES `scene_parts` (`id`) ON DELETE CASCADE
+  KEY `idx_feedback_scene_part` (`scene_part_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `forge_jobs`
--- --------------------------------------------------------
-
+-- Table: forge_jobs
 DROP TABLE IF EXISTS `forge_jobs`;
-
 CREATE TABLE `forge_jobs` (
   `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
   `job_type` enum('kg_sketch','lore_sketch','autopilot','md_curator_extract','md_curator_aggregate','narrative_sequence_compose','sketch_tag_extract','github_sync','translation_compose','overlay_compose') NOT NULL,
@@ -2718,27 +2420,19 @@ CREATE TABLE `forge_jobs` (
   KEY `idx_status_priority` (`status`,`priority`,`id`),
   KEY `idx_created_at` (`created_at`),
   KEY `idx_created_by` (`created_by`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='CLI Forge Hub — queued jobs for all five CLI pipeline pairs';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='CLI Forge Hub — queued jobs for all five CLI pipeline pairs';
 
--- --------------------------------------------------------
--- Table: `forge_tool_settings`
--- --------------------------------------------------------
-
+-- Table: forge_tool_settings
 DROP TABLE IF EXISTS `forge_tool_settings`;
-
 CREATE TABLE `forge_tool_settings` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `settings_json` longtext NOT NULL,
   `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
   PRIMARY KEY (`id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `frames`
--- --------------------------------------------------------
-
+-- Table: frames
 DROP TABLE IF EXISTS `frames`;
-
 CREATE TABLE `frames` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `map_run_id` int(11) DEFAULT NULL,
@@ -2768,14 +2462,10 @@ CREATE TABLE `frames` (
   KEY `idx_map_run_id` (`map_run_id`),
   KEY `idx_img2img` (`img2img_frame_id`),
   KEY `idx_cnmap` (`cnmap_frame_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `frames_2_animas`
--- --------------------------------------------------------
-
+-- Table: frames_2_animas
 DROP TABLE IF EXISTS `frames_2_animas`;
-
 CREATE TABLE `frames_2_animas` (
   `from_id` int(11) NOT NULL,
   `to_id` int(11) NOT NULL,
@@ -2783,12 +2473,8 @@ CREATE TABLE `frames_2_animas` (
   KEY `anima_id` (`to_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `frames_2_animatics`
--- --------------------------------------------------------
-
+-- Table: frames_2_animatics
 DROP TABLE IF EXISTS `frames_2_animatics`;
-
 CREATE TABLE `frames_2_animatics` (
   `from_id` int(11) NOT NULL,
   `to_id` int(11) NOT NULL,
@@ -2797,28 +2483,19 @@ CREATE TABLE `frames_2_animatics` (
   KEY `idx_frame_animatic_to` (`to_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `frames_2_artifacts`
--- --------------------------------------------------------
-
+-- Table: frames_2_artifacts
 DROP TABLE IF EXISTS `frames_2_artifacts`;
-
 CREATE TABLE `frames_2_artifacts` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `from_id` int(11) NOT NULL,
   `to_id` int(11) NOT NULL,
   PRIMARY KEY (`id`),
   KEY `idx_frame_artifact_from` (`from_id`),
-  KEY `idx_frame_artifact_to` (`to_id`),
-  CONSTRAINT `fk_frames_artifacts_artifact` FOREIGN KEY (`to_id`) REFERENCES `artifacts` (`id`) ON DELETE CASCADE
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+  KEY `idx_frame_artifact_to` (`to_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `frames_2_backgrounds`
--- --------------------------------------------------------
-
+-- Table: frames_2_backgrounds
 DROP TABLE IF EXISTS `frames_2_backgrounds`;
-
 CREATE TABLE `frames_2_backgrounds` (
   `from_id` int(11) NOT NULL,
   `to_id` int(11) NOT NULL,
@@ -2826,12 +2503,8 @@ CREATE TABLE `frames_2_backgrounds` (
   KEY `background_id` (`to_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `frames_2_characters`
--- --------------------------------------------------------
-
+-- Table: frames_2_characters
 DROP TABLE IF EXISTS `frames_2_characters`;
-
 CREATE TABLE `frames_2_characters` (
   `from_id` int(11) NOT NULL,
   `to_id` int(11) NOT NULL,
@@ -2839,12 +2512,8 @@ CREATE TABLE `frames_2_characters` (
   KEY `character_id` (`to_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `frames_2_character_anima_poses`
--- --------------------------------------------------------
-
+-- Table: frames_2_character_anima_poses
 DROP TABLE IF EXISTS `frames_2_character_anima_poses`;
-
 CREATE TABLE `frames_2_character_anima_poses` (
   `from_id` int(11) NOT NULL,
   `to_id` int(11) NOT NULL,
@@ -2852,12 +2521,8 @@ CREATE TABLE `frames_2_character_anima_poses` (
   KEY `from_id` (`to_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `frames_2_character_expressions`
--- --------------------------------------------------------
-
+-- Table: frames_2_character_expressions
 DROP TABLE IF EXISTS `frames_2_character_expressions`;
-
 CREATE TABLE `frames_2_character_expressions` (
   `from_id` int(11) NOT NULL,
   `to_id` int(11) NOT NULL,
@@ -2865,12 +2530,8 @@ CREATE TABLE `frames_2_character_expressions` (
   KEY `from_id` (`to_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `frames_2_character_poses`
--- --------------------------------------------------------
-
+-- Table: frames_2_character_poses
 DROP TABLE IF EXISTS `frames_2_character_poses`;
-
 CREATE TABLE `frames_2_character_poses` (
   `from_id` int(11) NOT NULL,
   `to_id` int(11) NOT NULL,
@@ -2878,12 +2539,8 @@ CREATE TABLE `frames_2_character_poses` (
   KEY `from_id` (`to_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `frames_2_composites`
--- --------------------------------------------------------
-
+-- Table: frames_2_composites
 DROP TABLE IF EXISTS `frames_2_composites`;
-
 CREATE TABLE `frames_2_composites` (
   `from_id` int(11) NOT NULL,
   `to_id` int(11) NOT NULL,
@@ -2891,12 +2548,8 @@ CREATE TABLE `frames_2_composites` (
   KEY `composite_id` (`to_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `frames_2_controlnet_maps`
--- --------------------------------------------------------
-
+-- Table: frames_2_controlnet_maps
 DROP TABLE IF EXISTS `frames_2_controlnet_maps`;
-
 CREATE TABLE `frames_2_controlnet_maps` (
   `from_id` int(11) NOT NULL,
   `to_id` int(11) NOT NULL,
@@ -2904,12 +2557,8 @@ CREATE TABLE `frames_2_controlnet_maps` (
   KEY `to_id_idx` (`to_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `frames_2_dimensionals`
--- --------------------------------------------------------
-
+-- Table: frames_2_dimensionals
 DROP TABLE IF EXISTS `frames_2_dimensionals`;
-
 CREATE TABLE `frames_2_dimensionals` (
   `from_id` int(11) NOT NULL,
   `to_id` int(11) NOT NULL,
@@ -2917,12 +2566,8 @@ CREATE TABLE `frames_2_dimensionals` (
   KEY `dimensional_id` (`to_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `frames_2_factions`
--- --------------------------------------------------------
-
+-- Table: frames_2_factions
 DROP TABLE IF EXISTS `frames_2_factions`;
-
 CREATE TABLE `frames_2_factions` (
   `from_id` int(11) NOT NULL,
   `to_id` int(11) NOT NULL,
@@ -2930,27 +2575,18 @@ CREATE TABLE `frames_2_factions` (
   KEY `faction_id` (`to_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `frames_2_generatives`
--- --------------------------------------------------------
-
+-- Table: frames_2_generatives
 DROP TABLE IF EXISTS `frames_2_generatives`;
-
 CREATE TABLE `frames_2_generatives` (
   `from_id` int(11) NOT NULL,
   `to_id` int(11) NOT NULL,
   PRIMARY KEY (`from_id`,`to_id`),
   KEY `idx_frame_generative_from` (`from_id`),
-  KEY `idx_frame_generative_to` (`to_id`),
-  CONSTRAINT `fk_frames_generatives_generative` FOREIGN KEY (`to_id`) REFERENCES `generatives` (`id`) ON DELETE CASCADE
+  KEY `idx_frame_generative_to` (`to_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `frames_2_locations`
--- --------------------------------------------------------
-
+-- Table: frames_2_locations
 DROP TABLE IF EXISTS `frames_2_locations`;
-
 CREATE TABLE `frames_2_locations` (
   `from_id` int(11) NOT NULL,
   `to_id` int(11) NOT NULL,
@@ -2958,12 +2594,8 @@ CREATE TABLE `frames_2_locations` (
   KEY `location_id` (`to_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `frames_2_pastebin`
--- --------------------------------------------------------
-
+-- Table: frames_2_pastebin
 DROP TABLE IF EXISTS `frames_2_pastebin`;
-
 CREATE TABLE `frames_2_pastebin` (
   `from_id` int(11) NOT NULL,
   `to_id` int(11) NOT NULL,
@@ -2971,12 +2603,8 @@ CREATE TABLE `frames_2_pastebin` (
   KEY `location_id` (`to_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `frames_2_prompt_matrix_blueprints`
--- --------------------------------------------------------
-
+-- Table: frames_2_prompt_matrix_blueprints
 DROP TABLE IF EXISTS `frames_2_prompt_matrix_blueprints`;
-
 CREATE TABLE `frames_2_prompt_matrix_blueprints` (
   `from_id` int(11) NOT NULL,
   `to_id` int(11) NOT NULL,
@@ -2984,41 +2612,27 @@ CREATE TABLE `frames_2_prompt_matrix_blueprints` (
   KEY `prompt_matrix_blueprint_id` (`to_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `frames_2_scene_parts`
--- --------------------------------------------------------
-
+-- Table: frames_2_scene_parts
 DROP TABLE IF EXISTS `frames_2_scene_parts`;
-
 CREATE TABLE `frames_2_scene_parts` (
   `from_id` int(11) NOT NULL,
   `to_id` int(11) NOT NULL,
   PRIMARY KEY (`from_id`,`to_id`),
-  KEY `to_id` (`to_id`),
-  CONSTRAINT `frames_2_scene_parts_ibfk_2` FOREIGN KEY (`to_id`) REFERENCES `scene_parts` (`id`) ON DELETE CASCADE
+  KEY `to_id` (`to_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `frames_2_sketches`
--- --------------------------------------------------------
-
+-- Table: frames_2_sketches
 DROP TABLE IF EXISTS `frames_2_sketches`;
-
 CREATE TABLE `frames_2_sketches` (
   `from_id` int(11) NOT NULL,
   `to_id` int(11) NOT NULL,
   PRIMARY KEY (`from_id`,`to_id`),
   KEY `idx_frame_sketch_from` (`from_id`),
-  KEY `idx_frame_sketch_to` (`to_id`),
-  CONSTRAINT `fk_frames_sketches_sketch` FOREIGN KEY (`to_id`) REFERENCES `sketches` (`id`) ON DELETE CASCADE
+  KEY `idx_frame_sketch_to` (`to_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `frames_2_spawns`
--- --------------------------------------------------------
-
+-- Table: frames_2_spawns
 DROP TABLE IF EXISTS `frames_2_spawns`;
-
 CREATE TABLE `frames_2_spawns` (
   `from_id` int(11) NOT NULL,
   `to_id` int(11) NOT NULL,
@@ -3026,27 +2640,18 @@ CREATE TABLE `frames_2_spawns` (
   KEY `seed_id` (`to_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `frames_2_vehicles`
--- --------------------------------------------------------
-
+-- Table: frames_2_vehicles
 DROP TABLE IF EXISTS `frames_2_vehicles`;
-
 CREATE TABLE `frames_2_vehicles` (
   `from_id` int(11) NOT NULL,
   `to_id` int(11) NOT NULL,
   PRIMARY KEY (`from_id`,`to_id`),
   KEY `idx_from_id` (`from_id`),
-  KEY `idx_to_id` (`to_id`),
-  CONSTRAINT `fk_frames_2_vehicles_to` FOREIGN KEY (`to_id`) REFERENCES `vehicles` (`id`) ON DELETE CASCADE
+  KEY `idx_to_id` (`to_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `frames_chains`
--- --------------------------------------------------------
-
+-- Table: frames_chains
 DROP TABLE IF EXISTS `frames_chains`;
-
 CREATE TABLE `frames_chains` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `frame_id` int(11) NOT NULL COMMENT 'The frame that is part of this chain step',
@@ -3056,14 +2661,10 @@ CREATE TABLE `frames_chains` (
   PRIMARY KEY (`id`),
   KEY `idx_frame_id` (`frame_id`),
   KEY `idx_parent_frame_id` (`parent_frame_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `frames_failed`
--- --------------------------------------------------------
-
+-- Table: frames_failed
 DROP TABLE IF EXISTS `frames_failed`;
-
 CREATE TABLE `frames_failed` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `prompt` text DEFAULT NULL,
@@ -3079,12 +2680,8 @@ CREATE TABLE `frames_failed` (
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `frames_trashcan`
--- --------------------------------------------------------
-
+-- Table: frames_trashcan
 DROP TABLE IF EXISTS `frames_trashcan`;
-
 CREATE TABLE `frames_trashcan` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `original_frame_id` int(11) NOT NULL,
@@ -3102,26 +2699,18 @@ CREATE TABLE `frames_trashcan` (
   `img2img_filename` varchar(255) DEFAULT NULL,
   `deleted_at` timestamp NOT NULL DEFAULT current_timestamp(),
   PRIMARY KEY (`id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `frame_counter`
--- --------------------------------------------------------
-
+-- Table: frame_counter
 DROP TABLE IF EXISTS `frame_counter`;
-
 CREATE TABLE `frame_counter` (
   `id` int(11) NOT NULL DEFAULT 1,
   `next_frame` bigint(20) NOT NULL,
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `frame_enhancements`
--- --------------------------------------------------------
-
+-- Table: frame_enhancements
 DROP TABLE IF EXISTS `frame_enhancements`;
-
 CREATE TABLE `frame_enhancements` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `entity_type` varchar(100) NOT NULL,
@@ -3143,14 +2732,10 @@ CREATE TABLE `frame_enhancements` (
   `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
   `regenerate_images` tinyint(1) NOT NULL DEFAULT 0 COMMENT '1 = regenerate images',
   PRIMARY KEY (`id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `frame_enhancement_frames`
--- --------------------------------------------------------
-
+-- Table: frame_enhancement_frames
 DROP TABLE IF EXISTS `frame_enhancement_frames`;
-
 CREATE TABLE `frame_enhancement_frames` (
   `frame_enhancement_id` int(11) NOT NULL,
   `frame_id` int(11) NOT NULL,
@@ -3158,12 +2743,8 @@ CREATE TABLE `frame_enhancement_frames` (
   PRIMARY KEY (`frame_enhancement_id`,`frame_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `fuki_texts`
--- --------------------------------------------------------
-
+-- Table: fuki_texts
 DROP TABLE IF EXISTS `fuki_texts`;
-
 CREATE TABLE `fuki_texts` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `sequence_id` int(11) NOT NULL,
@@ -3187,14 +2768,10 @@ CREATE TABLE `fuki_texts` (
   PRIMARY KEY (`id`),
   UNIQUE KEY `uq_fuki_uid_lang` (`sequence_id`,`sketch_id`,`element_uid`,`language_code`),
   KEY `idx_fuki_seq` (`sequence_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='Fuki — Multilingual text overlays for narrative sequences';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='Fuki — Multilingual text overlays for narrative sequences';
 
--- --------------------------------------------------------
--- Table: `fuzz_candidates`
--- --------------------------------------------------------
-
+-- Table: fuzz_candidates
 DROP TABLE IF EXISTS `fuzz_candidates`;
-
 CREATE TABLE `fuzz_candidates` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `label` varchar(512) NOT NULL COMMENT 'Canonical concept label',
@@ -3209,14 +2786,10 @@ CREATE TABLE `fuzz_candidates` (
   KEY `idx_status` (`status`),
   KEY `idx_type` (`concept_type`),
   KEY `idx_kg_node` (`kg_node_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `fuzz_candidate_aliases`
--- --------------------------------------------------------
-
+-- Table: fuzz_candidate_aliases
 DROP TABLE IF EXISTS `fuzz_candidate_aliases`;
-
 CREATE TABLE `fuzz_candidate_aliases` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `candidate_id` int(11) NOT NULL,
@@ -3226,12 +2799,8 @@ CREATE TABLE `fuzz_candidate_aliases` (
   KEY `idx_candidate` (`candidate_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `fuzz_links`
--- --------------------------------------------------------
-
+-- Table: fuzz_links
 DROP TABLE IF EXISTS `fuzz_links`;
-
 CREATE TABLE `fuzz_links` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `candidate_id` int(11) NOT NULL COMMENT 'Source candidate',
@@ -3245,12 +2814,8 @@ CREATE TABLE `fuzz_links` (
   KEY `idx_target` (`target_candidate_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `fuzz_mentions`
--- --------------------------------------------------------
-
+-- Table: fuzz_mentions
 DROP TABLE IF EXISTS `fuzz_mentions`;
-
 CREATE TABLE `fuzz_mentions` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `candidate_id` int(11) NOT NULL,
@@ -3266,14 +2831,10 @@ CREATE TABLE `fuzz_mentions` (
   KEY `idx_candidate` (`candidate_id`),
   KEY `idx_source` (`source_table`,`source_row_id`),
   KEY `idx_mention_type` (`mention_type`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `fuzz_queue`
--- --------------------------------------------------------
-
+-- Table: fuzz_queue
 DROP TABLE IF EXISTS `fuzz_queue`;
-
 CREATE TABLE `fuzz_queue` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `source_table` varchar(100) NOT NULL,
@@ -3286,14 +2847,10 @@ CREATE TABLE `fuzz_queue` (
   `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
   PRIMARY KEY (`id`),
   KEY `idx_norm` (`normalized_text`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `fuzz_resolutions`
--- --------------------------------------------------------
-
+-- Table: fuzz_resolutions
 DROP TABLE IF EXISTS `fuzz_resolutions`;
-
 CREATE TABLE `fuzz_resolutions` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `candidate_id` int(11) NOT NULL,
@@ -3304,14 +2861,10 @@ CREATE TABLE `fuzz_resolutions` (
   PRIMARY KEY (`id`),
   KEY `idx_candidate` (`candidate_id`),
   KEY `idx_kg_node` (`kg_node_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `fuzz_reviews`
--- --------------------------------------------------------
-
+-- Table: fuzz_reviews
 DROP TABLE IF EXISTS `fuzz_reviews`;
-
 CREATE TABLE `fuzz_reviews` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `candidate_id` int(11) NOT NULL,
@@ -3320,14 +2873,48 @@ CREATE TABLE `fuzz_reviews` (
   `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
   PRIMARY KEY (`id`),
   KEY `idx_candidate` (`candidate_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `generated_phrase_maps`
--- --------------------------------------------------------
+-- Table: gdl_documents
+DROP TABLE IF EXISTS `gdl_documents`;
+CREATE TABLE `gdl_documents` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `filename` varchar(255) NOT NULL,
+  `title` varchar(255) NOT NULL DEFAULT 'Google Drive Archive',
+  `created_at` datetime DEFAULT current_timestamp(),
+  `updated_at` datetime DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  PRIMARY KEY (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_uca1400_ai_ci;
 
+-- Table: gdl_links
+DROP TABLE IF EXISTS `gdl_links`;
+CREATE TABLE `gdl_links` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `series_id` int(11) NOT NULL,
+  `label` varchar(255) NOT NULL,
+  `gdrive_id` varchar(255) NOT NULL,
+  `sort_order` int(11) NOT NULL DEFAULT 0,
+  `created_at` datetime DEFAULT current_timestamp(),
+  PRIMARY KEY (`id`),
+  KEY `series_id` (`series_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_uca1400_ai_ci;
+
+-- Table: gdl_series
+DROP TABLE IF EXISTS `gdl_series`;
+CREATE TABLE `gdl_series` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `document_id` int(11) NOT NULL,
+  `title` varchar(255) NOT NULL,
+  `cover_url` text DEFAULT NULL,
+  `sort_order` int(11) NOT NULL DEFAULT 0,
+  `is_mature` tinyint(1) NOT NULL DEFAULT 0,
+  `created_at` datetime DEFAULT current_timestamp(),
+  PRIMARY KEY (`id`),
+  KEY `document_id` (`document_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_uca1400_ai_ci;
+
+-- Table: generated_phrase_maps
 DROP TABLE IF EXISTS `generated_phrase_maps`;
-
 CREATE TABLE `generated_phrase_maps` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
   `profile_hash` varchar(64) NOT NULL,
@@ -3343,14 +2930,10 @@ CREATE TABLE `generated_phrase_maps` (
   UNIQUE KEY `ux_profile_hash_model` (`profile_hash`,`model_name`),
   KEY `idx_profile_id` (`profile_id`),
   KEY `idx_created_at` (`created_at`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `generatives`
--- --------------------------------------------------------
-
+-- Table: generatives
 DROP TABLE IF EXISTS `generatives`;
-
 CREATE TABLE `generatives` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `name` varchar(100) DEFAULT NULL,
@@ -3374,14 +2957,10 @@ CREATE TABLE `generatives` (
   `cnmap_frame_filename` varchar(100) DEFAULT NULL,
   `cnmap_prompt` text DEFAULT NULL,
   PRIMARY KEY (`id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `generator_config`
--- --------------------------------------------------------
-
+-- Table: generator_config
 DROP TABLE IF EXISTS `generator_config`;
-
 CREATE TABLE `generator_config` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `config_id` varchar(255) NOT NULL,
@@ -3407,14 +2986,10 @@ CREATE TABLE `generator_config` (
   KEY `idx_public` (`user_id`),
   KEY `idx_is_public` (`is_public`,`active`),
   KEY `idx_list_order` (`list_order`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='Generator configurations. user_id=NULL indicates public/system generators accessible to all users.';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='Generator configurations. user_id=NULL indicates public/system generators accessible to all users.';
 
--- --------------------------------------------------------
--- Table: `generator_config_display_area`
--- --------------------------------------------------------
-
+-- Table: generator_config_display_area
 DROP TABLE IF EXISTS `generator_config_display_area`;
-
 CREATE TABLE `generator_config_display_area` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `area_key` varchar(100) NOT NULL,
@@ -3424,14 +2999,10 @@ CREATE TABLE `generator_config_display_area` (
   `updated_at` datetime NOT NULL,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uniq_area_key` (`area_key`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='Configurable display areas for generators';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='Configurable display areas for generators';
 
--- --------------------------------------------------------
--- Table: `generator_config_history`
--- --------------------------------------------------------
-
+-- Table: generator_config_history
 DROP TABLE IF EXISTS `generator_config_history`;
-
 CREATE TABLE `generator_config_history` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `generator_config_id` int(11) NOT NULL,
@@ -3441,30 +3012,20 @@ CREATE TABLE `generator_config_history` (
   PRIMARY KEY (`id`),
   KEY `generator_config_id` (`generator_config_id`),
   KEY `config_hash` (`config_hash`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `generator_config_to_display_area`
--- --------------------------------------------------------
-
+-- Table: generator_config_to_display_area
 DROP TABLE IF EXISTS `generator_config_to_display_area`;
-
 CREATE TABLE `generator_config_to_display_area` (
   `generator_config_id` int(11) NOT NULL,
   `display_area_id` int(11) NOT NULL,
   PRIMARY KEY (`generator_config_id`,`display_area_id`),
   KEY `idx_generator_config_id` (`generator_config_id`),
-  KEY `idx_display_area_id` (`display_area_id`),
-  CONSTRAINT `fk_display_area` FOREIGN KEY (`display_area_id`) REFERENCES `generator_config_display_area` (`id`) ON DELETE CASCADE,
-  CONSTRAINT `fk_generator_config` FOREIGN KEY (`generator_config_id`) REFERENCES `generator_config` (`id`) ON DELETE CASCADE
+  KEY `idx_display_area_id` (`display_area_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `gs_assign_config`
--- --------------------------------------------------------
-
+-- Table: gs_assign_config
 DROP TABLE IF EXISTS `gs_assign_config`;
-
 CREATE TABLE `gs_assign_config` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `label` varchar(120) NOT NULL DEFAULT '' COMMENT 'Human-readable label for UI',
@@ -3477,14 +3038,10 @@ CREATE TABLE `gs_assign_config` (
   UNIQUE KEY `uq_type_source_node` (`entity_type`,`source_id`,`node_id`),
   KEY `idx_node` (`node_id`),
   KEY `idx_active` (`is_active`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='Maps entity source_id (e.g. character_id) to a video_tree_nodes node for batch assignment';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='Maps entity source_id (e.g. character_id) to a video_tree_nodes node for batch assignment';
 
--- --------------------------------------------------------
--- Table: `ideas`
--- --------------------------------------------------------
-
+-- Table: ideas
 DROP TABLE IF EXISTS `ideas`;
-
 CREATE TABLE `ideas` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `cluster_id` int(11) DEFAULT NULL,
@@ -3495,16 +3052,11 @@ CREATE TABLE `ideas` (
   `created_at` timestamp NULL DEFAULT current_timestamp(),
   `updated_at` timestamp NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
   PRIMARY KEY (`id`),
-  KEY `cluster_id` (`cluster_id`),
-  CONSTRAINT `1` FOREIGN KEY (`cluster_id`) REFERENCES `idea_clusters` (`id`) ON DELETE SET NULL
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+  KEY `cluster_id` (`cluster_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `idea_clusters`
--- --------------------------------------------------------
-
+-- Table: idea_clusters
 DROP TABLE IF EXISTS `idea_clusters`;
-
 CREATE TABLE `idea_clusters` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `name` varchar(255) NOT NULL,
@@ -3512,14 +3064,10 @@ CREATE TABLE `idea_clusters` (
   `created_at` timestamp NULL DEFAULT current_timestamp(),
   `updated_at` timestamp NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
   PRIMARY KEY (`id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `image_edits`
--- --------------------------------------------------------
-
+-- Table: image_edits
 DROP TABLE IF EXISTS `image_edits`;
-
 CREATE TABLE `image_edits` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `chain_id` int(11) DEFAULT NULL,
@@ -3540,28 +3088,46 @@ CREATE TABLE `image_edits` (
   KEY `idx_chain` (`chain_id`),
   KEY `idx_derived_frame` (`derived_frame_id`),
   KEY `idx_map_run` (`map_run_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `image_stash`
--- --------------------------------------------------------
-
+-- Table: image_stash
 DROP TABLE IF EXISTS `image_stash`;
-
 CREATE TABLE `image_stash` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `file_path` varchar(255) NOT NULL,
   `title` varchar(255) DEFAULT NULL,
   `created_at` timestamp NULL DEFAULT current_timestamp(),
   PRIMARY KEY (`id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `interactions`
--- --------------------------------------------------------
+-- Table: imgrid_batches
+DROP TABLE IF EXISTS `imgrid_batches`;
+CREATE TABLE `imgrid_batches` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `batch_key` char(32) NOT NULL,
+  `label` varchar(255) NOT NULL DEFAULT '',
+  `created_at` datetime DEFAULT current_timestamp(),
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uniq_batch_key` (`batch_key`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_uca1400_ai_ci;
 
+-- Table: imgrid_items
+DROP TABLE IF EXISTS `imgrid_items`;
+CREATE TABLE `imgrid_items` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `batch_id` int(11) NOT NULL,
+  `path` varchar(500) NOT NULL,
+  `path_hash` char(40) NOT NULL,
+  `filename` varchar(255) NOT NULL,
+  `raw_url` text NOT NULL,
+  `created_at` datetime DEFAULT current_timestamp(),
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uniq_path_hash` (`path_hash`),
+  KEY `batch_id` (`batch_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_uca1400_ai_ci;
+
+-- Table: interactions
 DROP TABLE IF EXISTS `interactions`;
-
 CREATE TABLE `interactions` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `name` varchar(180) NOT NULL,
@@ -3577,27 +3143,19 @@ CREATE TABLE `interactions` (
   KEY `interaction_group` (`interaction_group`),
   KEY `category` (`category`),
   KEY `active` (`active`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `json_categories`
--- --------------------------------------------------------
-
+-- Table: json_categories
 DROP TABLE IF EXISTS `json_categories`;
-
 CREATE TABLE `json_categories` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `name` varchar(255) NOT NULL,
   `created_at` timestamp NULL DEFAULT current_timestamp(),
   PRIMARY KEY (`id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `json_files`
--- --------------------------------------------------------
-
+-- Table: json_files
 DROP TABLE IF EXISTS `json_files`;
-
 CREATE TABLE `json_files` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `name` varchar(255) NOT NULL,
@@ -3610,14 +3168,10 @@ CREATE TABLE `json_files` (
   PRIMARY KEY (`id`),
   KEY `idx_category` (`category_id`),
   KEY `idx_active` (`is_active`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `kg_categories`
--- --------------------------------------------------------
-
+-- Table: kg_categories
 DROP TABLE IF EXISTS `kg_categories`;
-
 CREATE TABLE `kg_categories` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `parent_id` int(11) DEFAULT NULL,
@@ -3627,14 +3181,10 @@ CREATE TABLE `kg_categories` (
   `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
   PRIMARY KEY (`id`),
   KEY `idx_parent` (`parent_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `kg_edge_offline_state`
--- --------------------------------------------------------
-
+-- Table: kg_edge_offline_state
 DROP TABLE IF EXISTS `kg_edge_offline_state`;
-
 CREATE TABLE `kg_edge_offline_state` (
   `id` tinyint(4) NOT NULL DEFAULT 1,
   `is_offline` tinyint(1) NOT NULL DEFAULT 0,
@@ -3642,12 +3192,8 @@ CREATE TABLE `kg_edge_offline_state` (
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `kg_edge_proposals`
--- --------------------------------------------------------
-
+-- Table: kg_edge_proposals
 DROP TABLE IF EXISTS `kg_edge_proposals`;
-
 CREATE TABLE `kg_edge_proposals` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `focal_node_id` int(11) NOT NULL,
@@ -3660,14 +3206,10 @@ CREATE TABLE `kg_edge_proposals` (
   PRIMARY KEY (`id`),
   UNIQUE KEY `uq_edge_proposal` (`focal_node_id`,`target_node_id`),
   KEY `idx_status` (`status`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `kg_edge_runs`
--- --------------------------------------------------------
-
+-- Table: kg_edge_runs
 DROP TABLE IF EXISTS `kg_edge_runs`;
-
 CREATE TABLE `kg_edge_runs` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `run_uuid` varchar(32) NOT NULL,
@@ -3698,14 +3240,10 @@ CREATE TABLE `kg_edge_runs` (
   KEY `idx_focal_node` (`focal_node_id`),
   KEY `idx_step` (`step`),
   KEY `idx_created_at` (`created_at`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `kg_edge_run_ai_edges`
--- --------------------------------------------------------
-
+-- Table: kg_edge_run_ai_edges
 DROP TABLE IF EXISTS `kg_edge_run_ai_edges`;
-
 CREATE TABLE `kg_edge_run_ai_edges` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `run_id` int(11) NOT NULL,
@@ -3717,16 +3255,11 @@ CREATE TABLE `kg_edge_run_ai_edges` (
   `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
   PRIMARY KEY (`id`),
   KEY `idx_run_id` (`run_id`),
-  KEY `idx_target_node` (`target_node_id`),
-  CONSTRAINT `fk_kg_edge_run_ai_edges_run` FOREIGN KEY (`run_id`) REFERENCES `kg_edge_runs` (`id`) ON DELETE CASCADE
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+  KEY `idx_target_node` (`target_node_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `kg_edge_run_candidates`
--- --------------------------------------------------------
-
+-- Table: kg_edge_run_candidates
 DROP TABLE IF EXISTS `kg_edge_run_candidates`;
-
 CREATE TABLE `kg_edge_run_candidates` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `run_id` int(11) NOT NULL,
@@ -3746,16 +3279,11 @@ CREATE TABLE `kg_edge_run_candidates` (
   UNIQUE KEY `uq_run_node` (`run_id`,`node_id`),
   KEY `idx_run_id` (`run_id`),
   KEY `idx_sort_order` (`sort_order`),
-  KEY `idx_node_id` (`node_id`),
-  CONSTRAINT `fk_kg_edge_run_candidates_run` FOREIGN KEY (`run_id`) REFERENCES `kg_edge_runs` (`id`) ON DELETE CASCADE
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+  KEY `idx_node_id` (`node_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `kg_edge_run_logs`
--- --------------------------------------------------------
-
+-- Table: kg_edge_run_logs
 DROP TABLE IF EXISTS `kg_edge_run_logs`;
-
 CREATE TABLE `kg_edge_run_logs` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `run_id` int(11) NOT NULL,
@@ -3765,16 +3293,11 @@ CREATE TABLE `kg_edge_run_logs` (
   `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
   PRIMARY KEY (`id`),
   KEY `idx_run_id` (`run_id`),
-  KEY `idx_step_key` (`step_key`),
-  CONSTRAINT `fk_kg_edge_run_logs_run` FOREIGN KEY (`run_id`) REFERENCES `kg_edge_runs` (`id`) ON DELETE CASCADE
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+  KEY `idx_step_key` (`step_key`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `kg_filter_state`
--- --------------------------------------------------------
-
+-- Table: kg_filter_state
 DROP TABLE IF EXISTS `kg_filter_state`;
-
 CREATE TABLE `kg_filter_state` (
   `id` tinyint(4) NOT NULL DEFAULT 1,
   `live_ids` longtext DEFAULT NULL COMMENT 'JSON array of visible kg_nodes.id, NULL = all visible' CHECK (json_valid(`live_ids`)),
@@ -3783,12 +3306,8 @@ CREATE TABLE `kg_filter_state` (
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='Server-side mirror of the kg_filter.php graph-filter selection';
 
--- --------------------------------------------------------
--- Table: `kg_id_reservations`
--- --------------------------------------------------------
-
+-- Table: kg_id_reservations
 DROP TABLE IF EXISTS `kg_id_reservations`;
-
 CREATE TABLE `kg_id_reservations` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `project_name` varchar(255) NOT NULL,
@@ -3798,14 +3317,10 @@ CREATE TABLE `kg_id_reservations` (
   `current_id` int(11) NOT NULL,
   `created_at` timestamp NULL DEFAULT current_timestamp(),
   PRIMARY KEY (`id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `kg_nodes`
--- --------------------------------------------------------
-
+-- Table: kg_nodes
 DROP TABLE IF EXISTS `kg_nodes`;
-
 CREATE TABLE `kg_nodes` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `category_id` int(11) DEFAULT NULL,
@@ -3823,28 +3338,19 @@ CREATE TABLE `kg_nodes` (
   KEY `idx_category` (`category_id`),
   KEY `idx_node_type` (`node_type`),
   KEY `idx_status` (`status`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `kg_node_coordinates`
--- --------------------------------------------------------
-
+-- Table: kg_node_coordinates
 DROP TABLE IF EXISTS `kg_node_coordinates`;
-
 CREATE TABLE `kg_node_coordinates` (
   `node_id` int(11) NOT NULL,
   `x` double NOT NULL,
   `y` double NOT NULL,
-  PRIMARY KEY (`node_id`),
-  CONSTRAINT `fk_kg_node_coord` FOREIGN KEY (`node_id`) REFERENCES `kg_nodes` (`id`) ON DELETE CASCADE
+  PRIMARY KEY (`node_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `kg_node_items`
--- --------------------------------------------------------
-
+-- Table: kg_node_items
 DROP TABLE IF EXISTS `kg_node_items`;
-
 CREATE TABLE `kg_node_items` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `node_id` int(11) NOT NULL,
@@ -3858,14 +3364,10 @@ CREATE TABLE `kg_node_items` (
   PRIMARY KEY (`id`),
   KEY `idx_node` (`node_id`),
   KEY `idx_item` (`item_type`,`item_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `kg_staging_categories`
--- --------------------------------------------------------
-
+-- Table: kg_staging_categories
 DROP TABLE IF EXISTS `kg_staging_categories`;
-
 CREATE TABLE `kg_staging_categories` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `parent_id` int(11) DEFAULT NULL,
@@ -3875,14 +3377,10 @@ CREATE TABLE `kg_staging_categories` (
   `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
   PRIMARY KEY (`id`),
   KEY `idx_parent` (`parent_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `kg_staging_nodes`
--- --------------------------------------------------------
-
+-- Table: kg_staging_nodes
 DROP TABLE IF EXISTS `kg_staging_nodes`;
-
 CREATE TABLE `kg_staging_nodes` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `category_id` int(11) DEFAULT NULL,
@@ -3899,14 +3397,10 @@ CREATE TABLE `kg_staging_nodes` (
   KEY `idx_category` (`category_id`),
   KEY `idx_node_type` (`node_type`),
   KEY `idx_status` (`status`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `kg_staging_node_items`
--- --------------------------------------------------------
-
+-- Table: kg_staging_node_items
 DROP TABLE IF EXISTS `kg_staging_node_items`;
-
 CREATE TABLE `kg_staging_node_items` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `node_id` int(11) NOT NULL,
@@ -3920,14 +3414,10 @@ CREATE TABLE `kg_staging_node_items` (
   PRIMARY KEY (`id`),
   KEY `idx_node` (`node_id`),
   KEY `idx_item` (`item_type`,`item_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `lightings`
--- --------------------------------------------------------
-
+-- Table: lightings
 DROP TABLE IF EXISTS `lightings`;
-
 CREATE TABLE `lightings` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `name` varchar(100) NOT NULL,
@@ -3940,12 +3430,8 @@ CREATE TABLE `lightings` (
   KEY `angle_id` (`angle_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `locations`
--- --------------------------------------------------------
-
+-- Table: locations
 DROP TABLE IF EXISTS `locations`;
-
 CREATE TABLE `locations` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `name` varchar(100) NOT NULL,
@@ -3977,14 +3463,10 @@ CREATE TABLE `locations` (
   UNIQUE KEY `uq_locations_name` (`name`),
   KEY `idx_locations_type` (`type`),
   KEY `idx_origin` (`origin_source`,`origin_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `locations_abstract`
--- --------------------------------------------------------
-
+-- Table: locations_abstract
 DROP TABLE IF EXISTS `locations_abstract`;
-
 CREATE TABLE `locations_abstract` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `name` varchar(100) NOT NULL,
@@ -4003,14 +3485,10 @@ CREATE TABLE `locations_abstract` (
   PRIMARY KEY (`id`),
   UNIQUE KEY `uq_locations_name` (`name`),
   KEY `idx_locations_type` (`type`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `logs`
--- --------------------------------------------------------
-
+-- Table: logs
 DROP TABLE IF EXISTS `logs`;
-
 CREATE TABLE `logs` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `level` varchar(10) NOT NULL,
@@ -4019,12 +3497,8 @@ CREATE TABLE `logs` (
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `lore_entities`
--- --------------------------------------------------------
-
+-- Table: lore_entities
 DROP TABLE IF EXISTS `lore_entities`;
-
 CREATE TABLE `lore_entities` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `ref_code` varchar(100) DEFAULT NULL,
@@ -4036,14 +3510,26 @@ CREATE TABLE `lore_entities` (
   `created_at` datetime DEFAULT current_timestamp(),
   PRIMARY KEY (`id`),
   UNIQUE KEY `idx_ref` (`ref_code`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `magazine_pdf_jobs`
--- --------------------------------------------------------
+-- Table: magazine_mp4_jobs
+DROP TABLE IF EXISTS `magazine_mp4_jobs`;
+CREATE TABLE `magazine_mp4_jobs` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `series_id` int(11) NOT NULL,
+  `sequence_id` int(11) NOT NULL,
+  `status` enum('pending','processing','done','error') NOT NULL DEFAULT 'pending',
+  `result_mp4` varchar(512) DEFAULT NULL,
+  `error_message` text DEFAULT NULL,
+  `pyapi_job_id` varchar(64) DEFAULT NULL,
+  `pyapi_url` varchar(255) DEFAULT NULL,
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  PRIMARY KEY (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_uca1400_ai_ci;
 
+-- Table: magazine_pdf_jobs
 DROP TABLE IF EXISTS `magazine_pdf_jobs`;
-
 CREATE TABLE `magazine_pdf_jobs` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `series_id` int(11) NOT NULL COMMENT 'FK → cinemagic_series.id',
@@ -4054,18 +3540,16 @@ CREATE TABLE `magazine_pdf_jobs` (
   `error_message` text DEFAULT NULL,
   `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
   `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  `pyapi_job_id` varchar(64) DEFAULT NULL,
+  `pyapi_url` varchar(255) DEFAULT NULL,
   PRIMARY KEY (`id`),
   KEY `idx_mpj_status` (`status`),
   KEY `idx_mpj_series` (`series_id`),
   KEY `idx_mpj_sequence` (`sequence_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='Async PDF export jobs — one row per issue+language-set request';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='Async PDF export jobs — one row per issue+language-set request';
 
--- --------------------------------------------------------
--- Table: `mail_hub_events`
--- --------------------------------------------------------
-
+-- Table: mail_hub_events
 DROP TABLE IF EXISTS `mail_hub_events`;
-
 CREATE TABLE `mail_hub_events` (
   `id` bigint(20) NOT NULL AUTO_INCREMENT,
   `queue_id` bigint(20) DEFAULT NULL COMMENT 'FK → mail_hub_queue.id (or archive)',
@@ -4083,12 +3567,8 @@ CREATE TABLE `mail_hub_events` (
   KEY `idx_occurred_at` (`occurred_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='SAGE Mail Hub — delivery and engagement event log';
 
--- --------------------------------------------------------
--- Table: `mail_hub_lists`
--- --------------------------------------------------------
-
+-- Table: mail_hub_lists
 DROP TABLE IF EXISTS `mail_hub_lists`;
-
 CREATE TABLE `mail_hub_lists` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `name` varchar(255) NOT NULL,
@@ -4098,14 +3578,10 @@ CREATE TABLE `mail_hub_lists` (
   `updated_at` datetime NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
   PRIMARY KEY (`id`),
   KEY `idx_is_default` (`is_default`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='SAGE Mail Hub — subscriber lists / audiences';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='SAGE Mail Hub — subscriber lists / audiences';
 
--- --------------------------------------------------------
--- Table: `mail_hub_newsletters`
--- --------------------------------------------------------
-
+-- Table: mail_hub_newsletters
 DROP TABLE IF EXISTS `mail_hub_newsletters`;
-
 CREATE TABLE `mail_hub_newsletters` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `title` varchar(255) NOT NULL COMMENT 'Internal title for identification',
@@ -4135,12 +3611,8 @@ CREATE TABLE `mail_hub_newsletters` (
   KEY `idx_list_id` (`list_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='SAGE Mail Hub — newsletter campaigns';
 
--- --------------------------------------------------------
--- Table: `mail_hub_providers`
--- --------------------------------------------------------
-
+-- Table: mail_hub_providers
 DROP TABLE IF EXISTS `mail_hub_providers`;
-
 CREATE TABLE `mail_hub_providers` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `name` varchar(100) NOT NULL COMMENT 'Human label, e.g. "Brevo Free", "My Postfix"',
@@ -4157,14 +3629,10 @@ CREATE TABLE `mail_hub_providers` (
   PRIMARY KEY (`id`),
   KEY `idx_is_default` (`is_default`),
   KEY `idx_driver` (`driver`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='SAGE Mail Hub — mail delivery providers';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='SAGE Mail Hub — mail delivery providers';
 
--- --------------------------------------------------------
--- Table: `mail_hub_queue`
--- --------------------------------------------------------
-
+-- Table: mail_hub_queue
 DROP TABLE IF EXISTS `mail_hub_queue`;
-
 CREATE TABLE `mail_hub_queue` (
   `id` bigint(20) NOT NULL AUTO_INCREMENT,
   `newsletter_id` int(11) NOT NULL,
@@ -4187,12 +3655,8 @@ CREATE TABLE `mail_hub_queue` (
   KEY `idx_scheduled_at` (`scheduled_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='SAGE Mail Hub — per-recipient send queue';
 
--- --------------------------------------------------------
--- Table: `mail_hub_queue_archive`
--- --------------------------------------------------------
-
+-- Table: mail_hub_queue_archive
 DROP TABLE IF EXISTS `mail_hub_queue_archive`;
-
 CREATE TABLE `mail_hub_queue_archive` (
   `id` bigint(20) NOT NULL COMMENT 'Preserves original ID from mail_hub_queue',
   `newsletter_id` int(11) NOT NULL,
@@ -4215,12 +3679,8 @@ CREATE TABLE `mail_hub_queue_archive` (
   KEY `idx_archived_at` (`archived_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='SAGE Mail Hub — archived send queue rows';
 
--- --------------------------------------------------------
--- Table: `mail_hub_templates`
--- --------------------------------------------------------
-
+-- Table: mail_hub_templates
 DROP TABLE IF EXISTS `mail_hub_templates`;
-
 CREATE TABLE `mail_hub_templates` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `name` varchar(255) NOT NULL,
@@ -4229,14 +3689,10 @@ CREATE TABLE `mail_hub_templates` (
   `created_at` datetime NOT NULL DEFAULT current_timestamp(),
   `updated_at` datetime NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
   PRIMARY KEY (`id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `mail_hub_unsubscribe_tokens`
--- --------------------------------------------------------
-
+-- Table: mail_hub_unsubscribe_tokens
 DROP TABLE IF EXISTS `mail_hub_unsubscribe_tokens`;
-
 CREATE TABLE `mail_hub_unsubscribe_tokens` (
   `token` char(64) NOT NULL,
   `subscriber_id` int(11) NOT NULL,
@@ -4248,12 +3704,8 @@ CREATE TABLE `mail_hub_unsubscribe_tokens` (
   KEY `idx_subscriber_id` (`subscriber_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='SAGE Mail Hub — one-click unsubscribe tokens';
 
--- --------------------------------------------------------
--- Table: `map_runs`
--- --------------------------------------------------------
-
+-- Table: map_runs
 DROP TABLE IF EXISTS `map_runs`;
-
 CREATE TABLE `map_runs` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `entity_type` varchar(100) NOT NULL,
@@ -4263,14 +3715,10 @@ CREATE TABLE `map_runs` (
   `parent_map_run_id` int(11) DEFAULT NULL,
   PRIMARY KEY (`id`),
   KEY `parent_map_run_idx` (`parent_map_run_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `map_run_queue`
--- --------------------------------------------------------
-
+-- Table: map_run_queue
 DROP TABLE IF EXISTS `map_run_queue`;
-
 CREATE TABLE `map_run_queue` (
   `id` bigint(20) NOT NULL AUTO_INCREMENT,
   `map_run_id` int(11) NOT NULL COMMENT 'Context: Groups items belonging to the same map run',
@@ -4292,14 +3740,10 @@ CREATE TABLE `map_run_queue` (
   KEY `idx_map_run_id` (`map_run_id`),
   KEY `idx_entity` (`entity_type`,`entity_id`),
   KEY `idx_asset` (`asset_type`,`asset_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `map_run_queue_archive`
--- --------------------------------------------------------
-
+-- Table: map_run_queue_archive
 DROP TABLE IF EXISTS `map_run_queue_archive`;
-
 CREATE TABLE `map_run_queue_archive` (
   `id` bigint(20) NOT NULL COMMENT 'Keeps original ID from map_run_queue, NOT auto_increment',
   `map_run_id` int(11) NOT NULL,
@@ -4324,12 +3768,8 @@ CREATE TABLE `map_run_queue_archive` (
   KEY `idx_archived_at` (`archived_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `md_doc_analysis`
--- --------------------------------------------------------
-
+-- Table: md_doc_analysis
 DROP TABLE IF EXISTS `md_doc_analysis`;
-
 CREATE TABLE `md_doc_analysis` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `doc_id` int(11) NOT NULL,
@@ -4348,14 +3788,10 @@ CREATE TABLE `md_doc_analysis` (
   PRIMARY KEY (`id`),
   UNIQUE KEY `idx_doc` (`doc_id`),
   KEY `idx_utility` (`narrative_utility`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `md_doc_chunks`
--- --------------------------------------------------------
-
+-- Table: md_doc_chunks
 DROP TABLE IF EXISTS `md_doc_chunks`;
-
 CREATE TABLE `md_doc_chunks` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `doc_id` int(11) NOT NULL,
@@ -4365,14 +3801,10 @@ CREATE TABLE `md_doc_chunks` (
   `updated_at` timestamp NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
   PRIMARY KEY (`id`),
   UNIQUE KEY `idx_doc_chunk` (`doc_id`,`chunk_index`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `merm_beats`
--- --------------------------------------------------------
-
+-- Table: merm_beats
 DROP TABLE IF EXISTS `merm_beats`;
-
 CREATE TABLE `merm_beats` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `thread_id` int(11) NOT NULL COMMENT 'references merm_threads.id — no FK',
@@ -4390,14 +3822,27 @@ CREATE TABLE `merm_beats` (
   KEY `idx_thread` (`thread_id`),
   KEY `idx_seq` (`thread_id`,`seq_order`),
   KEY `idx_status` (`status`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `merm_beat_links`
--- --------------------------------------------------------
+-- Table: merm_beats_bak_20261010
+DROP TABLE IF EXISTS `merm_beats_bak_20261010`;
+CREATE TABLE `merm_beats_bak_20261010` (
+  `id` int(11) NOT NULL DEFAULT 0,
+  `thread_id` int(11) NOT NULL COMMENT 'references merm_threads.id — no FK',
+  `title` varchar(255) NOT NULL,
+  `summary` text DEFAULT NULL,
+  `content` longtext DEFAULT NULL COMMENT 'markdown beat writeup, mirrors kg_nodes.content',
+  `beat_type` varchar(50) DEFAULT 'event' COMMENT 'event, decision, reveal, death, encounter, milestone, sync_point',
+  `rhythm` varchar(50) DEFAULT NULL,
+  `story_time_dt` datetime DEFAULT NULL,
+  `seq_order` int(11) NOT NULL DEFAULT 0 COMMENT 'ordering within thread_id, the swimlane x-position',
+  `status` enum('draft','planned','locked','archived') DEFAULT 'draft',
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp()
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
+-- Table: merm_beat_links
 DROP TABLE IF EXISTS `merm_beat_links`;
-
 CREATE TABLE `merm_beat_links` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `from_beat_id` int(11) NOT NULL COMMENT 'references merm_beats.id — no FK',
@@ -4410,14 +3855,23 @@ CREATE TABLE `merm_beat_links` (
   PRIMARY KEY (`id`),
   KEY `idx_from` (`from_beat_id`),
   KEY `idx_to` (`to_beat_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `merm_beat_participants`
--- --------------------------------------------------------
+-- Table: merm_beat_links_bak_20261010
+DROP TABLE IF EXISTS `merm_beat_links_bak_20261010`;
+CREATE TABLE `merm_beat_links_bak_20261010` (
+  `id` int(11) NOT NULL DEFAULT 0,
+  `from_beat_id` int(11) NOT NULL COMMENT 'references merm_beats.id — no FK',
+  `to_beat_id` int(11) NOT NULL COMMENT 'references merm_beats.id — no FK',
+  `relationship` varchar(100) DEFAULT 'leads_to' COMMENT 'leads_to, concurrent_with, causes, references, contradicts, sync_point',
+  `label` varchar(255) DEFAULT NULL COMMENT 'optional edge label shown on the mermaid arrow',
+  `pending_resolution` varchar(255) DEFAULT NULL,
+  `sort_order` int(11) DEFAULT 0,
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp()
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
+-- Table: merm_beat_participants
 DROP TABLE IF EXISTS `merm_beat_participants`;
-
 CREATE TABLE `merm_beat_participants` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `beat_id` int(11) NOT NULL COMMENT 'references merm_beats.id — no FK',
@@ -4427,14 +3881,20 @@ CREATE TABLE `merm_beat_participants` (
   PRIMARY KEY (`id`),
   KEY `idx_beat` (`beat_id`),
   KEY `idx_kg_node` (`kg_node_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `merm_beat_threads`
--- --------------------------------------------------------
+-- Table: merm_beat_participants_bak_20261010
+DROP TABLE IF EXISTS `merm_beat_participants_bak_20261010`;
+CREATE TABLE `merm_beat_participants_bak_20261010` (
+  `id` int(11) NOT NULL DEFAULT 0,
+  `beat_id` int(11) NOT NULL COMMENT 'references merm_beats.id — no FK',
+  `kg_node_id` int(11) NOT NULL COMMENT 'references kg_nodes.id — no FK, deliberately loose',
+  `role` varchar(100) DEFAULT NULL COMMENT 'e.g. protagonist, victim, witness, location, faction_involved',
+  `sort_order` int(11) DEFAULT 0
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
+-- Table: merm_beat_threads
 DROP TABLE IF EXISTS `merm_beat_threads`;
-
 CREATE TABLE `merm_beat_threads` (
   `beat_id` int(11) NOT NULL,
   `thread_id` int(11) NOT NULL,
@@ -4443,12 +3903,8 @@ CREATE TABLE `merm_beat_threads` (
   KEY `idx_thread` (`thread_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `merm_boards`
--- --------------------------------------------------------
-
+-- Table: merm_boards
 DROP TABLE IF EXISTS `merm_boards`;
-
 CREATE TABLE `merm_boards` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `name` varchar(255) NOT NULL,
@@ -4461,12 +3917,8 @@ CREATE TABLE `merm_boards` (
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `merm_threads`
--- --------------------------------------------------------
-
+-- Table: merm_threads
 DROP TABLE IF EXISTS `merm_threads`;
-
 CREATE TABLE `merm_threads` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `name` varchar(255) NOT NULL,
@@ -4482,14 +3934,10 @@ CREATE TABLE `merm_threads` (
   PRIMARY KEY (`id`),
   KEY `idx_series` (`series_key`),
   KEY `idx_status` (`status`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `meshes`
--- --------------------------------------------------------
-
+-- Table: meshes
 DROP TABLE IF EXISTS `meshes`;
-
 CREATE TABLE `meshes` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `map_run_id` int(11) DEFAULT NULL,
@@ -4499,14 +3947,10 @@ CREATE TABLE `meshes` (
   `entity_id` int(11) DEFAULT NULL,
   `created_at` timestamp NULL DEFAULT current_timestamp(),
   PRIMARY KEY (`id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `meta_entities`
--- --------------------------------------------------------
-
+-- Table: meta_entities
 DROP TABLE IF EXISTS `meta_entities`;
-
 CREATE TABLE `meta_entities` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `name` varchar(100) NOT NULL,
@@ -4522,14 +3966,10 @@ CREATE TABLE `meta_entities` (
   `img2img_prompt` text DEFAULT NULL,
   PRIMARY KEY (`id`),
   UNIQUE KEY `name` (`name`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `meta_sketches`
--- --------------------------------------------------------
-
+-- Table: meta_sketches
 DROP TABLE IF EXISTS `meta_sketches`;
-
 CREATE TABLE `meta_sketches` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `sketch_id` int(11) NOT NULL,
@@ -4544,14 +3984,10 @@ CREATE TABLE `meta_sketches` (
   UNIQUE KEY `sketch_id` (`sketch_id`),
   KEY `desc_gen_history_id` (`desc_gen_history_id`),
   KEY `sketch_template_id` (`sketch_template_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `montages`
--- --------------------------------------------------------
-
+-- Table: montages
 DROP TABLE IF EXISTS `montages`;
-
 CREATE TABLE `montages` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `name` varchar(100) NOT NULL,
@@ -4567,12 +4003,8 @@ CREATE TABLE `montages` (
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `montage_videos`
--- --------------------------------------------------------
-
+-- Table: montage_videos
 DROP TABLE IF EXISTS `montage_videos`;
-
 CREATE TABLE `montage_videos` (
   `montage_id` int(11) NOT NULL,
   `video_id` int(11) NOT NULL,
@@ -4581,26 +4013,18 @@ CREATE TABLE `montage_videos` (
   KEY `idx_video_id` (`video_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `motion_camera_presets`
--- --------------------------------------------------------
-
+-- Table: motion_camera_presets
 DROP TABLE IF EXISTS `motion_camera_presets`;
-
 CREATE TABLE `motion_camera_presets` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `name` varchar(100) NOT NULL,
   `config` longtext NOT NULL,
   `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
   PRIMARY KEY (`id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `motion_layers`
--- --------------------------------------------------------
-
+-- Table: motion_layers
 DROP TABLE IF EXISTS `motion_layers`;
-
 CREATE TABLE `motion_layers` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `motion_setup_id` int(11) NOT NULL,
@@ -4614,14 +4038,10 @@ CREATE TABLE `motion_layers` (
   KEY `idx_setup` (`motion_setup_id`),
   KEY `idx_frame` (`frame_id`),
   KEY `idx_video` (`video_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `motion_render_queue`
--- --------------------------------------------------------
-
+-- Table: motion_render_queue
 DROP TABLE IF EXISTS `motion_render_queue`;
-
 CREATE TABLE `motion_render_queue` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `animatic_id` int(11) NOT NULL,
@@ -4635,12 +4055,8 @@ CREATE TABLE `motion_render_queue` (
   KEY `idx_status` (`status`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `motion_setups`
--- --------------------------------------------------------
-
+-- Table: motion_setups
 DROP TABLE IF EXISTS `motion_setups`;
-
 CREATE TABLE `motion_setups` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `animatic_id` int(11) NOT NULL,
@@ -4651,14 +4067,10 @@ CREATE TABLE `motion_setups` (
   `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
   PRIMARY KEY (`id`),
   KEY `idx_animatic` (`animatic_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `motion_takes`
--- --------------------------------------------------------
-
+-- Table: motion_takes
 DROP TABLE IF EXISTS `motion_takes`;
-
 CREATE TABLE `motion_takes` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `animatic_id` int(11) NOT NULL,
@@ -4668,14 +4080,10 @@ CREATE TABLE `motion_takes` (
   `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
   PRIMARY KEY (`id`),
   KEY `idx_animatic` (`animatic_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `multiplane_arrangements`
--- --------------------------------------------------------
-
+-- Table: multiplane_arrangements
 DROP TABLE IF EXISTS `multiplane_arrangements`;
-
 CREATE TABLE `multiplane_arrangements` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `composite_id` int(11) NOT NULL,
@@ -4686,14 +4094,10 @@ CREATE TABLE `multiplane_arrangements` (
   `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
   PRIMARY KEY (`id`),
   KEY `composite_id` (`composite_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `multiplane_layers`
--- --------------------------------------------------------
-
+-- Table: multiplane_layers
 DROP TABLE IF EXISTS `multiplane_layers`;
-
 CREATE TABLE `multiplane_layers` (
   `composite_id` int(11) NOT NULL,
   `frame_id` int(11) NOT NULL,
@@ -4704,12 +4108,8 @@ CREATE TABLE `multiplane_layers` (
   PRIMARY KEY (`composite_id`,`frame_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `multiplane_settings`
--- --------------------------------------------------------
-
+-- Table: multiplane_settings
 DROP TABLE IF EXISTS `multiplane_settings`;
-
 CREATE TABLE `multiplane_settings` (
   `composite_id` int(11) NOT NULL,
   `frames` int(11) NOT NULL DEFAULT 60,
@@ -4726,12 +4126,8 @@ CREATE TABLE `multiplane_settings` (
   PRIMARY KEY (`composite_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `multivid_arrangements`
--- --------------------------------------------------------
-
+-- Table: multivid_arrangements
 DROP TABLE IF EXISTS `multivid_arrangements`;
-
 CREATE TABLE `multivid_arrangements` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `animatic_id` int(11) NOT NULL,
@@ -4742,14 +4138,10 @@ CREATE TABLE `multivid_arrangements` (
   `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
   PRIMARY KEY (`id`),
   KEY `idx_animatic` (`animatic_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `multivid_layers`
--- --------------------------------------------------------
-
+-- Table: multivid_layers
 DROP TABLE IF EXISTS `multivid_layers`;
-
 CREATE TABLE `multivid_layers` (
   `animatic_id` int(11) NOT NULL,
   `asset_type` enum('frame','video') NOT NULL DEFAULT 'frame' COMMENT 'frame=animatic_frames, video=animatic_videos',
@@ -4765,12 +4157,8 @@ CREATE TABLE `multivid_layers` (
   PRIMARY KEY (`animatic_id`,`asset_type`,`asset_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `multivid_render_jobs`
--- --------------------------------------------------------
-
+-- Table: multivid_render_jobs
 DROP TABLE IF EXISTS `multivid_render_jobs`;
-
 CREATE TABLE `multivid_render_jobs` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `animatic_id` int(11) NOT NULL,
@@ -4784,14 +4172,10 @@ CREATE TABLE `multivid_render_jobs` (
   PRIMARY KEY (`id`),
   KEY `idx_animatic` (`animatic_id`),
   KEY `idx_status` (`status`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `multivid_settings`
--- --------------------------------------------------------
-
+-- Table: multivid_settings
 DROP TABLE IF EXISTS `multivid_settings`;
-
 CREATE TABLE `multivid_settings` (
   `animatic_id` int(11) NOT NULL,
   `duration_ms` int(11) NOT NULL DEFAULT 5000 COMMENT 'Recording/export duration in milliseconds',
@@ -4810,12 +4194,8 @@ CREATE TABLE `multivid_settings` (
   PRIMARY KEY (`animatic_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `muvitriccs_projects`
--- --------------------------------------------------------
-
+-- Table: muvitriccs_projects
 DROP TABLE IF EXISTS `muvitriccs_projects`;
-
 CREATE TABLE `muvitriccs_projects` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `name` varchar(150) NOT NULL DEFAULT 'Untitled Project',
@@ -4828,14 +4208,10 @@ CREATE TABLE `muvitriccs_projects` (
   `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
   PRIMARY KEY (`id`),
   KEY `idx_animatic` (`animatic_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `muvitriccs_render_jobs`
--- --------------------------------------------------------
-
+-- Table: muvitriccs_render_jobs
 DROP TABLE IF EXISTS `muvitriccs_render_jobs`;
-
 CREATE TABLE `muvitriccs_render_jobs` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `project_id` int(11) NOT NULL,
@@ -4852,14 +4228,10 @@ CREATE TABLE `muvitriccs_render_jobs` (
   KEY `idx_project` (`project_id`),
   KEY `idx_status` (`status`),
   KEY `idx_slots` (`slot_a_id`,`slot_b_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `muvitriccs_slots`
--- --------------------------------------------------------
-
+-- Table: muvitriccs_slots
 DROP TABLE IF EXISTS `muvitriccs_slots`;
-
 CREATE TABLE `muvitriccs_slots` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `project_id` int(11) NOT NULL,
@@ -4879,14 +4251,10 @@ CREATE TABLE `muvitriccs_slots` (
   `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
   PRIMARY KEY (`id`),
   KEY `idx_project_order` (`project_id`,`slot_order`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `muvitriccs_transition_demos`
--- --------------------------------------------------------
-
+-- Table: muvitriccs_transition_demos
 DROP TABLE IF EXISTS `muvitriccs_transition_demos`;
-
 CREATE TABLE `muvitriccs_transition_demos` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `transition_name` varchar(64) NOT NULL COMMENT 'matches TRANSITION_REGISTRY key, e.g. cross_dissolve',
@@ -4902,12 +4270,8 @@ CREATE TABLE `muvitriccs_transition_demos` (
   KEY `idx_primary` (`transition_name`,`is_primary`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='Assigned demo/preview renders per MuviTriccs transition type';
 
--- --------------------------------------------------------
--- Table: `narrative_beat_analysis`
--- --------------------------------------------------------
-
+-- Table: narrative_beat_analysis
 DROP TABLE IF EXISTS `narrative_beat_analysis`;
-
 CREATE TABLE `narrative_beat_analysis` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `sequence_id` int(11) NOT NULL COMMENT 'FK → narrative_sequences.id',
@@ -4926,14 +4290,10 @@ CREATE TABLE `narrative_beat_analysis` (
   UNIQUE KEY `uq_seq_pos` (`sequence_id`,`position`),
   KEY `idx_nba_sketch` (`sketch_id`),
   KEY `idx_nba_sequence` (`sequence_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='Per-beat AI analysis for narrative sequence episode generation';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='Per-beat AI analysis for narrative sequence episode generation';
 
--- --------------------------------------------------------
--- Table: `narrative_sequences`
--- --------------------------------------------------------
-
+-- Table: narrative_sequences
 DROP TABLE IF EXISTS `narrative_sequences`;
-
 CREATE TABLE `narrative_sequences` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `name` varchar(255) NOT NULL DEFAULT 'Untitled Sequence',
@@ -4944,14 +4304,10 @@ CREATE TABLE `narrative_sequences` (
   `updated_at` timestamp NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
   `category_id` int(11) DEFAULT NULL,
   PRIMARY KEY (`id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `narrative_sequences_auto`
--- --------------------------------------------------------
-
+-- Table: narrative_sequences_auto
 DROP TABLE IF EXISTS `narrative_sequences_auto`;
-
 CREATE TABLE `narrative_sequences_auto` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `name` varchar(255) NOT NULL DEFAULT 'Auto Generated',
@@ -4964,14 +4320,10 @@ CREATE TABLE `narrative_sequences_auto` (
   `created_at` timestamp NULL DEFAULT current_timestamp(),
   PRIMARY KEY (`id`),
   KEY `idx_status` (`status`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `narrative_sequence_analysis`
--- --------------------------------------------------------
-
+-- Table: narrative_sequence_analysis
 DROP TABLE IF EXISTS `narrative_sequence_analysis`;
-
 CREATE TABLE `narrative_sequence_analysis` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `sequence_id` int(11) NOT NULL COMMENT 'FK → narrative_sequences.id',
@@ -4992,26 +4344,50 @@ CREATE TABLE `narrative_sequence_analysis` (
   PRIMARY KEY (`id`),
   UNIQUE KEY `uq_nsa_sequence` (`sequence_id`),
   KEY `idx_nsa_config` (`generator_config_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='Final synthesised episode document per narrative sequence';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='Final synthesised episode document per narrative sequence';
 
--- --------------------------------------------------------
--- Table: `narrative_sequence_categories`
--- --------------------------------------------------------
-
+-- Table: narrative_sequence_categories
 DROP TABLE IF EXISTS `narrative_sequence_categories`;
-
 CREATE TABLE `narrative_sequence_categories` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `name` varchar(255) NOT NULL,
   PRIMARY KEY (`id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `pages`
--- --------------------------------------------------------
+-- Table: narrative_sequence_panel_configs
+DROP TABLE IF EXISTS `narrative_sequence_panel_configs`;
+CREATE TABLE `narrative_sequence_panel_configs` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `narrative_sequence_id` int(11) DEFAULT NULL,
+  `project_code` varchar(64) DEFAULT NULL,
+  `sequence_key` varchar(128) DEFAULT NULL,
+  `page_id` varchar(128) NOT NULL,
+  `page_order` int(11) NOT NULL DEFAULT 0,
+  `schema_version` varchar(16) NOT NULL DEFAULT '0.1',
+  `canvas_width` int(11) NOT NULL DEFAULT 1024,
+  `canvas_height` int(11) NOT NULL DEFAULT 1536,
+  `export_width` int(11) NOT NULL DEFAULT 1024,
+  `export_height` int(11) NOT NULL DEFAULT 1536,
+  `bg_color` varchar(20) NOT NULL DEFAULT '#000000',
+  `border_style` varchar(32) NOT NULL DEFAULT 'borderless',
+  `stroke_color` varchar(20) NOT NULL DEFAULT '#222222',
+  `stroke_width` float NOT NULL DEFAULT 2,
+  `config_json` longtext NOT NULL CHECK (json_valid(`config_json`)),
+  `source_json` longtext DEFAULT NULL,
+  `last_composite_id` int(11) DEFAULT NULL,
+  `last_canvas_id` int(11) DEFAULT NULL,
+  `last_frame_id` int(11) DEFAULT NULL,
+  `last_rendered_at` timestamp NULL DEFAULT NULL,
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  PRIMARY KEY (`id`),
+  KEY `idx_nspc_seq` (`narrative_sequence_id`),
+  KEY `idx_nspc_page_id` (`page_id`),
+  KEY `idx_nspc_project_seq` (`project_code`,`sequence_key`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
+-- Table: pages
 DROP TABLE IF EXISTS `pages`;
-
 CREATE TABLE `pages` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `name` varchar(255) DEFAULT NULL,
@@ -5021,14 +4397,10 @@ CREATE TABLE `pages` (
   `position` int(11) NOT NULL DEFAULT 0,
   PRIMARY KEY (`id`),
   KEY `parent_id` (`parent_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `pastebin`
--- --------------------------------------------------------
-
+-- Table: pastebin
 DROP TABLE IF EXISTS `pastebin`;
-
 CREATE TABLE `pastebin` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `user_id` int(11) DEFAULT NULL,
@@ -5051,14 +4423,10 @@ CREATE TABLE `pastebin` (
   KEY `idx_user_id` (`user_id`),
   KEY `idx_visibility` (`visibility`),
   KEY `idx_expires_at` (`expires_at`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `perspectives`
--- --------------------------------------------------------
-
+-- Table: perspectives
 DROP TABLE IF EXISTS `perspectives`;
-
 CREATE TABLE `perspectives` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `scene_part_id` int(11) NOT NULL,
@@ -5068,14 +4436,10 @@ CREATE TABLE `perspectives` (
   `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
   PRIMARY KEY (`id`),
   KEY `idx_perspectives_scene_part` (`scene_part_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `playlist_videos`
--- --------------------------------------------------------
-
+-- Table: playlist_videos
 DROP TABLE IF EXISTS `playlist_videos`;
-
 CREATE TABLE `playlist_videos` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `playlist_id` int(11) NOT NULL,
@@ -5086,31 +4450,21 @@ CREATE TABLE `playlist_videos` (
   UNIQUE KEY `unique_playlist_video` (`playlist_id`,`video_id`),
   KEY `idx_playlist` (`playlist_id`),
   KEY `idx_video` (`video_id`),
-  KEY `idx_sort` (`sort_order`),
-  CONSTRAINT `fk_playlist` FOREIGN KEY (`playlist_id`) REFERENCES `video_playlists` (`id`) ON DELETE CASCADE,
-  CONSTRAINT `fk_video` FOREIGN KEY (`video_id`) REFERENCES `videos` (`id`) ON DELETE CASCADE
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+  KEY `idx_sort` (`sort_order`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `plush_collections`
--- --------------------------------------------------------
-
+-- Table: plush_collections
 DROP TABLE IF EXISTS `plush_collections`;
-
 CREATE TABLE `plush_collections` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `title` varchar(255) NOT NULL,
   `description` text DEFAULT NULL,
   `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
   PRIMARY KEY (`id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `plush_collections_2_stories`
--- --------------------------------------------------------
-
+-- Table: plush_collections_2_stories
 DROP TABLE IF EXISTS `plush_collections_2_stories`;
-
 CREATE TABLE `plush_collections_2_stories` (
   `collection_id` int(11) NOT NULL,
   `story_id` int(11) NOT NULL,
@@ -5118,17 +4472,11 @@ CREATE TABLE `plush_collections_2_stories` (
   `arc_label` varchar(100) DEFAULT NULL,
   PRIMARY KEY (`collection_id`,`story_id`),
   KEY `idx_c2s_collection` (`collection_id`),
-  KEY `idx_c2s_story` (`story_id`),
-  CONSTRAINT `fk_plush_c2s_col` FOREIGN KEY (`collection_id`) REFERENCES `plush_collections` (`id`) ON DELETE CASCADE,
-  CONSTRAINT `fk_plush_c2s_story` FOREIGN KEY (`story_id`) REFERENCES `plush_stories` (`id`) ON DELETE CASCADE
+  KEY `idx_c2s_story` (`story_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `plush_highlight_blocks`
--- --------------------------------------------------------
-
+-- Table: plush_highlight_blocks
 DROP TABLE IF EXISTS `plush_highlight_blocks`;
-
 CREATE TABLE `plush_highlight_blocks` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `scene_id` int(11) NOT NULL,
@@ -5139,16 +4487,11 @@ CREATE TABLE `plush_highlight_blocks` (
   `language_code` varchar(2) NOT NULL DEFAULT 'en',
   `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
   PRIMARY KEY (`id`),
-  KEY `idx_scene_group` (`scene_id`,`group_id`),
-  CONSTRAINT `fk_plush_blocks_scene` FOREIGN KEY (`scene_id`) REFERENCES `plush_scenes` (`id`) ON DELETE CASCADE
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+  KEY `idx_scene_group` (`scene_id`,`group_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `plush_highlight_block_entities`
--- --------------------------------------------------------
-
+-- Table: plush_highlight_block_entities
 DROP TABLE IF EXISTS `plush_highlight_block_entities`;
-
 CREATE TABLE `plush_highlight_block_entities` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `block_id` int(11) NOT NULL COMMENT 'FK → plush_highlight_blocks.id',
@@ -5159,16 +4502,11 @@ CREATE TABLE `plush_highlight_block_entities` (
   PRIMARY KEY (`id`),
   UNIQUE KEY `uq_block_entity` (`block_id`,`entity_type`,`entity_id`),
   KEY `idx_block_id` (`block_id`),
-  KEY `idx_entity` (`entity_type`,`entity_id`),
-  CONSTRAINT `fk_phbe_block` FOREIGN KEY (`block_id`) REFERENCES `plush_highlight_blocks` (`id`) ON DELETE CASCADE
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='Polymorphic entity tags on PLUSH highlight blocks for timeline display';
+  KEY `idx_entity` (`entity_type`,`entity_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='Polymorphic entity tags on PLUSH highlight blocks for timeline display';
 
--- --------------------------------------------------------
--- Table: `plush_highlight_groups`
--- --------------------------------------------------------
-
+-- Table: plush_highlight_groups
 DROP TABLE IF EXISTS `plush_highlight_groups`;
-
 CREATE TABLE `plush_highlight_groups` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `scene_id` int(11) NOT NULL,
@@ -5176,16 +4514,11 @@ CREATE TABLE `plush_highlight_groups` (
   `group_order` int(11) NOT NULL DEFAULT 0,
   `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
   PRIMARY KEY (`id`),
-  KEY `idx_scene_id` (`scene_id`),
-  CONSTRAINT `fk_plush_groups_scene` FOREIGN KEY (`scene_id`) REFERENCES `plush_scenes` (`id`) ON DELETE CASCADE
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+  KEY `idx_scene_id` (`scene_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `plush_scenes`
--- --------------------------------------------------------
-
+-- Table: plush_scenes
 DROP TABLE IF EXISTS `plush_scenes`;
-
 CREATE TABLE `plush_scenes` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `story_id` int(11) NOT NULL,
@@ -5194,16 +4527,11 @@ CREATE TABLE `plush_scenes` (
   `scene_order` int(11) NOT NULL DEFAULT 0,
   `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
   PRIMARY KEY (`id`),
-  KEY `idx_story_id` (`story_id`),
-  CONSTRAINT `fk_plush_scenes_story` FOREIGN KEY (`story_id`) REFERENCES `plush_stories` (`id`) ON DELETE CASCADE
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+  KEY `idx_story_id` (`story_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `plush_scene_dates`
--- --------------------------------------------------------
-
+-- Table: plush_scene_dates
 DROP TABLE IF EXISTS `plush_scene_dates`;
-
 CREATE TABLE `plush_scene_dates` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `scene_id` int(11) NOT NULL COMMENT 'FK → plush_scenes.id',
@@ -5214,30 +4542,21 @@ CREATE TABLE `plush_scene_dates` (
   `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
   `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
   PRIMARY KEY (`id`),
-  UNIQUE KEY `uq_pscd_scene` (`scene_id`),
-  CONSTRAINT `fk_pscd_scene` FOREIGN KEY (`scene_id`) REFERENCES `plush_scenes` (`id`) ON DELETE CASCADE
+  UNIQUE KEY `uq_pscd_scene` (`scene_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='In-universe timeline date metadata for PLUSH scenes';
 
--- --------------------------------------------------------
--- Table: `plush_stories`
--- --------------------------------------------------------
-
+-- Table: plush_stories
 DROP TABLE IF EXISTS `plush_stories`;
-
 CREATE TABLE `plush_stories` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `title` varchar(255) NOT NULL,
   `description` text DEFAULT NULL,
   `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
   PRIMARY KEY (`id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `plush_story_dates`
--- --------------------------------------------------------
-
+-- Table: plush_story_dates
 DROP TABLE IF EXISTS `plush_story_dates`;
-
 CREATE TABLE `plush_story_dates` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `story_id` int(11) NOT NULL COMMENT 'FK → plush_stories.id',
@@ -5249,30 +4568,106 @@ CREATE TABLE `plush_story_dates` (
   `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
   `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
   PRIMARY KEY (`id`),
-  UNIQUE KEY `uq_psd_story` (`story_id`),
-  CONSTRAINT `fk_psd_story` FOREIGN KEY (`story_id`) REFERENCES `plush_stories` (`id`) ON DELETE CASCADE
+  UNIQUE KEY `uq_psd_story` (`story_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='In-universe timeline date metadata for PLUSH stories';
 
--- --------------------------------------------------------
--- Table: `popkorn_pots`
--- --------------------------------------------------------
+-- Table: polli_request_log
+DROP TABLE IF EXISTS `polli_request_log`;
+CREATE TABLE `polli_request_log` (
+  `id` bigint(20) NOT NULL AUTO_INCREMENT,
+  `user_id` int(11) DEFAULT NULL,
+  `wtf_run_id` int(11) DEFAULT NULL,
+  `wtf_step_id` int(11) DEFAULT NULL,
+  `module_key` varchar(40) NOT NULL DEFAULT 'direct',
+  `module_run_id` varchar(100) DEFAULT NULL,
+  `parent_module_key` varchar(40) DEFAULT NULL,
+  `parent_module_run_id` varchar(100) DEFAULT NULL,
+  `sub_ref` varchar(120) DEFAULT NULL,
+  `provider` varchar(40) NOT NULL DEFAULT 'Pollinations',
+  `media_type` varchar(20) NOT NULL DEFAULT 'text',
+  `endpoint` varchar(255) DEFAULT NULL,
+  `requested_model` varchar(160) DEFAULT NULL,
+  `resolved_model` varchar(160) DEFAULT NULL,
+  `http_code` int(11) DEFAULT NULL,
+  `status` varchar(20) NOT NULL DEFAULT 'ok',
+  `error_text` text DEFAULT NULL,
+  `req_bytes` int(11) NOT NULL DEFAULT 0,
+  `resp_bytes` int(11) NOT NULL DEFAULT 0,
+  `prompt_tokens` int(11) DEFAULT NULL,
+  `completion_tokens` int(11) DEFAULT NULL,
+  `total_tokens` int(11) DEFAULT NULL,
+  `cached_tokens` int(11) DEFAULT NULL,
+  `reasoning_tokens` int(11) DEFAULT NULL,
+  `header_cost_pollen` decimal(14,8) DEFAULT NULL,
+  `usage_headers_json` text DEFAULT NULL,
+  `provider_request_id` varchar(120) DEFAULT NULL,
+  `started_at_ms` bigint(20) NOT NULL,
+  `finished_at_ms` bigint(20) NOT NULL,
+  `duration_ms` int(11) NOT NULL DEFAULT 0,
+  `matched_activity_id` bigint(20) DEFAULT NULL,
+  `billed_cost_pollen` decimal(14,8) DEFAULT NULL,
+  `match_confidence` varchar(32) DEFAULT NULL,
+  `match_note` varchar(255) DEFAULT NULL,
+  `created_at` timestamp NULL DEFAULT current_timestamp(),
+  PRIMARY KEY (`id`),
+  KEY `idx_polli_req_wtf` (`wtf_run_id`,`wtf_step_id`),
+  KEY `idx_polli_req_mod` (`module_key`,`module_run_id`),
+  KEY `idx_polli_req_time` (`started_at_ms`,`finished_at_ms`),
+  KEY `idx_polli_req_match` (`matched_activity_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
+-- Table: polli_sync_state
+DROP TABLE IF EXISTS `polli_sync_state`;
+CREATE TABLE `polli_sync_state` (
+  `id` tinyint(4) NOT NULL,
+  `last_usage_sync_at` bigint(20) NOT NULL DEFAULT 0,
+  `last_balance_sync_at` bigint(20) NOT NULL DEFAULT 0,
+  `balance_total` decimal(14,6) DEFAULT NULL,
+  `balance_tier` decimal(14,6) DEFAULT NULL,
+  `balance_paid` decimal(14,6) DEFAULT NULL,
+  `sync_source` varchar(64) DEFAULT NULL,
+  `last_error` text DEFAULT NULL,
+  PRIMARY KEY (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+-- Table: polli_usage_activity
+DROP TABLE IF EXISTS `polli_usage_activity`;
+CREATE TABLE `polli_usage_activity` (
+  `id` bigint(20) NOT NULL AUTO_INCREMENT,
+  `fingerprint` char(40) NOT NULL,
+  `upstream_id` varchar(120) DEFAULT NULL,
+  `event_ts_ms` bigint(20) NOT NULL,
+  `event_at_utc` datetime(3) NOT NULL,
+  `model` varchar(160) DEFAULT NULL,
+  `request_type` varchar(40) DEFAULT NULL,
+  `prompt_tokens` int(11) DEFAULT NULL,
+  `completion_tokens` int(11) DEFAULT NULL,
+  `total_tokens` int(11) DEFAULT NULL,
+  `cached_tokens` int(11) DEFAULT NULL,
+  `cost_pollen` decimal(14,8) NOT NULL DEFAULT 0.00000000,
+  `duration_ms` int(11) DEFAULT NULL,
+  `api_key_name` varchar(120) DEFAULT NULL,
+  `raw_json` mediumtext NOT NULL,
+  `matched_request_id` bigint(20) DEFAULT NULL,
+  `fetched_at` timestamp NULL DEFAULT current_timestamp(),
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uniq_polli_act_fp` (`fingerprint`),
+  KEY `idx_polli_act_ts` (`event_ts_ms`),
+  KEY `idx_polli_act_match` (`matched_request_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+-- Table: popkorn_pots
 DROP TABLE IF EXISTS `popkorn_pots`;
-
 CREATE TABLE `popkorn_pots` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `name` varchar(255) NOT NULL,
   `created_at` timestamp NULL DEFAULT current_timestamp(),
   `updated_at` timestamp NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
   PRIMARY KEY (`id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `popkorn_pot_videos`
--- --------------------------------------------------------
-
+-- Table: popkorn_pot_videos
 DROP TABLE IF EXISTS `popkorn_pot_videos`;
-
 CREATE TABLE `popkorn_pot_videos` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `pot_id` int(11) NOT NULL,
@@ -5283,14 +4678,10 @@ CREATE TABLE `popkorn_pot_videos` (
   UNIQUE KEY `uq_pot_video` (`pot_id`,`video_id`),
   KEY `idx_pot` (`pot_id`),
   KEY `idx_video` (`video_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `poses`
--- --------------------------------------------------------
-
+-- Table: poses
 DROP TABLE IF EXISTS `poses`;
-
 CREATE TABLE `poses` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `name` varchar(100) NOT NULL,
@@ -5300,14 +4691,10 @@ CREATE TABLE `poses` (
   `updated_at` timestamp NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
   `active` tinyint(1) NOT NULL DEFAULT 0,
   PRIMARY KEY (`id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `poses_anima`
--- --------------------------------------------------------
-
+-- Table: poses_anima
 DROP TABLE IF EXISTS `poses_anima`;
-
 CREATE TABLE `poses_anima` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `name` varchar(100) NOT NULL,
@@ -5321,14 +4708,10 @@ CREATE TABLE `poses_anima` (
   `updated_at` timestamp NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
   `active` tinyint(1) NOT NULL DEFAULT 0,
   PRIMARY KEY (`id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `posts`
--- --------------------------------------------------------
-
+-- Table: posts
 DROP TABLE IF EXISTS `posts`;
-
 CREATE TABLE `posts` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `title` varchar(255) NOT NULL,
@@ -5343,14 +4726,10 @@ CREATE TABLE `posts` (
   PRIMARY KEY (`id`),
   UNIQUE KEY `slug` (`slug`),
   KEY `sort_order_index` (`sort_order`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `production_status`
--- --------------------------------------------------------
-
+-- Table: production_status
 DROP TABLE IF EXISTS `production_status`;
-
 CREATE TABLE `production_status` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `scene_part_id` int(11) NOT NULL,
@@ -5362,16 +4741,11 @@ CREATE TABLE `production_status` (
   PRIMARY KEY (`id`),
   KEY `fk_prodstatus_scene_part` (`scene_part_id`),
   KEY `idx_prodstatus_stage` (`stage`),
-  KEY `idx_prodstatus_assignee` (`assigned_to`),
-  CONSTRAINT `fk_prodstatus_scene_part` FOREIGN KEY (`scene_part_id`) REFERENCES `scene_parts` (`id`) ON DELETE CASCADE
+  KEY `idx_prodstatus_assignee` (`assigned_to`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `prompt_additions`
--- --------------------------------------------------------
-
+-- Table: prompt_additions
 DROP TABLE IF EXISTS `prompt_additions`;
-
 CREATE TABLE `prompt_additions` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
   `entity_type` varchar(100) DEFAULT NULL,
@@ -5386,14 +4760,10 @@ CREATE TABLE `prompt_additions` (
   KEY `idx_slot_order` (`slot`,`order`),
   KEY `idx_active_slot` (`active`,`slot`),
   KEY `idx_entity` (`entity_type`,`entity_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `prompt_globals`
--- --------------------------------------------------------
-
+-- Table: prompt_globals
 DROP TABLE IF EXISTS `prompt_globals`;
-
 CREATE TABLE `prompt_globals` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `name` varchar(100) NOT NULL,
@@ -5404,14 +4774,10 @@ CREATE TABLE `prompt_globals` (
   `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
   PRIMARY KEY (`id`),
   UNIQUE KEY `uq_prompt_globals_name` (`name`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `prompt_ideations`
--- --------------------------------------------------------
-
+-- Table: prompt_ideations
 DROP TABLE IF EXISTS `prompt_ideations`;
-
 CREATE TABLE `prompt_ideations` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
   `order` int(11) NOT NULL DEFAULT 0 COMMENT 'Display order for interface/menu',
@@ -5419,14 +4785,10 @@ CREATE TABLE `prompt_ideations` (
   `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
   `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
   PRIMARY KEY (`id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `prompt_matrix`
--- --------------------------------------------------------
-
+-- Table: prompt_matrix
 DROP TABLE IF EXISTS `prompt_matrix`;
-
 CREATE TABLE `prompt_matrix` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
   `entity_type` varchar(100) DEFAULT NULL,
@@ -5445,14 +4807,10 @@ CREATE TABLE `prompt_matrix` (
   KEY `idx_entity` (`entity_type`,`entity_id`),
   KEY `idx_map_run` (`active_map_run_id`),
   KEY `idx_state` (`state_id_active`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `prompt_matrix_additions`
--- --------------------------------------------------------
-
+-- Table: prompt_matrix_additions
 DROP TABLE IF EXISTS `prompt_matrix_additions`;
-
 CREATE TABLE `prompt_matrix_additions` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
   `matrix_id` int(10) unsigned NOT NULL,
@@ -5466,14 +4824,10 @@ CREATE TABLE `prompt_matrix_additions` (
   PRIMARY KEY (`id`),
   KEY `idx_matrix_slot` (`matrix_id`,`slot`),
   KEY `idx_addition_id` (`addition_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `prompt_matrix_blueprints`
--- --------------------------------------------------------
-
+-- Table: prompt_matrix_blueprints
 DROP TABLE IF EXISTS `prompt_matrix_blueprints`;
-
 CREATE TABLE `prompt_matrix_blueprints` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `name` varchar(100) NOT NULL,
@@ -5502,14 +4856,10 @@ CREATE TABLE `prompt_matrix_blueprints` (
   `cnmap_prompt` text DEFAULT NULL,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uq_sketches_name` (`name`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `prompt_negative_globals`
--- --------------------------------------------------------
-
+-- Table: prompt_negative_globals
 DROP TABLE IF EXISTS `prompt_negative_globals`;
-
 CREATE TABLE `prompt_negative_globals` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `name` varchar(100) NOT NULL,
@@ -5520,14 +4870,10 @@ CREATE TABLE `prompt_negative_globals` (
   `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
   PRIMARY KEY (`id`),
   UNIQUE KEY `uq_prompt_globals_name` (`name`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `pytoon_canvas_sizes`
--- --------------------------------------------------------
-
+-- Table: pytoon_canvas_sizes
 DROP TABLE IF EXISTS `pytoon_canvas_sizes`;
-
 CREATE TABLE `pytoon_canvas_sizes` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `label` varchar(100) NOT NULL DEFAULT '',
@@ -5536,14 +4882,10 @@ CREATE TABLE `pytoon_canvas_sizes` (
   `sort_order` int(11) NOT NULL DEFAULT 0,
   `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
   PRIMARY KEY (`id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `pytoon_jobs`
--- --------------------------------------------------------
-
+-- Table: pytoon_jobs
 DROP TABLE IF EXISTS `pytoon_jobs`;
-
 CREATE TABLE `pytoon_jobs` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `job_type` enum('pdf_split','cover_compose') NOT NULL,
@@ -5559,14 +4901,10 @@ CREATE TABLE `pytoon_jobs` (
   PRIMARY KEY (`id`),
   KEY `idx_pj_status` (`status`),
   KEY `idx_pj_type` (`job_type`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `rapid_showcase`
--- --------------------------------------------------------
-
+-- Table: rapid_showcase
 DROP TABLE IF EXISTS `rapid_showcase`;
-
 CREATE TABLE `rapid_showcase` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `reference_code` varchar(50) DEFAULT NULL,
@@ -5580,14 +4918,10 @@ CREATE TABLE `rapid_showcase` (
   `is_archived` tinyint(1) NOT NULL DEFAULT 0,
   PRIMARY KEY (`id`),
   KEY `idx_generated` (`is_generated`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `sage_settings`
--- --------------------------------------------------------
-
+-- Table: sage_settings
 DROP TABLE IF EXISTS `sage_settings`;
-
 CREATE TABLE `sage_settings` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `profile_name` varchar(100) NOT NULL DEFAULT 'Default',
@@ -5595,14 +4929,10 @@ CREATE TABLE `sage_settings` (
   `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
   PRIMARY KEY (`id`),
   UNIQUE KEY `profile_name` (`profile_name`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `sage_task_wrappers`
--- --------------------------------------------------------
-
+-- Table: sage_task_wrappers
 DROP TABLE IF EXISTS `sage_task_wrappers`;
-
 CREATE TABLE `sage_task_wrappers` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `profile_name` varchar(100) NOT NULL DEFAULT 'Default',
@@ -5615,14 +4945,101 @@ CREATE TABLE `sage_task_wrappers` (
   `active` tinyint(1) DEFAULT 1,
   PRIMARY KEY (`id`),
   KEY `idx_profile` (`profile_name`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `scenes`
--- --------------------------------------------------------
+-- Table: sceki_cook_history
+DROP TABLE IF EXISTS `sceki_cook_history`;
+CREATE TABLE `sceki_cook_history` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `sketch_id` int(11) NOT NULL,
+  `sketch_name` varchar(100) NOT NULL,
+  `description_raw` longtext NOT NULL,
+  `description_expanded` longtext NOT NULL,
+  `continuity_payload_json` longtext DEFAULT NULL,
+  `kg_node_ids_json` text DEFAULT NULL,
+  `used_tags_json` text DEFAULT NULL,
+  `linked_to_kg` tinyint(1) NOT NULL DEFAULT 0,
+  `batch_key` varchar(64) DEFAULT NULL,
+  `source_mode` varchar(32) NOT NULL DEFAULT 'studio',
+  `desc_gen_id` int(11) DEFAULT NULL,
+  `name_gen_id` int(11) DEFAULT NULL,
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  PRIMARY KEY (`id`),
+  KEY `idx_sceki_hist_sketch` (`sketch_id`),
+  KEY `idx_sceki_hist_batch` (`batch_key`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
+-- Table: sceki_ingredients
+DROP TABLE IF EXISTS `sceki_ingredients`;
+CREATE TABLE `sceki_ingredients` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `source_table` varchar(64) NOT NULL,
+  `source_id` int(11) DEFAULT NULL,
+  `category_slug` varchar(64) NOT NULL DEFAULT 'custom',
+  `label` varchar(150) NOT NULL,
+  `prompt_directive` text NOT NULL,
+  `continuity_tag` varchar(50) DEFAULT NULL,
+  `icon` varchar(16) NOT NULL DEFAULT '?',
+  `sort_order` int(11) NOT NULL DEFAULT 0,
+  `is_pinned` tinyint(1) NOT NULL DEFAULT 0,
+  `active` tinyint(1) NOT NULL DEFAULT 1,
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  PRIMARY KEY (`id`),
+  KEY `idx_sceki_ing_src` (`source_table`,`source_id`),
+  KEY `idx_sceki_ing_cat` (`category_slug`,`active`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+-- Table: sceki_kg_tag_map
+DROP TABLE IF EXISTS `sceki_kg_tag_map`;
+CREATE TABLE `sceki_kg_tag_map` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `tag_name` varchar(50) NOT NULL,
+  `kg_node_id` int(11) NOT NULL,
+  `continuity_entity_id` int(11) DEFAULT NULL,
+  `entity_role` varchar(50) NOT NULL DEFAULT 'character',
+  `frame_id` int(11) DEFAULT NULL,
+  `sync_mode` enum('linked','kg_master','tag_master') NOT NULL DEFAULT 'linked',
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_sceki_tag_name` (`tag_name`),
+  KEY `idx_sceki_kg_node` (`kg_node_id`),
+  KEY `idx_sceki_cont_entity` (`continuity_entity_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+-- Table: sceki_recipes
+DROP TABLE IF EXISTS `sceki_recipes`;
+CREATE TABLE `sceki_recipes` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `name` varchar(150) NOT NULL,
+  `project_category_id` int(11) DEFAULT NULL,
+  `recipe_json` longtext NOT NULL,
+  `notes` text DEFAULT NULL,
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  PRIMARY KEY (`id`),
+  KEY `idx_sceki_rec_cat` (`project_category_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+-- Table: sceki_vocab_overrides
+DROP TABLE IF EXISTS `sceki_vocab_overrides`;
+CREATE TABLE `sceki_vocab_overrides` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `project_prefix` varchar(16) NOT NULL,
+  `continuity_tag` varchar(50) NOT NULL,
+  `override_mode` enum('replace','append') NOT NULL DEFAULT 'replace',
+  `prompt_override` text NOT NULL,
+  `active` tinyint(1) NOT NULL DEFAULT 1,
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_sceki_proj_tag` (`project_prefix`,`continuity_tag`),
+  KEY `idx_sceki_vo_tag` (`continuity_tag`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+-- Table: scenes
 DROP TABLE IF EXISTS `scenes`;
-
 CREATE TABLE `scenes` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `title` varchar(255) NOT NULL,
@@ -5634,16 +5051,11 @@ CREATE TABLE `scenes` (
   `arc_id` int(11) DEFAULT NULL,
   PRIMARY KEY (`id`),
   KEY `idx_scenes_sequence` (`sequence`),
-  KEY `fk_scene_arc` (`arc_id`),
-  CONSTRAINT `fk_scene_arc` FOREIGN KEY (`arc_id`) REFERENCES `story_arcs` (`id`) ON DELETE SET NULL
+  KEY `fk_scene_arc` (`arc_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `scene_kitchen_pots`
--- --------------------------------------------------------
-
+-- Table: scene_kitchen_pots
 DROP TABLE IF EXISTS `scene_kitchen_pots`;
-
 CREATE TABLE `scene_kitchen_pots` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `name` varchar(255) NOT NULL,
@@ -5652,14 +5064,10 @@ CREATE TABLE `scene_kitchen_pots` (
   `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
   PRIMARY KEY (`id`),
   KEY `idx_created_at` (`created_at`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `scene_parts`
--- --------------------------------------------------------
-
+-- Table: scene_parts
 DROP TABLE IF EXISTS `scene_parts`;
-
 CREATE TABLE `scene_parts` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `scene_id` int(11) NOT NULL,
@@ -5681,16 +5089,11 @@ CREATE TABLE `scene_parts` (
   `img2img_prompt` text DEFAULT NULL,
   PRIMARY KEY (`id`),
   KEY `idx_scene_parts_scene` (`scene_id`),
-  KEY `idx_scene_parts_scene_seq` (`scene_id`,`sequence`),
-  CONSTRAINT `fk_scene_parts_scene` FOREIGN KEY (`scene_id`) REFERENCES `scenes` (`id`) ON DELETE CASCADE
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+  KEY `idx_scene_parts_scene_seq` (`scene_id`,`sequence`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `scene_part_animas`
--- --------------------------------------------------------
-
+-- Table: scene_part_animas
 DROP TABLE IF EXISTS `scene_part_animas`;
-
 CREATE TABLE `scene_part_animas` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `scene_part_id` int(11) NOT NULL,
@@ -5702,17 +5105,11 @@ CREATE TABLE `scene_part_animas` (
   PRIMARY KEY (`id`),
   UNIQUE KEY `uq_span_unique` (`scene_part_id`,`character_anima_id`,`action_type`),
   KEY `idx_span_scene_part` (`scene_part_id`),
-  KEY `idx_span_character_anima` (`character_anima_id`),
-  CONSTRAINT `fk_span_character_anima` FOREIGN KEY (`character_anima_id`) REFERENCES `animas` (`id`) ON DELETE CASCADE,
-  CONSTRAINT `fk_span_scene_part` FOREIGN KEY (`scene_part_id`) REFERENCES `scene_parts` (`id`) ON DELETE CASCADE
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+  KEY `idx_span_character_anima` (`character_anima_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `scene_part_artifacts`
--- --------------------------------------------------------
-
+-- Table: scene_part_artifacts
 DROP TABLE IF EXISTS `scene_part_artifacts`;
-
 CREATE TABLE `scene_part_artifacts` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `scene_part_id` int(11) NOT NULL,
@@ -5723,17 +5120,11 @@ CREATE TABLE `scene_part_artifacts` (
   PRIMARY KEY (`id`),
   UNIQUE KEY `uq_spa_unique` (`scene_part_id`,`artifact_id`),
   KEY `idx_spa_artifact` (`artifact_id`),
-  KEY `idx_spa_scene_part` (`scene_part_id`),
-  CONSTRAINT `fk_spa_artifact` FOREIGN KEY (`artifact_id`) REFERENCES `artifacts` (`id`) ON DELETE CASCADE,
-  CONSTRAINT `fk_spa_scene_part` FOREIGN KEY (`scene_part_id`) REFERENCES `scene_parts` (`id`) ON DELETE CASCADE
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+  KEY `idx_spa_scene_part` (`scene_part_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `scene_part_backgrounds`
--- --------------------------------------------------------
-
+-- Table: scene_part_backgrounds
 DROP TABLE IF EXISTS `scene_part_backgrounds`;
-
 CREATE TABLE `scene_part_backgrounds` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `perspective_id` int(11) NOT NULL,
@@ -5743,17 +5134,11 @@ CREATE TABLE `scene_part_backgrounds` (
   PRIMARY KEY (`id`),
   UNIQUE KEY `uq_spb_unique` (`perspective_id`,`background_id`),
   KEY `idx_spb_background` (`background_id`),
-  KEY `idx_spb_perspective` (`perspective_id`),
-  CONSTRAINT `fk_spb_background` FOREIGN KEY (`background_id`) REFERENCES `backgrounds` (`id`) ON DELETE CASCADE,
-  CONSTRAINT `fk_spb_perspective` FOREIGN KEY (`perspective_id`) REFERENCES `perspectives` (`id`) ON DELETE CASCADE
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+  KEY `idx_spb_perspective` (`perspective_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `scene_part_characters`
--- --------------------------------------------------------
-
+-- Table: scene_part_characters
 DROP TABLE IF EXISTS `scene_part_characters`;
-
 CREATE TABLE `scene_part_characters` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `scene_part_id` int(11) NOT NULL,
@@ -5765,14 +5150,10 @@ CREATE TABLE `scene_part_characters` (
   UNIQUE KEY `uq_spc_unique` (`scene_part_id`,`character_id`),
   KEY `idx_spc_char` (`character_id`),
   KEY `idx_spc_scene_part` (`scene_part_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `scene_part_tags`
--- --------------------------------------------------------
-
+-- Table: scene_part_tags
 DROP TABLE IF EXISTS `scene_part_tags`;
-
 CREATE TABLE `scene_part_tags` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `scene_part_id` int(11) NOT NULL,
@@ -5782,17 +5163,11 @@ CREATE TABLE `scene_part_tags` (
   PRIMARY KEY (`id`),
   UNIQUE KEY `uq_spt_unique` (`scene_part_id`,`tag_id`),
   KEY `idx_spt_tag` (`tag_id`),
-  KEY `idx_spt_scene_part` (`scene_part_id`),
-  CONSTRAINT `fk_spt_scene_part` FOREIGN KEY (`scene_part_id`) REFERENCES `scene_parts` (`id`) ON DELETE CASCADE,
-  CONSTRAINT `fk_spt_tag` FOREIGN KEY (`tag_id`) REFERENCES `tags` (`id`) ON DELETE CASCADE
+  KEY `idx_spt_scene_part` (`scene_part_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `scene_part_versions`
--- --------------------------------------------------------
-
+-- Table: scene_part_versions
 DROP TABLE IF EXISTS `scene_part_versions`;
-
 CREATE TABLE `scene_part_versions` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `scene_part_id` int(11) NOT NULL,
@@ -5803,16 +5178,11 @@ CREATE TABLE `scene_part_versions` (
   PRIMARY KEY (`id`),
   UNIQUE KEY `uq_spv_unique` (`scene_part_id`,`version_number`),
   KEY `idx_spv_scene_part` (`scene_part_id`),
-  KEY `idx_spv_version` (`version_number`),
-  CONSTRAINT `fk_spv_scene_part` FOREIGN KEY (`scene_part_id`) REFERENCES `scene_parts` (`id`) ON DELETE CASCADE
+  KEY `idx_spv_version` (`version_number`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `scheduled_tasks`
--- --------------------------------------------------------
-
+-- Table: scheduled_tasks
 DROP TABLE IF EXISTS `scheduled_tasks`;
-
 CREATE TABLE `scheduled_tasks` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `name` varchar(255) DEFAULT NULL,
@@ -5836,26 +5206,18 @@ CREATE TABLE `scheduled_tasks` (
   KEY `idx_active_time` (`active`,`schedule_time`),
   KEY `idx_active_interval` (`active`,`schedule_interval`),
   KEY `idx_last_run` (`last_run`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `scheduler_heartbeat`
--- --------------------------------------------------------
-
+-- Table: scheduler_heartbeat
 DROP TABLE IF EXISTS `scheduler_heartbeat`;
-
 CREATE TABLE `scheduler_heartbeat` (
   `id` tinyint(4) NOT NULL,
   `last_seen` datetime NOT NULL,
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `seeds`
--- --------------------------------------------------------
-
+-- Table: seeds
 DROP TABLE IF EXISTS `seeds`;
-
 CREATE TABLE `seeds` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
   `value` int(11) NOT NULL,
@@ -5865,12 +5227,8 @@ CREATE TABLE `seeds` (
   UNIQUE KEY `uq_seeds_value` (`value`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `seopy_keyword_harvest_candidates`
--- --------------------------------------------------------
-
+-- Table: seopy_keyword_harvest_candidates
 DROP TABLE IF EXISTS `seopy_keyword_harvest_candidates`;
-
 CREATE TABLE `seopy_keyword_harvest_candidates` (
   `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
   `run_id` bigint(20) unsigned NOT NULL,
@@ -5886,7 +5244,7 @@ CREATE TABLE `seopy_keyword_harvest_candidates` (
   `score` decimal(10,4) NOT NULL DEFAULT 0.0000,
   `language_code` varchar(10) NOT NULL DEFAULT 'en',
   `country_code` varchar(10) NOT NULL DEFAULT 'DE',
-  `suggestion_payload` longtext CHARACTER SET utf8mb4 COLLATE utf8mb4_bin DEFAULT NULL CHECK (json_valid(`suggestion_payload`)),
+  `suggestion_payload` longtext DEFAULT NULL CHECK (json_valid(`suggestion_payload`)),
   `first_seen_at` datetime NOT NULL DEFAULT current_timestamp(),
   `last_seen_at` datetime NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
   `title_guess` varchar(255) DEFAULT NULL,
@@ -5896,16 +5254,11 @@ CREATE TABLE `seopy_keyword_harvest_candidates` (
   KEY `idx_run_score` (`run_id`,`score`),
   KEY `idx_query_norm` (`query_norm`),
   KEY `idx_depth` (`depth`),
-  KEY `idx_parent_query` (`parent_query`),
-  CONSTRAINT `fk_seopy_keyword_harvest_candidates_run` FOREIGN KEY (`run_id`) REFERENCES `seopy_keyword_harvest_runs` (`id`) ON DELETE CASCADE
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+  KEY `idx_parent_query` (`parent_query`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `seopy_keyword_harvest_queue`
--- --------------------------------------------------------
-
+-- Table: seopy_keyword_harvest_queue
 DROP TABLE IF EXISTS `seopy_keyword_harvest_queue`;
-
 CREATE TABLE `seopy_keyword_harvest_queue` (
   `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
   `run_id` bigint(20) unsigned NOT NULL,
@@ -5927,7 +5280,7 @@ CREATE TABLE `seopy_keyword_harvest_queue` (
   `started_at` datetime DEFAULT NULL,
   `finished_at` datetime DEFAULT NULL,
   `error_text` mediumtext DEFAULT NULL,
-  `suggestion_payload` longtext CHARACTER SET utf8mb4 COLLATE utf8mb4_bin DEFAULT NULL CHECK (json_valid(`suggestion_payload`)),
+  `suggestion_payload` longtext DEFAULT NULL CHECK (json_valid(`suggestion_payload`)),
   `title_guess` varchar(255) DEFAULT NULL,
   `slug_guess` varchar(255) DEFAULT NULL,
   `first_seen_at` datetime NOT NULL DEFAULT current_timestamp(),
@@ -5938,16 +5291,11 @@ CREATE TABLE `seopy_keyword_harvest_queue` (
   KEY `idx_run_status_depth` (`run_id`,`status`,`depth`,`id`),
   KEY `idx_run_parent` (`run_id`,`parent_query`),
   KEY `idx_status_locked` (`status`,`locked_at`),
-  KEY `idx_query_norm` (`query_norm`),
-  CONSTRAINT `fk_seopy_keyword_harvest_queue_run` FOREIGN KEY (`run_id`) REFERENCES `seopy_keyword_harvest_runs` (`id`) ON DELETE CASCADE
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+  KEY `idx_query_norm` (`query_norm`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `seopy_keyword_harvest_runs`
--- --------------------------------------------------------
-
+-- Table: seopy_keyword_harvest_runs
 DROP TABLE IF EXISTS `seopy_keyword_harvest_runs`;
-
 CREATE TABLE `seopy_keyword_harvest_runs` (
   `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
   `started_at` datetime NOT NULL DEFAULT current_timestamp(),
@@ -5969,14 +5317,10 @@ CREATE TABLE `seopy_keyword_harvest_runs` (
   `error_text` mediumtext DEFAULT NULL,
   PRIMARY KEY (`id`),
   KEY `idx_status_started` (`status`,`started_at`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `seopy_keyword_seed_inputs`
--- --------------------------------------------------------
-
+-- Table: seopy_keyword_seed_inputs
 DROP TABLE IF EXISTS `seopy_keyword_seed_inputs`;
-
 CREATE TABLE `seopy_keyword_seed_inputs` (
   `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
   `source_type` varchar(50) NOT NULL DEFAULT 'manual',
@@ -5994,14 +5338,10 @@ CREATE TABLE `seopy_keyword_seed_inputs` (
   UNIQUE KEY `uq_seed_origin` (`source_type`,`source_table_name`,`source_row_id`,`seed_text`),
   KEY `idx_active_weight` (`active`,`seed_weight`),
   KEY `idx_seed_text` (`seed_text`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `sequence_overlay_texts`
--- --------------------------------------------------------
-
+-- Table: sequence_overlay_texts
 DROP TABLE IF EXISTS `sequence_overlay_texts`;
-
 CREATE TABLE `sequence_overlay_texts` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `sequence_id` int(11) NOT NULL,
@@ -6011,28 +5351,20 @@ CREATE TABLE `sequence_overlay_texts` (
   `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
   PRIMARY KEY (`id`),
   UNIQUE KEY `uq_seq_lang` (`sequence_id`,`language_code`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `shot_types`
--- --------------------------------------------------------
-
+-- Table: shot_types
 DROP TABLE IF EXISTS `shot_types`;
-
 CREATE TABLE `shot_types` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `name` varchar(100) NOT NULL,
   `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
   PRIMARY KEY (`id`),
   UNIQUE KEY `name` (`name`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `sitemap_imports`
--- --------------------------------------------------------
-
+-- Table: sitemap_imports
 DROP TABLE IF EXISTS `sitemap_imports`;
-
 CREATE TABLE `sitemap_imports` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `system_name` varchar(255) NOT NULL,
@@ -6040,14 +5372,10 @@ CREATE TABLE `sitemap_imports` (
   `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
   PRIMARY KEY (`id`),
   UNIQUE KEY `uq_sitemap_sys` (`system_name`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `sketches`
--- --------------------------------------------------------
-
+-- Table: sketches
 DROP TABLE IF EXISTS `sketches`;
-
 CREATE TABLE `sketches` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `name` varchar(100) NOT NULL,
@@ -6076,14 +5404,10 @@ CREATE TABLE `sketches` (
   UNIQUE KEY `uq_sketches_name` (`name`),
   KEY `idx_img2img` (`img2img_frame_id`),
   KEY `idx_cnmap` (`cnmap_frame_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `sketchmig_bundle`
--- --------------------------------------------------------
-
+-- Table: sketchmig_bundle
 DROP TABLE IF EXISTS `sketchmig_bundle`;
-
 CREATE TABLE `sketchmig_bundle` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `label` varchar(200) NOT NULL,
@@ -6096,14 +5420,10 @@ CREATE TABLE `sketchmig_bundle` (
   `created_at` datetime NOT NULL DEFAULT current_timestamp(),
   `imported_at` datetime DEFAULT NULL,
   PRIMARY KEY (`id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `sketchmig_frame`
--- --------------------------------------------------------
-
+-- Table: sketchmig_frame
 DROP TABLE IF EXISTS `sketchmig_frame`;
-
 CREATE TABLE `sketchmig_frame` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `bundle_id` int(11) NOT NULL,
@@ -6127,16 +5447,11 @@ CREATE TABLE `sketchmig_frame` (
   PRIMARY KEY (`id`),
   UNIQUE KEY `uq_bundle_frame_key` (`bundle_id`,`meta_frame_key`),
   KEY `idx_smig_frame_bundle` (`bundle_id`),
-  KEY `idx_smig_frame_sketch` (`meta_sketch_key`),
-  CONSTRAINT `fk_smig_frame_bundle` FOREIGN KEY (`bundle_id`) REFERENCES `sketchmig_bundle` (`id`) ON DELETE CASCADE
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+  KEY `idx_smig_frame_sketch` (`meta_sketch_key`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `sketchmig_sketch`
--- --------------------------------------------------------
-
+-- Table: sketchmig_sketch
 DROP TABLE IF EXISTS `sketchmig_sketch`;
-
 CREATE TABLE `sketchmig_sketch` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `bundle_id` int(11) NOT NULL,
@@ -6186,16 +5501,11 @@ CREATE TABLE `sketchmig_sketch` (
   `ssa_transition_usability` float DEFAULT NULL,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uq_bundle_sketch_key` (`bundle_id`,`meta_sketch_key`),
-  KEY `idx_smig_bundle` (`bundle_id`),
-  CONSTRAINT `fk_smig_sketch_bundle` FOREIGN KEY (`bundle_id`) REFERENCES `sketchmig_bundle` (`id`) ON DELETE CASCADE
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+  KEY `idx_smig_bundle` (`bundle_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `sketch_analysis`
--- --------------------------------------------------------
-
+-- Table: sketch_analysis
 DROP TABLE IF EXISTS `sketch_analysis`;
-
 CREATE TABLE `sketch_analysis` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `sketch_id` int(11) NOT NULL,
@@ -6210,14 +5520,10 @@ CREATE TABLE `sketch_analysis` (
   PRIMARY KEY (`id`),
   UNIQUE KEY `idx_sketch` (`sketch_id`),
   KEY `idx_quality` (`overall_quality`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `sketch_categories`
--- --------------------------------------------------------
-
+-- Table: sketch_categories
 DROP TABLE IF EXISTS `sketch_categories`;
-
 CREATE TABLE `sketch_categories` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `name` varchar(50) NOT NULL,
@@ -6225,14 +5531,10 @@ CREATE TABLE `sketch_categories` (
   `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
   PRIMARY KEY (`id`),
   UNIQUE KEY `name` (`name`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `sketch_frames`
--- --------------------------------------------------------
-
+-- Table: sketch_frames
 DROP TABLE IF EXISTS `sketch_frames`;
-
 CREATE TABLE `sketch_frames` (
   `sketch_id` int(11) NOT NULL,
   `frame_id` int(11) NOT NULL,
@@ -6241,12 +5543,8 @@ CREATE TABLE `sketch_frames` (
   KEY `idx_frame_id` (`frame_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `sketch_ingredients`
--- --------------------------------------------------------
-
+-- Table: sketch_ingredients
 DROP TABLE IF EXISTS `sketch_ingredients`;
-
 CREATE TABLE `sketch_ingredients` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `sketch_id` int(11) NOT NULL,
@@ -6259,14 +5557,10 @@ CREATE TABLE `sketch_ingredients` (
   PRIMARY KEY (`id`),
   KEY `sketch_id` (`sketch_id`),
   KEY `type_source` (`ingredient_type`,`source_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `sketch_location_ranges`
--- --------------------------------------------------------
-
+-- Table: sketch_location_ranges
 DROP TABLE IF EXISTS `sketch_location_ranges`;
-
 CREATE TABLE `sketch_location_ranges` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `label` varchar(255) NOT NULL COMMENT 'Descriptive name of the location',
@@ -6279,12 +5573,8 @@ CREATE TABLE `sketch_location_ranges` (
   KEY `idx_sketch_range` (`sketch_id_from`,`sketch_id_to`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `sketch_lore_history`
--- --------------------------------------------------------
-
+-- Table: sketch_lore_history
 DROP TABLE IF EXISTS `sketch_lore_history`;
-
 CREATE TABLE `sketch_lore_history` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `sketch_id` int(11) NOT NULL COMMENT 'Links to sketches.id',
@@ -6298,14 +5588,10 @@ CREATE TABLE `sketch_lore_history` (
   KEY `idx_sketch` (`sketch_id`),
   KEY `idx_doc` (`doc_id`),
   KEY `idx_entity` (`entity_name`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `sketch_migration_entities`
--- --------------------------------------------------------
-
+-- Table: sketch_migration_entities
 DROP TABLE IF EXISTS `sketch_migration_entities`;
-
 CREATE TABLE `sketch_migration_entities` (
   `source_type` varchar(50) NOT NULL,
   `source_id` int(11) NOT NULL,
@@ -6315,12 +5601,8 @@ CREATE TABLE `sketch_migration_entities` (
   KEY `idx_target_sketch` (`target_sketch_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `sketch_migration_frames`
--- --------------------------------------------------------
-
+-- Table: sketch_migration_frames
 DROP TABLE IF EXISTS `sketch_migration_frames`;
-
 CREATE TABLE `sketch_migration_frames` (
   `source_frame_id` int(11) NOT NULL,
   `target_frame_id` int(11) NOT NULL,
@@ -6329,12 +5611,8 @@ CREATE TABLE `sketch_migration_frames` (
   KEY `idx_target_frame` (`target_frame_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `sketch_overlay_texts`
--- --------------------------------------------------------
-
+-- Table: sketch_overlay_texts
 DROP TABLE IF EXISTS `sketch_overlay_texts`;
-
 CREATE TABLE `sketch_overlay_texts` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `sketch_id` int(11) NOT NULL,
@@ -6344,14 +5622,10 @@ CREATE TABLE `sketch_overlay_texts` (
   `language_code` varchar(2) NOT NULL DEFAULT 'en',
   PRIMARY KEY (`id`),
   KEY `idx_sketch_id` (`sketch_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `sketch_sequence_analysis`
--- --------------------------------------------------------
-
+-- Table: sketch_sequence_analysis
 DROP TABLE IF EXISTS `sketch_sequence_analysis`;
-
 CREATE TABLE `sketch_sequence_analysis` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `sketch_id` int(11) NOT NULL,
@@ -6392,16 +5666,11 @@ CREATE TABLE `sketch_sequence_analysis` (
   KEY `idx_world_specificity` (`world_specificity`),
   KEY `idx_confidence` (`confidence`),
   KEY `idx_nf_mask` (`narrative_function_mask`),
-  KEY `idx_layer_mask` (`layer_mask`),
-  CONSTRAINT `fk_ssa_sketch` FOREIGN KEY (`sketch_id`) REFERENCES `sketches` (`id`) ON DELETE CASCADE
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+  KEY `idx_layer_mask` (`layer_mask`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `sketch_templates`
--- --------------------------------------------------------
-
+-- Table: sketch_templates
 DROP TABLE IF EXISTS `sketch_templates`;
-
 CREATE TABLE `sketch_templates` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `name` varchar(100) NOT NULL,
@@ -6421,14 +5690,10 @@ CREATE TABLE `sketch_templates` (
   KEY `entity_type` (`entity_type`),
   KEY `active` (`active`),
   KEY `category_id` (`category_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `spawns`
--- --------------------------------------------------------
-
+-- Table: spawns
 DROP TABLE IF EXISTS `spawns`;
-
 CREATE TABLE `spawns` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `name` varchar(100) DEFAULT NULL,
@@ -6455,16 +5720,11 @@ CREATE TABLE `spawns` (
   `cnmap_prompt` text DEFAULT NULL,
   PRIMARY KEY (`id`),
   KEY `idx_seeds_type` (`type`),
-  KEY `idx_spawn_type_id` (`spawn_type_id`),
-  CONSTRAINT `fk_spawns_spawn_type` FOREIGN KEY (`spawn_type_id`) REFERENCES `spawn_types` (`id`) ON DELETE SET NULL
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+  KEY `idx_spawn_type_id` (`spawn_type_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `spawn_types`
--- --------------------------------------------------------
-
+-- Table: spawn_types
 DROP TABLE IF EXISTS `spawn_types`;
-
 CREATE TABLE `spawn_types` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `code` varchar(50) NOT NULL COMMENT 'Machine-readable identifier',
@@ -6478,14 +5738,10 @@ CREATE TABLE `spawn_types` (
   `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
   PRIMARY KEY (`id`),
   UNIQUE KEY `code` (`code`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `splashu_conversation`
--- --------------------------------------------------------
-
+-- Table: splashu_conversation
 DROP TABLE IF EXISTS `splashu_conversation`;
-
 CREATE TABLE `splashu_conversation` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `user_id` int(11) NOT NULL,
@@ -6497,32 +5753,26 @@ CREATE TABLE `splashu_conversation` (
   PRIMARY KEY (`id`),
   KEY `idx_splashu_conv_user` (`user_id`),
   KEY `idx_splashu_conv_session` (`session_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `splashu_plans`
--- --------------------------------------------------------
-
+-- Table: splashu_plans
 DROP TABLE IF EXISTS `splashu_plans`;
-
 CREATE TABLE `splashu_plans` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `user_id` int(11) NOT NULL,
   `session_id` varchar(50) NOT NULL,
+  `template_id` int(11) DEFAULT NULL,
   `title` varchar(255) DEFAULT NULL,
   `premise` mediumtext DEFAULT NULL,
+  `global_model_override` varchar(100) DEFAULT NULL,
   `status` varchar(30) NOT NULL DEFAULT 'active',
   PRIMARY KEY (`id`),
   KEY `idx_splashu_plans_user` (`user_id`),
   KEY `idx_splashu_plans_session` (`session_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `splashu_plan_steps`
--- --------------------------------------------------------
-
+-- Table: splashu_plan_steps
 DROP TABLE IF EXISTS `splashu_plan_steps`;
-
 CREATE TABLE `splashu_plan_steps` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `plan_id` int(11) NOT NULL,
@@ -6532,35 +5782,30 @@ CREATE TABLE `splashu_plan_steps` (
   `purpose` text DEFAULT NULL,
   `generator_config_id` varchar(255) DEFAULT NULL,
   `prompt_instructions` mediumtext DEFAULT NULL,
+  `model_override` varchar(100) DEFAULT NULL,
   `status` varchar(30) NOT NULL DEFAULT 'pending',
   `result_summary` mediumtext DEFAULT NULL,
   `completed_at` timestamp NULL DEFAULT NULL,
+  `outputs_json` longtext DEFAULT NULL,
   PRIMARY KEY (`id`),
   KEY `idx_splashu_steps_plan` (`plan_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `splashu_sessions`
--- --------------------------------------------------------
-
+-- Table: splashu_sessions
 DROP TABLE IF EXISTS `splashu_sessions`;
-
 CREATE TABLE `splashu_sessions` (
   `session_id` varchar(50) NOT NULL,
   `user_id` int(11) NOT NULL,
   `title` varchar(255) DEFAULT NULL,
   `template_id` int(11) DEFAULT NULL,
   `updated_at` timestamp NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  `is_generating` tinyint(1) DEFAULT 0,
   PRIMARY KEY (`session_id`),
   KEY `idx_splashu_sessions_user` (`user_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `splashu_session_settings`
--- --------------------------------------------------------
-
+-- Table: splashu_session_settings
 DROP TABLE IF EXISTS `splashu_session_settings`;
-
 CREATE TABLE `splashu_session_settings` (
   `session_id` varchar(50) NOT NULL,
   `user_id` int(11) NOT NULL,
@@ -6568,21 +5813,30 @@ CREATE TABLE `splashu_session_settings` (
   `source_text` longtext DEFAULT NULL,
   `offline_mode` tinyint(1) DEFAULT 0,
   `overwrite_done` tinyint(1) DEFAULT 0,
+  `model_override` varchar(100) DEFAULT NULL,
+  `mute_notifications` tinyint(1) DEFAULT 0,
   PRIMARY KEY (`session_id`),
   KEY `idx_splashu_settings_user` (`user_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `splash_runs`
--- --------------------------------------------------------
+-- Table: splashu_settings
+DROP TABLE IF EXISTS `splashu_settings`;
+CREATE TABLE `splashu_settings` (
+  `user_id` int(11) NOT NULL,
+  `model_override` varchar(100) DEFAULT NULL,
+  `mute_notifications` tinyint(1) DEFAULT 0,
+  `last_read_msg_id` int(11) DEFAULT 0,
+  PRIMARY KEY (`user_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
+-- Table: splash_runs
 DROP TABLE IF EXISTS `splash_runs`;
-
 CREATE TABLE `splash_runs` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `user_id` int(11) NOT NULL,
   `template_id` int(11) NOT NULL,
   `title` varchar(255) DEFAULT NULL,
+  `model_override` varchar(100) DEFAULT NULL,
   `source_text` longtext DEFAULT NULL COMMENT 'The original lore/plot fed into the room',
   `status` varchar(30) NOT NULL DEFAULT 'running' COMMENT 'running|done|failed|cancelled',
   `final_output_text` longtext DEFAULT NULL COMMENT 'The final script produced by the last role',
@@ -6590,17 +5844,16 @@ CREATE TABLE `splash_runs` (
   `created_at` timestamp NULL DEFAULT current_timestamp(),
   `updated_at` timestamp NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
   `finished_at` timestamp NULL DEFAULT NULL,
+  `auto_advance` tinyint(1) DEFAULT 1,
+  `is_generating` tinyint(1) DEFAULT 0,
+  `fallback_model` varchar(100) DEFAULT NULL,
   PRIMARY KEY (`id`),
   KEY `idx_splash_runs_user` (`user_id`),
   KEY `idx_splash_runs_status` (`status`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `splash_run_roles`
--- --------------------------------------------------------
-
+-- Table: splash_run_roles
 DROP TABLE IF EXISTS `splash_run_roles`;
-
 CREATE TABLE `splash_run_roles` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `run_id` int(11) NOT NULL,
@@ -6609,22 +5862,26 @@ CREATE TABLE `splash_run_roles` (
   `role_name` varchar(191) NOT NULL,
   `generator_config_id` varchar(255) NOT NULL,
   `prompt_instructions` mediumtext DEFAULT NULL,
+  `model_override` varchar(100) DEFAULT NULL,
   `status` varchar(30) NOT NULL DEFAULT 'pending' COMMENT 'pending|active|done|failed',
   `input_text` longtext DEFAULT NULL COMMENT 'The draft passed from the previous role',
   `output_text` longtext DEFAULT NULL COMMENT 'The draft produced by this role',
   `error_text` mediumtext DEFAULT NULL,
   `started_at` timestamp NULL DEFAULT NULL,
   `finished_at` timestamp NULL DEFAULT NULL,
+  `outputs_json` longtext DEFAULT NULL,
+  `receive_source` tinyint(1) NOT NULL DEFAULT 0,
+  `fallback_model` varchar(100) DEFAULT NULL,
+  `req_bytes` int(11) DEFAULT NULL,
+  `req_peak_bytes` int(11) DEFAULT NULL,
+  `api_calls` int(11) NOT NULL DEFAULT 0,
+  `model_used` varchar(100) DEFAULT NULL,
   PRIMARY KEY (`id`),
   KEY `idx_splash_run_roles_run` (`run_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `splash_templates`
--- --------------------------------------------------------
-
+-- Table: splash_templates
 DROP TABLE IF EXISTS `splash_templates`;
-
 CREATE TABLE `splash_templates` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `user_id` int(11) NOT NULL,
@@ -6633,16 +5890,16 @@ CREATE TABLE `splash_templates` (
   `is_active` tinyint(1) NOT NULL DEFAULT 1,
   `created_at` timestamp NULL DEFAULT current_timestamp(),
   `updated_at` timestamp NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  `global_model_override` varchar(100) DEFAULT NULL,
+  `auto_advance` tinyint(1) DEFAULT 1,
+  `wiring_json` longtext DEFAULT NULL,
+  `global_fallback_model` varchar(100) DEFAULT NULL,
   PRIMARY KEY (`id`),
   KEY `idx_splash_templates_user` (`user_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `splash_template_roles`
--- --------------------------------------------------------
-
+-- Table: splash_template_roles
 DROP TABLE IF EXISTS `splash_template_roles`;
-
 CREATE TABLE `splash_template_roles` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `template_id` int(11) NOT NULL,
@@ -6650,16 +5907,15 @@ CREATE TABLE `splash_template_roles` (
   `role_name` varchar(191) NOT NULL,
   `generator_config_id` varchar(255) NOT NULL COMMENT 'FK to generator_config.config_id',
   `prompt_instructions` mediumtext DEFAULT NULL,
+  `model_override` varchar(100) DEFAULT NULL,
+  `receive_source` tinyint(1) NOT NULL DEFAULT 0,
+  `fallback_model` varchar(100) DEFAULT NULL,
   PRIMARY KEY (`id`),
   KEY `idx_splash_tmpl_roles_template` (`template_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `sqlish_extraction_log`
--- --------------------------------------------------------
-
+-- Table: sqlish_extraction_log
 DROP TABLE IF EXISTS `sqlish_extraction_log`;
-
 CREATE TABLE `sqlish_extraction_log` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `run_id` int(11) DEFAULT NULL,
@@ -6676,14 +5932,10 @@ CREATE TABLE `sqlish_extraction_log` (
   KEY `idx_sqlish_extract_run` (`run_id`),
   KEY `idx_sqlish_extract_user` (`user_id`),
   KEY `idx_sqlish_extract_template` (`template_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `sqlish_op_templates`
--- --------------------------------------------------------
-
+-- Table: sqlish_op_templates
 DROP TABLE IF EXISTS `sqlish_op_templates`;
-
 CREATE TABLE `sqlish_op_templates` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `user_id` int(11) NOT NULL,
@@ -6700,14 +5952,10 @@ CREATE TABLE `sqlish_op_templates` (
   PRIMARY KEY (`id`),
   KEY `idx_sqlish_templates_user` (`user_id`),
   KEY `idx_sqlish_templates_active` (`is_active`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `sqlish_op_template_columns`
--- --------------------------------------------------------
-
+-- Table: sqlish_op_template_columns
 DROP TABLE IF EXISTS `sqlish_op_template_columns`;
-
 CREATE TABLE `sqlish_op_template_columns` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `template_id` int(11) NOT NULL,
@@ -6721,14 +5969,10 @@ CREATE TABLE `sqlish_op_template_columns` (
   `sort_order` int(11) NOT NULL DEFAULT 0,
   PRIMARY KEY (`id`),
   KEY `idx_sqlish_tmpl_cols_template` (`template_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `sqlish_runs`
--- --------------------------------------------------------
-
+-- Table: sqlish_runs
 DROP TABLE IF EXISTS `sqlish_runs`;
-
 CREATE TABLE `sqlish_runs` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `user_id` int(11) NOT NULL,
@@ -6747,14 +5991,10 @@ CREATE TABLE `sqlish_runs` (
   KEY `idx_sqlish_runs_user` (`user_id`),
   KEY `idx_sqlish_runs_template` (`template_id`),
   KEY `idx_sqlish_runs_status` (`status`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `sqlish_run_items`
--- --------------------------------------------------------
-
+-- Table: sqlish_run_items
 DROP TABLE IF EXISTS `sqlish_run_items`;
-
 CREATE TABLE `sqlish_run_items` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `run_id` int(11) NOT NULL,
@@ -6770,14 +6010,10 @@ CREATE TABLE `sqlish_run_items` (
   KEY `idx_sqlish_items_run` (`run_id`),
   KEY `idx_sqlish_items_user` (`user_id`),
   KEY `idx_sqlish_items_status` (`status`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `states`
--- --------------------------------------------------------
-
+-- Table: states
 DROP TABLE IF EXISTS `states`;
-
 CREATE TABLE `states` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `name` varchar(100) NOT NULL,
@@ -6786,12 +6022,8 @@ CREATE TABLE `states` (
   UNIQUE KEY `uq_states_name` (`name`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `storyboards`
--- --------------------------------------------------------
-
+-- Table: storyboards
 DROP TABLE IF EXISTS `storyboards`;
-
 CREATE TABLE `storyboards` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `name` varchar(255) NOT NULL,
@@ -6808,14 +6040,10 @@ CREATE TABLE `storyboards` (
   UNIQUE KEY `directory` (`directory`),
   KEY `idx_sb_category` (`category`),
   KEY `idx_sb_scene` (`editorial_scene_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `storyboard_categories`
--- --------------------------------------------------------
-
+-- Table: storyboard_categories
 DROP TABLE IF EXISTS `storyboard_categories`;
-
 CREATE TABLE `storyboard_categories` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `name` varchar(50) NOT NULL,
@@ -6823,14 +6051,10 @@ CREATE TABLE `storyboard_categories` (
   `sort_order` int(11) DEFAULT 0,
   PRIMARY KEY (`id`),
   UNIQUE KEY `idx_code` (`code`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `storyboard_frames`
--- --------------------------------------------------------
-
+-- Table: storyboard_frames
 DROP TABLE IF EXISTS `storyboard_frames`;
-
 CREATE TABLE `storyboard_frames` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `storyboard_id` int(11) NOT NULL,
@@ -6847,14 +6071,10 @@ CREATE TABLE `storyboard_frames` (
   KEY `idx_storyboard` (`storyboard_id`),
   KEY `idx_frame` (`frame_id`),
   KEY `idx_sort` (`storyboard_id`,`sort_order`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `story_arcs`
--- --------------------------------------------------------
-
+-- Table: story_arcs
 DROP TABLE IF EXISTS `story_arcs`;
-
 CREATE TABLE `story_arcs` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `title` varchar(255) NOT NULL,
@@ -6868,12 +6088,8 @@ CREATE TABLE `story_arcs` (
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `styles`
--- --------------------------------------------------------
-
+-- Table: styles
 DROP TABLE IF EXISTS `styles`;
-
 CREATE TABLE `styles` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `active` tinyint(1) NOT NULL DEFAULT 1,
@@ -6887,14 +6103,10 @@ CREATE TABLE `styles` (
   `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
   PRIMARY KEY (`id`),
   UNIQUE KEY `uq_styles_name` (`name`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `style_profiles`
--- --------------------------------------------------------
-
+-- Table: style_profiles
 DROP TABLE IF EXISTS `style_profiles`;
-
 CREATE TABLE `style_profiles` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
   `name` varchar(255) DEFAULT NULL,
@@ -6910,14 +6122,10 @@ CREATE TABLE `style_profiles` (
   KEY `created_at` (`created_at`),
   KEY `idx_axis_group` (`axis_group`),
   KEY `name` (`name`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `style_profile_axes`
--- --------------------------------------------------------
-
+-- Table: style_profile_axes
 DROP TABLE IF EXISTS `style_profile_axes`;
-
 CREATE TABLE `style_profile_axes` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
   `profile_id` int(10) unsigned NOT NULL,
@@ -6927,17 +6135,11 @@ CREATE TABLE `style_profile_axes` (
   PRIMARY KEY (`id`),
   UNIQUE KEY `ux_profile_axis` (`profile_id`,`axis_id`),
   KEY `profile_id` (`profile_id`),
-  KEY `axis_id` (`axis_id`),
-  CONSTRAINT `fk_spa_axis` FOREIGN KEY (`axis_id`) REFERENCES `design_axes` (`id`),
-  CONSTRAINT `fk_spa_profile` FOREIGN KEY (`profile_id`) REFERENCES `style_profiles` (`id`) ON DELETE CASCADE
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+  KEY `axis_id` (`axis_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `style_profile_config`
--- --------------------------------------------------------
-
+-- Table: style_profile_config
 DROP TABLE IF EXISTS `style_profile_config`;
-
 CREATE TABLE `style_profile_config` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `config_key` varchar(64) NOT NULL,
@@ -6945,14 +6147,181 @@ CREATE TABLE `style_profile_config` (
   `updated_at` datetime DEFAULT current_timestamp() ON UPDATE current_timestamp(),
   PRIMARY KEY (`id`),
   UNIQUE KEY `config_key` (`config_key`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `system_languages`
--- --------------------------------------------------------
+-- Table: superfish_incidents
+DROP TABLE IF EXISTS `superfish_incidents`;
+CREATE TABLE `superfish_incidents` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `user_id` int(11) NOT NULL,
+  `module_key` varchar(40) NOT NULL,
+  `target_run_id` varchar(100) NOT NULL DEFAULT '',
+  `target_step_ref` varchar(120) DEFAULT NULL,
+  `trigger_kind` varchar(32) NOT NULL DEFAULT 'on_failure',
+  `status` varchar(32) NOT NULL DEFAULT 'running',
+  `error_summary` text DEFAULT NULL,
+  `dossier_json` longtext DEFAULT NULL,
+  `resolution_summary` longtext DEFAULT NULL,
+  `steps_taken` int(11) NOT NULL DEFAULT 0,
+  `elapsed_seconds` float NOT NULL DEFAULT 0,
+  `is_generating` tinyint(1) NOT NULL DEFAULT 0,
+  `created_at` timestamp NULL DEFAULT current_timestamp(),
+  `updated_at` timestamp NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  `finished_at` timestamp NULL DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_sf_inc_user` (`user_id`),
+  KEY `idx_sf_inc_target` (`module_key`,`target_run_id`),
+  KEY `idx_sf_inc_status` (`status`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
+-- Table: superfish_incident_events
+DROP TABLE IF EXISTS `superfish_incident_events`;
+CREATE TABLE `superfish_incident_events` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `incident_id` int(11) NOT NULL,
+  `user_id` int(11) NOT NULL,
+  `event_type` varchar(40) NOT NULL,
+  `tool_call_id` varchar(100) DEFAULT NULL,
+  `tool_name` varchar(100) DEFAULT NULL,
+  `tool_calls_json` mediumtext DEFAULT NULL,
+  `content` mediumtext DEFAULT NULL,
+  `ts` bigint(20) DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_sf_ev_inc` (`incident_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+-- Table: superfish_policies
+DROP TABLE IF EXISTS `superfish_policies`;
+CREATE TABLE `superfish_policies` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `user_id` int(11) NOT NULL,
+  `module_key` varchar(40) NOT NULL,
+  `trigger_mode` varchar(32) NOT NULL DEFAULT 'on_failure',
+  `model` varchar(120) NOT NULL DEFAULT 'deepseek/deepseek-v4.1-flash-1017',
+  `tool_profile` varchar(32) NOT NULL DEFAULT 'full',
+  `tool_protocol` varchar(20) NOT NULL DEFAULT 'auto',
+  `tool_loading` varchar(20) NOT NULL DEFAULT 'manifest',
+  `max_steps` int(11) NOT NULL DEFAULT 100,
+  `max_seconds` int(11) NOT NULL DEFAULT 600,
+  `max_rescues_per_run` int(11) NOT NULL DEFAULT 2,
+  `recipe_slug` varchar(80) DEFAULT NULL,
+  `system_prompt` longtext DEFAULT NULL,
+  `updated_at` timestamp NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uniq_superfish_user_mod` (`user_id`,`module_key`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+-- Table: superfish_settings
+DROP TABLE IF EXISTS `superfish_settings`;
+CREATE TABLE `superfish_settings` (
+  `user_id` int(11) NOT NULL,
+  `is_enabled` tinyint(1) NOT NULL DEFAULT 1,
+  `updated_at` timestamp NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  PRIMARY KEY (`user_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+-- Table: swarmish_runs
+DROP TABLE IF EXISTS `swarmish_runs`;
+CREATE TABLE `swarmish_runs` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `user_id` int(11) NOT NULL,
+  `template_id` int(11) NOT NULL,
+  `title` varchar(255) DEFAULT NULL,
+  `model_override` varchar(100) DEFAULT NULL,
+  `fallback_model` varchar(100) DEFAULT NULL,
+  `split_model_override` varchar(100) DEFAULT NULL,
+  `split_fallback_model` varchar(100) DEFAULT NULL,
+  `split_extra_instructions` text DEFAULT NULL,
+  `split_raw_output` longtext DEFAULT NULL,
+  `split_model_used` varchar(160) DEFAULT NULL,
+  `split_debug_log` text DEFAULT NULL,
+  `status` varchar(30) NOT NULL DEFAULT 'running',
+  `phase` varchar(30) NOT NULL DEFAULT 'splitting',
+  `source_text` longtext DEFAULT NULL,
+  `shared_text` longtext DEFAULT NULL,
+  `items_total` int(11) NOT NULL DEFAULT 0,
+  `items_done` int(11) NOT NULL DEFAULT 0,
+  `items_failed` int(11) NOT NULL DEFAULT 0,
+  `final_output_text` longtext DEFAULT NULL,
+  `final_output_json` longtext DEFAULT NULL,
+  `last_error` text DEFAULT NULL,
+  `is_generating` tinyint(1) NOT NULL DEFAULT 0,
+  `created_at` timestamp NULL DEFAULT current_timestamp(),
+  `updated_at` timestamp NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  `finished_at` timestamp NULL DEFAULT NULL,
+  `split_req_bytes` int(11) DEFAULT NULL,
+  `merge_req_bytes` int(11) DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_swarmish_run_user` (`user_id`),
+  KEY `idx_swarmish_run_status` (`status`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+-- Table: swarmish_run_items
+DROP TABLE IF EXISTS `swarmish_run_items`;
+CREATE TABLE `swarmish_run_items` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `run_id` int(11) NOT NULL,
+  `user_id` int(11) NOT NULL,
+  `item_index` int(11) NOT NULL DEFAULT 0,
+  `item_key` varchar(100) DEFAULT NULL,
+  `item_title` varchar(255) DEFAULT NULL,
+  `route_key` varchar(100) DEFAULT NULL,
+  `item_json` longtext DEFAULT NULL,
+  `resolved_target_type` varchar(40) DEFAULT NULL,
+  `resolved_target_id` varchar(100) DEFAULT NULL,
+  `child_run_id` int(11) DEFAULT NULL,
+  `worker_pid` int(11) DEFAULT NULL,
+  `status` varchar(30) NOT NULL DEFAULT 'pending',
+  `progress_text` varchar(255) DEFAULT NULL,
+  `progress_log` text DEFAULT NULL,
+  `output_text` longtext DEFAULT NULL,
+  `error_text` text DEFAULT NULL,
+  `attempts` int(11) NOT NULL DEFAULT 0,
+  `started_at` timestamp NULL DEFAULT NULL,
+  `finished_at` timestamp NULL DEFAULT NULL,
+  `req_bytes` int(11) DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_swarmish_item_run` (`run_id`,`item_index`),
+  KEY `idx_swarmish_item_status` (`run_id`,`status`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+-- Table: swarmish_templates
+DROP TABLE IF EXISTS `swarmish_templates`;
+CREATE TABLE `swarmish_templates` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `user_id` int(11) NOT NULL,
+  `name` varchar(255) NOT NULL,
+  `description` text DEFAULT NULL,
+  `split_mode` varchar(32) NOT NULL DEFAULT 'ai_split',
+  `split_generator_config_id` varchar(100) DEFAULT NULL,
+  `split_instructions` text DEFAULT NULL,
+  `split_model_override` varchar(100) DEFAULT NULL,
+  `split_fallback_model` varchar(100) DEFAULT NULL,
+  `worker_model_override` varchar(100) DEFAULT NULL,
+  `worker_fallback_model` varchar(100) DEFAULT NULL,
+  `target_type` varchar(40) NOT NULL DEFAULT 'splash_template',
+  `target_id` varchar(100) NOT NULL DEFAULT '',
+  `routes_json` longtext DEFAULT NULL,
+  `child_input_mode` varchar(32) NOT NULL DEFAULT 'shared_and_item',
+  `child_prompt_template` text DEFAULT NULL,
+  `child_wtf_input_key` varchar(100) DEFAULT 'batch_item',
+  `child_wtf_shared_key` varchar(100) DEFAULT 'shared_context',
+  `child_wtf_output_key` varchar(100) DEFAULT NULL,
+  `max_concurrency` int(11) NOT NULL DEFAULT 2,
+  `merge_mode` varchar(32) NOT NULL DEFAULT 'concat_text',
+  `merge_separator` varchar(100) NOT NULL DEFAULT '\n\n---\n\n',
+  `merge_generator_config_id` varchar(100) DEFAULT NULL,
+  `merge_instructions` text DEFAULT NULL,
+  `writeback_context_key` varchar(100) DEFAULT NULL,
+  `is_active` tinyint(1) NOT NULL DEFAULT 1,
+  `created_at` timestamp NULL DEFAULT current_timestamp(),
+  `updated_at` timestamp NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  PRIMARY KEY (`id`),
+  KEY `idx_swarmish_tpl_user` (`user_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+-- Table: system_languages
 DROP TABLE IF EXISTS `system_languages`;
-
 CREATE TABLE `system_languages` (
   `code` varchar(2) NOT NULL,
   `name` varchar(50) NOT NULL,
@@ -6960,12 +6329,8 @@ CREATE TABLE `system_languages` (
   PRIMARY KEY (`code`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `tags`
--- --------------------------------------------------------
-
+-- Table: tags
 DROP TABLE IF EXISTS `tags`;
-
 CREATE TABLE `tags` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `name` varchar(50) NOT NULL,
@@ -6975,26 +6340,18 @@ CREATE TABLE `tags` (
   `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
   PRIMARY KEY (`id`),
   UNIQUE KEY `uq_tags_name` (`name`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `tags2poses`
--- --------------------------------------------------------
-
+-- Table: tags2poses
 DROP TABLE IF EXISTS `tags2poses`;
-
 CREATE TABLE `tags2poses` (
   `from_id` int(11) NOT NULL,
   `to_id` int(11) NOT NULL,
   PRIMARY KEY (`from_id`,`to_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `tags_2_animatics`
--- --------------------------------------------------------
-
+-- Table: tags_2_animatics
 DROP TABLE IF EXISTS `tags_2_animatics`;
-
 CREATE TABLE `tags_2_animatics` (
   `from_id` int(11) NOT NULL COMMENT 'Tag ID',
   `to_id` int(11) NOT NULL COMMENT 'Animatic ID',
@@ -7004,12 +6361,8 @@ CREATE TABLE `tags_2_animatics` (
   KEY `idx_to_id` (`to_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `tags_2_frames`
--- --------------------------------------------------------
-
+-- Table: tags_2_frames
 DROP TABLE IF EXISTS `tags_2_frames`;
-
 CREATE TABLE `tags_2_frames` (
   `from_id` int(11) NOT NULL COMMENT 'Tag ID',
   `to_id` int(11) NOT NULL COMMENT 'Frame ID',
@@ -7017,12 +6370,8 @@ CREATE TABLE `tags_2_frames` (
   KEY `idx_to_id` (`to_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `tags_2_frames_staged`
--- --------------------------------------------------------
-
+-- Table: tags_2_frames_staged
 DROP TABLE IF EXISTS `tags_2_frames_staged`;
-
 CREATE TABLE `tags_2_frames_staged` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `tag_id` int(11) NOT NULL,
@@ -7037,14 +6386,10 @@ CREATE TABLE `tags_2_frames_staged` (
   KEY `idx_frame_id` (`frame_id`),
   KEY `idx_reviewed` (`reviewed`),
   KEY `idx_run_id` (`run_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='Auto-tag staging — proposals written here, persisted to tags_2_frames after review';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='Auto-tag staging — proposals written here, persisted to tags_2_frames after review';
 
--- --------------------------------------------------------
--- Table: `tags_2_sketches`
--- --------------------------------------------------------
-
+-- Table: tags_2_sketches
 DROP TABLE IF EXISTS `tags_2_sketches`;
-
 CREATE TABLE `tags_2_sketches` (
   `from_id` int(11) NOT NULL COMMENT 'Tag ID',
   `to_id` int(11) NOT NULL COMMENT 'Sketch ID',
@@ -7054,12 +6399,8 @@ CREATE TABLE `tags_2_sketches` (
   KEY `idx_to_id` (`to_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `tags_2_videos`
--- --------------------------------------------------------
-
+-- Table: tags_2_videos
 DROP TABLE IF EXISTS `tags_2_videos`;
-
 CREATE TABLE `tags_2_videos` (
   `from_id` int(11) NOT NULL COMMENT 'Tag ID',
   `to_id` int(11) NOT NULL COMMENT 'Video ID',
@@ -7069,12 +6410,8 @@ CREATE TABLE `tags_2_videos` (
   KEY `idx_to_id` (`to_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `tags_2_videos_staged`
--- --------------------------------------------------------
-
+-- Table: tags_2_videos_staged
 DROP TABLE IF EXISTS `tags_2_videos_staged`;
-
 CREATE TABLE `tags_2_videos_staged` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `tag_id` int(11) NOT NULL,
@@ -7089,14 +6426,10 @@ CREATE TABLE `tags_2_videos_staged` (
   KEY `idx_video_id` (`video_id`),
   KEY `idx_reviewed` (`reviewed`),
   KEY `idx_run_id` (`run_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `task_execution_stats`
--- --------------------------------------------------------
-
+-- Table: task_execution_stats
 DROP TABLE IF EXISTS `task_execution_stats`;
-
 CREATE TABLE `task_execution_stats` (
   `id` bigint(20) NOT NULL AUTO_INCREMENT,
   `task_id` int(11) NOT NULL,
@@ -7109,16 +6442,11 @@ CREATE TABLE `task_execution_stats` (
   `max_duration_seconds` int(11) DEFAULT NULL,
   PRIMARY KEY (`id`),
   UNIQUE KEY `unique_task_date` (`task_id`,`date`),
-  KEY `task_id` (`task_id`),
-  CONSTRAINT `task_execution_stats_ibfk_1` FOREIGN KEY (`task_id`) REFERENCES `scheduled_tasks` (`id`) ON DELETE CASCADE
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+  KEY `task_id` (`task_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `task_locks`
--- --------------------------------------------------------
-
+-- Table: task_locks
 DROP TABLE IF EXISTS `task_locks`;
-
 CREATE TABLE `task_locks` (
   `id` bigint(20) NOT NULL AUTO_INCREMENT,
   `task_id` int(11) NOT NULL,
@@ -7137,17 +6465,11 @@ CREATE TABLE `task_locks` (
   KEY `task_id` (`task_id`),
   KEY `run_id` (`run_id`),
   KEY `idx_status_expires` (`status`,`expires_at`),
-  KEY `idx_task_locks_owner_token` (`owner_token`),
-  CONSTRAINT `task_locks_ibfk_1` FOREIGN KEY (`task_id`) REFERENCES `scheduled_tasks` (`id`) ON DELETE CASCADE,
-  CONSTRAINT `task_locks_ibfk_2` FOREIGN KEY (`run_id`) REFERENCES `task_runs` (`id`) ON DELETE SET NULL
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+  KEY `idx_task_locks_owner_token` (`owner_token`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `task_runs`
--- --------------------------------------------------------
-
+-- Table: task_runs
 DROP TABLE IF EXISTS `task_runs`;
-
 CREATE TABLE `task_runs` (
   `id` bigint(20) NOT NULL AUTO_INCREMENT,
   `task_id` int(11) NOT NULL,
@@ -7168,17 +6490,11 @@ CREATE TABLE `task_runs` (
   KEY `task_id` (`task_id`),
   KEY `idx_status` (`status`),
   KEY `lock_id` (`lock_id`),
-  KEY `idx_task_runs_status_pid` (`status`,`pid`),
-  CONSTRAINT `task_runs_ibfk_1` FOREIGN KEY (`task_id`) REFERENCES `scheduled_tasks` (`id`) ON DELETE CASCADE,
-  CONSTRAINT `task_runs_ibfk_2` FOREIGN KEY (`lock_id`) REFERENCES `task_locks` (`id`) ON DELETE SET NULL
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+  KEY `idx_task_runs_status_pid` (`status`,`pid`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `task_wrappers`
--- --------------------------------------------------------
-
+-- Table: task_wrappers
 DROP TABLE IF EXISTS `task_wrappers`;
-
 CREATE TABLE `task_wrappers` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `task_id` int(11) NOT NULL COMMENT 'Link to scheduled_tasks.id',
@@ -7189,16 +6505,11 @@ CREATE TABLE `task_wrappers` (
   `display_order` int(11) DEFAULT 0,
   `active` tinyint(1) DEFAULT 1,
   PRIMARY KEY (`id`),
-  KEY `task_id` (`task_id`),
-  CONSTRAINT `task_wrappers_ibfk_1` FOREIGN KEY (`task_id`) REFERENCES `scheduled_tasks` (`id`) ON DELETE CASCADE
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+  KEY `task_id` (`task_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `tiktok_queue`
--- --------------------------------------------------------
-
+-- Table: tiktok_queue
 DROP TABLE IF EXISTS `tiktok_queue`;
-
 CREATE TABLE `tiktok_queue` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `url` varchar(500) NOT NULL,
@@ -7210,14 +6521,10 @@ CREATE TABLE `tiktok_queue` (
   `updated_at` timestamp NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
   PRIMARY KEY (`id`),
   KEY `idx_status` (`status`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `user`
--- --------------------------------------------------------
-
+-- Table: user
 DROP TABLE IF EXISTS `user`;
-
 CREATE TABLE `user` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `username` varchar(50) NOT NULL,
@@ -7237,14 +6544,10 @@ CREATE TABLE `user` (
   PRIMARY KEY (`id`),
   UNIQUE KEY `username` (`username`),
   UNIQUE KEY `google_id_unique` (`google_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `vector_state`
--- --------------------------------------------------------
-
+-- Table: vector_state
 DROP TABLE IF EXISTS `vector_state`;
-
 CREATE TABLE `vector_state` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `entity_type` varchar(50) NOT NULL,
@@ -7257,14 +6560,10 @@ CREATE TABLE `vector_state` (
   PRIMARY KEY (`id`),
   UNIQUE KEY `idx_entity_target` (`entity_type`,`entity_id`,`collection`),
   KEY `idx_status` (`status`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `vedtriccs_connectors`
--- --------------------------------------------------------
-
+-- Table: vedtriccs_connectors
 DROP TABLE IF EXISTS `vedtriccs_connectors`;
-
 CREATE TABLE `vedtriccs_connectors` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `file_id` int(11) NOT NULL COMMENT 'vedtriccs_project_files.id',
@@ -7273,28 +6572,20 @@ CREATE TABLE `vedtriccs_connectors` (
   `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
   PRIMARY KEY (`id`),
   UNIQUE KEY `uq_file_key` (`file_id`,`connector_key`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `vedtriccs_projects`
--- --------------------------------------------------------
-
+-- Table: vedtriccs_projects
 DROP TABLE IF EXISTS `vedtriccs_projects`;
-
 CREATE TABLE `vedtriccs_projects` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `name` varchar(100) NOT NULL DEFAULT 'Project',
   `folder_name` varchar(120) NOT NULL,
   `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
   PRIMARY KEY (`id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `vedtriccs_project_files`
--- --------------------------------------------------------
-
+-- Table: vedtriccs_project_files
 DROP TABLE IF EXISTS `vedtriccs_project_files`;
-
 CREATE TABLE `vedtriccs_project_files` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `project_id` int(11) NOT NULL,
@@ -7303,14 +6594,10 @@ CREATE TABLE `vedtriccs_project_files` (
   `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
   PRIMARY KEY (`id`),
   KEY `idx_project` (`project_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `vedtriccs_render_jobs`
--- --------------------------------------------------------
-
+-- Table: vedtriccs_render_jobs
 DROP TABLE IF EXISTS `vedtriccs_render_jobs`;
-
 CREATE TABLE `vedtriccs_render_jobs` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `file_id` int(11) DEFAULT NULL,
@@ -7325,14 +6612,10 @@ CREATE TABLE `vedtriccs_render_jobs` (
   PRIMARY KEY (`id`),
   KEY `idx_status` (`status`),
   KEY `idx_trans` (`transition_name`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `vedtriccs_transition_demos`
--- --------------------------------------------------------
-
+-- Table: vedtriccs_transition_demos
 DROP TABLE IF EXISTS `vedtriccs_transition_demos`;
-
 CREATE TABLE `vedtriccs_transition_demos` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `transition_name` varchar(64) NOT NULL,
@@ -7346,26 +6629,18 @@ CREATE TABLE `vedtriccs_transition_demos` (
   KEY `idx_trans` (`transition_name`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `ved_projects`
--- --------------------------------------------------------
-
+-- Table: ved_projects
 DROP TABLE IF EXISTS `ved_projects`;
-
 CREATE TABLE `ved_projects` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `name` varchar(100) NOT NULL DEFAULT 'Project',
   `folder_name` varchar(120) NOT NULL COMMENT 'Slug used for file organisation',
   `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
   PRIMARY KEY (`id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `ved_project_files`
--- --------------------------------------------------------
-
+-- Table: ved_project_files
 DROP TABLE IF EXISTS `ved_project_files`;
-
 CREATE TABLE `ved_project_files` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `project_id` int(11) NOT NULL,
@@ -7374,14 +6649,10 @@ CREATE TABLE `ved_project_files` (
   `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
   PRIMARY KEY (`id`),
   KEY `idx_project` (`project_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `vehicles`
--- --------------------------------------------------------
-
+-- Table: vehicles
 DROP TABLE IF EXISTS `vehicles`;
-
 CREATE TABLE `vehicles` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `name` varchar(100) NOT NULL,
@@ -7411,14 +6682,10 @@ CREATE TABLE `vehicles` (
   UNIQUE KEY `uq_vehicles_name` (`name`),
   KEY `idx_vehicles_type` (`type`),
   KEY `idx_vehicles_status` (`status`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `videos`
--- --------------------------------------------------------
-
+-- Table: videos
 DROP TABLE IF EXISTS `videos`;
-
 CREATE TABLE `videos` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `map_run_id` int(11) DEFAULT NULL,
@@ -7442,14 +6709,10 @@ CREATE TABLE `videos` (
   KEY `idx_active` (`is_active`),
   KEY `idx_created` (`created_at`),
   KEY `idx_map_run` (`map_run_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `videos_2_animatics`
--- --------------------------------------------------------
-
+-- Table: videos_2_animatics
 DROP TABLE IF EXISTS `videos_2_animatics`;
-
 CREATE TABLE `videos_2_animatics` (
   `from_id` int(11) NOT NULL,
   `to_id` int(11) NOT NULL,
@@ -7457,12 +6720,8 @@ CREATE TABLE `videos_2_animatics` (
   KEY `idx_to_id` (`to_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `videos_2_composites`
--- --------------------------------------------------------
-
+-- Table: videos_2_composites
 DROP TABLE IF EXISTS `videos_2_composites`;
-
 CREATE TABLE `videos_2_composites` (
   `from_id` int(11) NOT NULL,
   `to_id` int(11) NOT NULL,
@@ -7470,12 +6729,8 @@ CREATE TABLE `videos_2_composites` (
   KEY `composite_id` (`to_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `videos_2_derivates`
--- --------------------------------------------------------
-
+-- Table: videos_2_derivates
 DROP TABLE IF EXISTS `videos_2_derivates`;
-
 CREATE TABLE `videos_2_derivates` (
   `from_id` int(11) NOT NULL,
   `to_id` int(11) NOT NULL,
@@ -7483,12 +6738,8 @@ CREATE TABLE `videos_2_derivates` (
   KEY `idx_to_id` (`to_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `videos_2_montages`
--- --------------------------------------------------------
-
+-- Table: videos_2_montages
 DROP TABLE IF EXISTS `videos_2_montages`;
-
 CREATE TABLE `videos_2_montages` (
   `from_id` int(11) NOT NULL,
   `to_id` int(11) NOT NULL,
@@ -7496,12 +6747,8 @@ CREATE TABLE `videos_2_montages` (
   KEY `idx_to_id` (`to_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `video_categories`
--- --------------------------------------------------------
-
+-- Table: video_categories
 DROP TABLE IF EXISTS `video_categories`;
-
 CREATE TABLE `video_categories` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `name` varchar(255) NOT NULL,
@@ -7514,24 +6761,16 @@ CREATE TABLE `video_categories` (
   PRIMARY KEY (`id`),
   UNIQUE KEY `slug` (`slug`),
   KEY `idx_active` (`is_active`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `video_counter`
--- --------------------------------------------------------
-
+-- Table: video_counter
 DROP TABLE IF EXISTS `video_counter`;
-
 CREATE TABLE `video_counter` (
   `next_video` int(11) NOT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `video_enhancements`
--- --------------------------------------------------------
-
+-- Table: video_enhancements
 DROP TABLE IF EXISTS `video_enhancements`;
-
 CREATE TABLE `video_enhancements` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `entity_type` varchar(100) NOT NULL,
@@ -7548,14 +6787,10 @@ CREATE TABLE `video_enhancements` (
   PRIMARY KEY (`id`),
   KEY `idx_ve_entity` (`entity_type`,`entity_id`),
   KEY `idx_ve_regen` (`regenerate_videos`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `video_playlists`
--- --------------------------------------------------------
-
+-- Table: video_playlists
 DROP TABLE IF EXISTS `video_playlists`;
-
 CREATE TABLE `video_playlists` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `name` varchar(255) NOT NULL,
@@ -7569,14 +6804,10 @@ CREATE TABLE `video_playlists` (
   PRIMARY KEY (`id`),
   UNIQUE KEY `slug` (`slug`),
   KEY `idx_active` (`is_active`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `video_tree_items`
--- --------------------------------------------------------
-
+-- Table: video_tree_items
 DROP TABLE IF EXISTS `video_tree_items`;
-
 CREATE TABLE `video_tree_items` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `node_id` int(11) NOT NULL,
@@ -7588,14 +6819,10 @@ CREATE TABLE `video_tree_items` (
   UNIQUE KEY `uq_node_video` (`node_id`,`video_id`),
   KEY `idx_node` (`node_id`),
   KEY `idx_video` (`video_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `video_tree_nodes`
--- --------------------------------------------------------
-
+-- Table: video_tree_nodes
 DROP TABLE IF EXISTS `video_tree_nodes`;
-
 CREATE TABLE `video_tree_nodes` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `parent_id` int(11) DEFAULT NULL,
@@ -7606,14 +6833,10 @@ CREATE TABLE `video_tree_nodes` (
   `created_at` timestamp NULL DEFAULT current_timestamp(),
   PRIMARY KEY (`id`),
   KEY `idx_parent` (`parent_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `weather_conditions`
--- --------------------------------------------------------
-
+-- Table: weather_conditions
 DROP TABLE IF EXISTS `weather_conditions`;
-
 CREATE TABLE `weather_conditions` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `name` varchar(100) NOT NULL COMMENT 'Short name of the weather condition (e.g. Sunny, Stormy, Foggy)',
@@ -7627,12 +6850,8 @@ CREATE TABLE `weather_conditions` (
   UNIQUE KEY `uq_weather_name` (`name`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `worker_img_api_endpoint`
--- --------------------------------------------------------
-
+-- Table: worker_img_api_endpoint
 DROP TABLE IF EXISTS `worker_img_api_endpoint`;
-
 CREATE TABLE `worker_img_api_endpoint` (
   `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
   `endpoint_code` varchar(64) NOT NULL COMMENT 'Short machine identifier, e.g. pollinations_get_image',
@@ -7654,14 +6873,10 @@ CREATE TABLE `worker_img_api_endpoint` (
   UNIQUE KEY `uq_worker_img_endpoint_code` (`endpoint_code`),
   KEY `idx_worker_img_endpoint_enabled` (`is_enabled`),
   KEY `idx_worker_img_endpoint_provider` (`provider_name`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `worker_img_api_endpoint_param`
--- --------------------------------------------------------
-
+-- Table: worker_img_api_endpoint_param
 DROP TABLE IF EXISTS `worker_img_api_endpoint_param`;
-
 CREATE TABLE `worker_img_api_endpoint_param` (
   `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
   `endpoint_id` bigint(20) unsigned NOT NULL COMMENT 'FK → worker_img_api_endpoint.id (no FK constraint by design)',
@@ -7683,14 +6898,10 @@ CREATE TABLE `worker_img_api_endpoint_param` (
   KEY `idx_worker_img_param_key` (`param_key`),
   KEY `idx_worker_img_param_enabled` (`is_enabled`),
   KEY `idx_worker_img_param_sort` (`endpoint_id`,`sort_order`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `worker_img_provider_default`
--- --------------------------------------------------------
-
+-- Table: worker_img_provider_default
 DROP TABLE IF EXISTS `worker_img_provider_default`;
-
 CREATE TABLE `worker_img_provider_default` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
   `scope` varchar(64) NOT NULL DEFAULT 'global' COMMENT 'global = cron worker; manual = ad-hoc runs',
@@ -7702,30 +6913,23 @@ CREATE TABLE `worker_img_provider_default` (
   `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
   PRIMARY KEY (`id`),
   UNIQUE KEY `uq_worker_img_provider_default_scope` (`scope`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `wrish_chat_sessions`
--- --------------------------------------------------------
-
+-- Table: wrish_chat_sessions
 DROP TABLE IF EXISTS `wrish_chat_sessions`;
-
 CREATE TABLE `wrish_chat_sessions` (
   `session_id` varchar(50) NOT NULL,
   `user_id` int(11) NOT NULL,
   `title` varchar(255) DEFAULT NULL,
   `plan_id` int(11) DEFAULT NULL,
   `updated_at` timestamp NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  `is_generating` tinyint(1) DEFAULT 0,
   PRIMARY KEY (`session_id`),
   KEY `idx_wrish_chats_user` (`user_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `wrish_conversation`
--- --------------------------------------------------------
-
+-- Table: wrish_conversation
 DROP TABLE IF EXISTS `wrish_conversation`;
-
 CREATE TABLE `wrish_conversation` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `user_id` int(11) NOT NULL,
@@ -7744,14 +6948,10 @@ CREATE TABLE `wrish_conversation` (
   KEY `idx_wrish_conv_session` (`session_id`),
   KEY `idx_wrish_conv_plan` (`plan_id`),
   KEY `idx_wrish_conv_step` (`step_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `wrish_extraction_log`
--- --------------------------------------------------------
-
+-- Table: wrish_extraction_log
 DROP TABLE IF EXISTS `wrish_extraction_log`;
-
 CREATE TABLE `wrish_extraction_log` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `run_id` int(11) DEFAULT NULL COMMENT 'nullable — extraction can also happen from the live UI outside a formal run',
@@ -7767,14 +6967,10 @@ CREATE TABLE `wrish_extraction_log` (
   KEY `idx_wrish_extract_run` (`run_id`),
   KEY `idx_wrish_extract_user` (`user_id`),
   KEY `idx_wrish_extract_session` (`session_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `wrish_plans`
--- --------------------------------------------------------
-
+-- Table: wrish_plans
 DROP TABLE IF EXISTS `wrish_plans`;
-
 CREATE TABLE `wrish_plans` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `user_id` int(11) NOT NULL,
@@ -7785,17 +6981,15 @@ CREATE TABLE `wrish_plans` (
   `total_steps_estimate` int(11) DEFAULT NULL COMMENT 'AI initial guess at step count — informational only, not a cap',
   `created_at` timestamp NULL DEFAULT current_timestamp(),
   `updated_at` timestamp NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  `req_bytes` int(11) DEFAULT NULL,
+  `model_used` varchar(100) DEFAULT NULL,
   PRIMARY KEY (`id`),
   KEY `idx_wrish_plans_user` (`user_id`),
   KEY `idx_wrish_plans_session` (`session_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `wrish_plan_steps`
--- --------------------------------------------------------
-
+-- Table: wrish_plan_steps
 DROP TABLE IF EXISTS `wrish_plan_steps`;
-
 CREATE TABLE `wrish_plan_steps` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `plan_id` int(11) NOT NULL,
@@ -7808,17 +7002,17 @@ CREATE TABLE `wrish_plan_steps` (
   `conversation_message_id` int(11) DEFAULT NULL,
   `created_at` timestamp NULL DEFAULT current_timestamp(),
   `completed_at` timestamp NULL DEFAULT NULL,
+  `req_bytes` int(11) DEFAULT NULL,
+  `req_peak_bytes` int(11) DEFAULT NULL,
+  `api_calls` int(11) NOT NULL DEFAULT 0,
+  `model_used` varchar(100) DEFAULT NULL,
   PRIMARY KEY (`id`),
   KEY `idx_wrish_steps_plan` (`plan_id`),
   KEY `idx_wrish_steps_user` (`user_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `wrish_pools`
--- --------------------------------------------------------
-
+-- Table: wrish_pools
 DROP TABLE IF EXISTS `wrish_pools`;
-
 CREATE TABLE `wrish_pools` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `user_id` int(11) NOT NULL,
@@ -7836,12 +7030,8 @@ CREATE TABLE `wrish_pools` (
   KEY `idx_wrish_pools_type` (`pool_type`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `wrish_runs`
--- --------------------------------------------------------
-
+-- Table: wrish_runs
 DROP TABLE IF EXISTS `wrish_runs`;
-
 CREATE TABLE `wrish_runs` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `user_id` int(11) NOT NULL,
@@ -7858,14 +7048,10 @@ CREATE TABLE `wrish_runs` (
   KEY `idx_wrish_runs_user` (`user_id`),
   KEY `idx_wrish_runs_session` (`session_id`),
   KEY `idx_wrish_runs_status` (`status`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `wrish_session_settings`
--- --------------------------------------------------------
-
+-- Table: wrish_session_settings
 DROP TABLE IF EXISTS `wrish_session_settings`;
-
 CREATE TABLE `wrish_session_settings` (
   `session_id` varchar(50) NOT NULL,
   `user_id` int(11) NOT NULL,
@@ -7876,16 +7062,15 @@ CREATE TABLE `wrish_session_settings` (
   `friction_intensity` varchar(20) DEFAULT 'medium',
   `context_extra` longtext DEFAULT NULL,
   `overwrite_done` tinyint(1) DEFAULT 0,
+  `model_override` varchar(100) DEFAULT NULL,
+  `generator_config_id` varchar(255) DEFAULT NULL,
+  `fallback_model` varchar(100) DEFAULT NULL,
   PRIMARY KEY (`session_id`),
   KEY `idx_wrish_session_settings_user` (`user_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `wrish_settings`
--- --------------------------------------------------------
-
+-- Table: wrish_settings
 DROP TABLE IF EXISTS `wrish_settings`;
-
 CREATE TABLE `wrish_settings` (
   `user_id` int(11) NOT NULL,
   `depth` varchar(50) DEFAULT 'standard' COMMENT 'brief|standard|deep',
@@ -7895,15 +7080,16 @@ CREATE TABLE `wrish_settings` (
   `friction_intensity` varchar(20) DEFAULT 'medium' COMMENT 'low|medium|high',
   `context_extra` longtext DEFAULT NULL,
   `draft_pool_entry` longtext DEFAULT NULL,
+  `model_override` varchar(100) DEFAULT NULL,
+  `mute_notifications` tinyint(1) DEFAULT 0,
+  `last_read_msg_id` int(11) DEFAULT 0,
+  `generator_config_id` varchar(255) DEFAULT NULL,
+  `fallback_model` varchar(100) DEFAULT NULL,
   PRIMARY KEY (`user_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `wroom_chat_sessions`
--- --------------------------------------------------------
-
+-- Table: wroom_chat_sessions
 DROP TABLE IF EXISTS `wroom_chat_sessions`;
-
 CREATE TABLE `wroom_chat_sessions` (
   `session_id` varchar(50) NOT NULL,
   `user_id` int(11) NOT NULL,
@@ -7913,12 +7099,8 @@ CREATE TABLE `wroom_chat_sessions` (
   KEY `idx_wroom_chats_user` (`user_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `wroom_chekhov`
--- --------------------------------------------------------
-
+-- Table: wroom_chekhov
 DROP TABLE IF EXISTS `wroom_chekhov`;
-
 CREATE TABLE `wroom_chekhov` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `user_id` int(11) NOT NULL,
@@ -7930,12 +7112,8 @@ CREATE TABLE `wroom_chekhov` (
   KEY `idx_wroom_chekhov_user` (`user_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `wroom_conversation`
--- --------------------------------------------------------
-
+-- Table: wroom_conversation
 DROP TABLE IF EXISTS `wroom_conversation`;
-
 CREATE TABLE `wroom_conversation` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `user_id` int(11) NOT NULL,
@@ -7948,14 +7126,10 @@ CREATE TABLE `wroom_conversation` (
   PRIMARY KEY (`id`),
   KEY `idx_wroom_conversation_user` (`user_id`),
   KEY `idx_wroom_conv_session` (`session_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `wroom_deltas`
--- --------------------------------------------------------
-
+-- Table: wroom_deltas
 DROP TABLE IF EXISTS `wroom_deltas`;
-
 CREATE TABLE `wroom_deltas` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `user_id` int(11) NOT NULL,
@@ -7968,14 +7142,10 @@ CREATE TABLE `wroom_deltas` (
   `created_at` timestamp NULL DEFAULT current_timestamp(),
   PRIMARY KEY (`id`),
   KEY `idx_wroom_deltas_user` (`user_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `wroom_settings`
--- --------------------------------------------------------
-
+-- Table: wroom_settings
 DROP TABLE IF EXISTS `wroom_settings`;
-
 CREATE TABLE `wroom_settings` (
   `user_id` int(11) NOT NULL,
   `model` varchar(100) DEFAULT NULL,
@@ -7995,12 +7165,8 @@ CREATE TABLE `wroom_settings` (
   PRIMARY KEY (`user_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `wroom_threads`
--- --------------------------------------------------------
-
+-- Table: wroom_threads
 DROP TABLE IF EXISTS `wroom_threads`;
-
 CREATE TABLE `wroom_threads` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `user_id` int(11) NOT NULL,
@@ -8017,14 +7183,10 @@ CREATE TABLE `wroom_threads` (
   `is_selected` tinyint(1) DEFAULT 0,
   PRIMARY KEY (`id`),
   KEY `idx_wroom_threads_user` (`user_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `wtf_runs`
--- --------------------------------------------------------
-
+-- Table: wtf_runs
 DROP TABLE IF EXISTS `wtf_runs`;
-
 CREATE TABLE `wtf_runs` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `user_id` int(11) NOT NULL,
@@ -8041,14 +7203,10 @@ CREATE TABLE `wtf_runs` (
   KEY `idx_wtf_runs_user` (`user_id`),
   KEY `idx_wtf_runs_workflow` (`workflow_id`),
   KEY `idx_wtf_runs_status` (`status`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `wtf_run_events`
--- --------------------------------------------------------
-
+-- Table: wtf_run_events
 DROP TABLE IF EXISTS `wtf_run_events`;
-
 CREATE TABLE `wtf_run_events` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `run_id` int(11) NOT NULL,
@@ -8063,14 +7221,10 @@ CREATE TABLE `wtf_run_events` (
   KEY `idx_wtf_run_events_run` (`run_id`),
   KEY `idx_wtf_run_events_step` (`step_id`),
   KEY `idx_wtf_run_events_user` (`user_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `wtf_run_steps`
--- --------------------------------------------------------
-
+-- Table: wtf_run_steps
 DROP TABLE IF EXISTS `wtf_run_steps`;
-
 CREATE TABLE `wtf_run_steps` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `run_id` int(11) NOT NULL,
@@ -8092,14 +7246,10 @@ CREATE TABLE `wtf_run_steps` (
   KEY `idx_wtf_run_steps_run` (`run_id`),
   KEY `idx_wtf_run_steps_user` (`user_id`),
   KEY `idx_wtf_run_steps_status` (`status`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- --------------------------------------------------------
--- Table: `wtf_workflows`
--- --------------------------------------------------------
-
+-- Table: wtf_workflows
 DROP TABLE IF EXISTS `wtf_workflows`;
-
 CREATE TABLE `wtf_workflows` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `user_id` int(11) NOT NULL,
@@ -8109,640 +7259,230 @@ CREATE TABLE `wtf_workflows` (
   `is_active` tinyint(1) NOT NULL DEFAULT 1,
   `created_at` timestamp NULL DEFAULT current_timestamp(),
   `updated_at` timestamp NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  `category` varchar(100) DEFAULT NULL,
   PRIMARY KEY (`id`),
   KEY `idx_wtf_workflows_user` (`user_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+-- ---- Foreign Key Constraints ----
+ALTER TABLE `backgrounds` ADD CONSTRAINT `fk_backgrounds_location` FOREIGN KEY (`location_id`) REFERENCES `locations` (`id`) ON DELETE SET NULL;
+ALTER TABLE `beap_beats` ADD CONSTRAINT `fk_beap_beats_session` FOREIGN KEY (`session_id`) REFERENCES `beap_sessions` (`id`) ON DELETE CASCADE;
+ALTER TABLE `cinemagics_2_sequences` ADD CONSTRAINT `fk_c2s_cinemagic` FOREIGN KEY (`cinemagic_id`) REFERENCES `cinemagics` (`id`) ON DELETE CASCADE;
+ALTER TABLE `cinemagics_2_sequences` ADD CONSTRAINT `fk_c2s_sequence` FOREIGN KEY (`sequence_id`) REFERENCES `narrative_sequences` (`id`) ON DELETE CASCADE;
+ALTER TABLE `clipboard_visibility` ADD CONSTRAINT `fk_cv_item` FOREIGN KEY (`clipboard_item_id`) REFERENCES `clipboard_items` (`id`) ON DELETE CASCADE;
+ALTER TABLE `content_elements` ADD CONSTRAINT `content_elements_ibfk_1` FOREIGN KEY (`page_id`) REFERENCES `pages` (`id`);
+ALTER TABLE `daw_project_files` ADD CONSTRAINT `fk_daw_project` FOREIGN KEY (`project_id`) REFERENCES `daw_projects` (`id`) ON DELETE CASCADE;
+ALTER TABLE `daw_shot_saves` ADD CONSTRAINT `fk_daw_shot_save_shot` FOREIGN KEY (`shot_id`) REFERENCES `editorial_shots` (`id`) ON DELETE CASCADE;
+ALTER TABLE `dict_lemma_2_dictionary` ADD CONSTRAINT `fk_dict_id` FOREIGN KEY (`dictionary_id`) REFERENCES `dict_dictionaries` (`id`) ON DELETE CASCADE;
+ALTER TABLE `dict_lemma_2_dictionary` ADD CONSTRAINT `fk_lemma_id` FOREIGN KEY (`lemma_id`) REFERENCES `dict_lemmas` (`id`) ON DELETE CASCADE;
+ALTER TABLE `dict_source_files` ADD CONSTRAINT `fk_source_dict_id` FOREIGN KEY (`dictionary_id`) REFERENCES `dict_dictionaries` (`id`) ON DELETE CASCADE;
+ALTER TABLE `export_flags` ADD CONSTRAINT `fk_export_scene_part` FOREIGN KEY (`scene_part_id`) REFERENCES `scene_parts` (`id`) ON DELETE CASCADE;
+ALTER TABLE `feedback_notes` ADD CONSTRAINT `fk_feedback_scene_part` FOREIGN KEY (`scene_part_id`) REFERENCES `scene_parts` (`id`) ON DELETE CASCADE;
+ALTER TABLE `frames_2_artifacts` ADD CONSTRAINT `fk_frames_artifacts_artifact` FOREIGN KEY (`to_id`) REFERENCES `artifacts` (`id`) ON DELETE CASCADE;
+ALTER TABLE `frames_2_generatives` ADD CONSTRAINT `fk_frames_generatives_generative` FOREIGN KEY (`to_id`) REFERENCES `generatives` (`id`) ON DELETE CASCADE;
+ALTER TABLE `frames_2_scene_parts` ADD CONSTRAINT `frames_2_scene_parts_ibfk_2` FOREIGN KEY (`to_id`) REFERENCES `scene_parts` (`id`) ON DELETE CASCADE;
+ALTER TABLE `frames_2_sketches` ADD CONSTRAINT `fk_frames_sketches_sketch` FOREIGN KEY (`to_id`) REFERENCES `sketches` (`id`) ON DELETE CASCADE;
+ALTER TABLE `frames_2_vehicles` ADD CONSTRAINT `fk_frames_2_vehicles_to` FOREIGN KEY (`to_id`) REFERENCES `vehicles` (`id`) ON DELETE CASCADE;
+ALTER TABLE `generator_config_to_display_area` ADD CONSTRAINT `fk_display_area` FOREIGN KEY (`display_area_id`) REFERENCES `generator_config_display_area` (`id`) ON DELETE CASCADE;
+ALTER TABLE `generator_config_to_display_area` ADD CONSTRAINT `fk_generator_config` FOREIGN KEY (`generator_config_id`) REFERENCES `generator_config` (`id`) ON DELETE CASCADE;
+ALTER TABLE `ideas` ADD CONSTRAINT `1` FOREIGN KEY (`cluster_id`) REFERENCES `idea_clusters` (`id`) ON DELETE SET NULL;
+ALTER TABLE `kg_edge_run_ai_edges` ADD CONSTRAINT `fk_kg_edge_run_ai_edges_run` FOREIGN KEY (`run_id`) REFERENCES `kg_edge_runs` (`id`) ON DELETE CASCADE;
+ALTER TABLE `kg_edge_run_candidates` ADD CONSTRAINT `fk_kg_edge_run_candidates_run` FOREIGN KEY (`run_id`) REFERENCES `kg_edge_runs` (`id`) ON DELETE CASCADE;
+ALTER TABLE `kg_edge_run_logs` ADD CONSTRAINT `fk_kg_edge_run_logs_run` FOREIGN KEY (`run_id`) REFERENCES `kg_edge_runs` (`id`) ON DELETE CASCADE;
+ALTER TABLE `kg_node_coordinates` ADD CONSTRAINT `fk_kg_node_coord` FOREIGN KEY (`node_id`) REFERENCES `kg_nodes` (`id`) ON DELETE CASCADE;
+ALTER TABLE `narrative_sequence_panel_configs` ADD CONSTRAINT `fk_nspc_narrative_sequence` FOREIGN KEY (`narrative_sequence_id`) REFERENCES `narrative_sequences` (`id`) ON DELETE SET NULL;
+ALTER TABLE `playlist_videos` ADD CONSTRAINT `fk_playlist` FOREIGN KEY (`playlist_id`) REFERENCES `video_playlists` (`id`) ON DELETE CASCADE;
+ALTER TABLE `playlist_videos` ADD CONSTRAINT `fk_video` FOREIGN KEY (`video_id`) REFERENCES `videos` (`id`) ON DELETE CASCADE;
+ALTER TABLE `plush_collections_2_stories` ADD CONSTRAINT `fk_plush_c2s_col` FOREIGN KEY (`collection_id`) REFERENCES `plush_collections` (`id`) ON DELETE CASCADE;
+ALTER TABLE `plush_collections_2_stories` ADD CONSTRAINT `fk_plush_c2s_story` FOREIGN KEY (`story_id`) REFERENCES `plush_stories` (`id`) ON DELETE CASCADE;
+ALTER TABLE `plush_highlight_blocks` ADD CONSTRAINT `fk_plush_blocks_scene` FOREIGN KEY (`scene_id`) REFERENCES `plush_scenes` (`id`) ON DELETE CASCADE;
+ALTER TABLE `plush_highlight_block_entities` ADD CONSTRAINT `fk_phbe_block` FOREIGN KEY (`block_id`) REFERENCES `plush_highlight_blocks` (`id`) ON DELETE CASCADE;
+ALTER TABLE `plush_highlight_groups` ADD CONSTRAINT `fk_plush_groups_scene` FOREIGN KEY (`scene_id`) REFERENCES `plush_scenes` (`id`) ON DELETE CASCADE;
+ALTER TABLE `plush_scenes` ADD CONSTRAINT `fk_plush_scenes_story` FOREIGN KEY (`story_id`) REFERENCES `plush_stories` (`id`) ON DELETE CASCADE;
+ALTER TABLE `plush_scene_dates` ADD CONSTRAINT `fk_pscd_scene` FOREIGN KEY (`scene_id`) REFERENCES `plush_scenes` (`id`) ON DELETE CASCADE;
+ALTER TABLE `plush_story_dates` ADD CONSTRAINT `fk_psd_story` FOREIGN KEY (`story_id`) REFERENCES `plush_stories` (`id`) ON DELETE CASCADE;
+ALTER TABLE `production_status` ADD CONSTRAINT `fk_prodstatus_scene_part` FOREIGN KEY (`scene_part_id`) REFERENCES `scene_parts` (`id`) ON DELETE CASCADE;
+ALTER TABLE `scenes` ADD CONSTRAINT `fk_scene_arc` FOREIGN KEY (`arc_id`) REFERENCES `story_arcs` (`id`) ON DELETE SET NULL;
+ALTER TABLE `scene_parts` ADD CONSTRAINT `fk_scene_parts_scene` FOREIGN KEY (`scene_id`) REFERENCES `scenes` (`id`) ON DELETE CASCADE;
+ALTER TABLE `scene_part_animas` ADD CONSTRAINT `fk_span_character_anima` FOREIGN KEY (`character_anima_id`) REFERENCES `animas` (`id`) ON DELETE CASCADE;
+ALTER TABLE `scene_part_animas` ADD CONSTRAINT `fk_span_scene_part` FOREIGN KEY (`scene_part_id`) REFERENCES `scene_parts` (`id`) ON DELETE CASCADE;
+ALTER TABLE `scene_part_artifacts` ADD CONSTRAINT `fk_spa_artifact` FOREIGN KEY (`artifact_id`) REFERENCES `artifacts` (`id`) ON DELETE CASCADE;
+ALTER TABLE `scene_part_artifacts` ADD CONSTRAINT `fk_spa_scene_part` FOREIGN KEY (`scene_part_id`) REFERENCES `scene_parts` (`id`) ON DELETE CASCADE;
+ALTER TABLE `scene_part_backgrounds` ADD CONSTRAINT `fk_spb_background` FOREIGN KEY (`background_id`) REFERENCES `backgrounds` (`id`) ON DELETE CASCADE;
+ALTER TABLE `scene_part_backgrounds` ADD CONSTRAINT `fk_spb_perspective` FOREIGN KEY (`perspective_id`) REFERENCES `perspectives` (`id`) ON DELETE CASCADE;
+ALTER TABLE `scene_part_tags` ADD CONSTRAINT `fk_spt_scene_part` FOREIGN KEY (`scene_part_id`) REFERENCES `scene_parts` (`id`) ON DELETE CASCADE;
+ALTER TABLE `scene_part_tags` ADD CONSTRAINT `fk_spt_tag` FOREIGN KEY (`tag_id`) REFERENCES `tags` (`id`) ON DELETE CASCADE;
+ALTER TABLE `scene_part_versions` ADD CONSTRAINT `fk_spv_scene_part` FOREIGN KEY (`scene_part_id`) REFERENCES `scene_parts` (`id`) ON DELETE CASCADE;
+ALTER TABLE `seopy_keyword_harvest_candidates` ADD CONSTRAINT `fk_seopy_keyword_harvest_candidates_run` FOREIGN KEY (`run_id`) REFERENCES `seopy_keyword_harvest_runs` (`id`) ON DELETE CASCADE;
+ALTER TABLE `seopy_keyword_harvest_queue` ADD CONSTRAINT `fk_seopy_keyword_harvest_queue_run` FOREIGN KEY (`run_id`) REFERENCES `seopy_keyword_harvest_runs` (`id`) ON DELETE CASCADE;
+ALTER TABLE `sketchmig_frame` ADD CONSTRAINT `fk_smig_frame_bundle` FOREIGN KEY (`bundle_id`) REFERENCES `sketchmig_bundle` (`id`) ON DELETE CASCADE;
+ALTER TABLE `sketchmig_sketch` ADD CONSTRAINT `fk_smig_sketch_bundle` FOREIGN KEY (`bundle_id`) REFERENCES `sketchmig_bundle` (`id`) ON DELETE CASCADE;
+ALTER TABLE `sketch_sequence_analysis` ADD CONSTRAINT `fk_ssa_sketch` FOREIGN KEY (`sketch_id`) REFERENCES `sketches` (`id`) ON DELETE CASCADE;
+ALTER TABLE `spawns` ADD CONSTRAINT `fk_spawns_spawn_type` FOREIGN KEY (`spawn_type_id`) REFERENCES `spawn_types` (`id`) ON DELETE SET NULL;
+ALTER TABLE `style_profile_axes` ADD CONSTRAINT `fk_spa_axis` FOREIGN KEY (`axis_id`) REFERENCES `design_axes` (`id`);
+ALTER TABLE `style_profile_axes` ADD CONSTRAINT `fk_spa_profile` FOREIGN KEY (`profile_id`) REFERENCES `style_profiles` (`id`) ON DELETE CASCADE;
+ALTER TABLE `task_execution_stats` ADD CONSTRAINT `task_execution_stats_ibfk_1` FOREIGN KEY (`task_id`) REFERENCES `scheduled_tasks` (`id`) ON DELETE CASCADE;
+ALTER TABLE `task_locks` ADD CONSTRAINT `task_locks_ibfk_1` FOREIGN KEY (`task_id`) REFERENCES `scheduled_tasks` (`id`) ON DELETE CASCADE;
+ALTER TABLE `task_locks` ADD CONSTRAINT `task_locks_ibfk_2` FOREIGN KEY (`run_id`) REFERENCES `task_runs` (`id`) ON DELETE SET NULL;
+ALTER TABLE `task_runs` ADD CONSTRAINT `task_runs_ibfk_1` FOREIGN KEY (`task_id`) REFERENCES `scheduled_tasks` (`id`) ON DELETE CASCADE;
+ALTER TABLE `task_runs` ADD CONSTRAINT `task_runs_ibfk_2` FOREIGN KEY (`lock_id`) REFERENCES `task_locks` (`id`) ON DELETE SET NULL;
+ALTER TABLE `task_wrappers` ADD CONSTRAINT `task_wrappers_ibfk_1` FOREIGN KEY (`task_id`) REFERENCES `scheduled_tasks` (`id`) ON DELETE CASCADE;
 
--- ========================================================
--- VIEWS (created after tables)
--- ========================================================
+-- ---- Views ----
+CREATE OR REPLACE VIEW `v_anima_activity` AS select `s`.`id` AS `scene_id`,`s`.`sequence` AS `scene_sequence`,`sp`.`id` AS `scene_part_id`,`sp`.`sequence` AS `part_sequence`,`a`.`id` AS `character_anima_id`,`ch`.`name` AS `character_name`,`a`.`name` AS `anima_name`,`span`.`action_type` AS `action_type`,`span`.`notes` AS `notes` from ((((`scenes` `s` join `scene_parts` `sp` on(`sp`.`scene_id` = `s`.`id`)) join `scene_part_animas` `span` on(`span`.`scene_part_id` = `sp`.`id`)) join `animas` `a` on(`a`.`id` = `span`.`character_anima_id`)) join `characters` `ch` on(`ch`.`id` = `a`.`character_id`)) order by `s`.`sequence`,`sp`.`sequence`,`ch`.`name`,`a`.`name`;
 
--- --------------------------------------------------------
--- View: `v_anima_activity`
--- --------------------------------------------------------
+CREATE OR REPLACE VIEW `v_artifact_usage` AS select `s`.`id` AS `scene_id`,`s`.`sequence` AS `scene_sequence`,`sp`.`id` AS `scene_part_id`,`sp`.`sequence` AS `part_sequence`,`a`.`id` AS `artifact_id`,`a`.`name` AS `artifact_name`,`a`.`type` AS `artifact_type`,`a`.`status` AS `artifact_status`,`spa`.`notes` AS `notes` from (((`scenes` `s` join `scene_parts` `sp` on(`sp`.`scene_id` = `s`.`id`)) join `scene_part_artifacts` `spa` on(`spa`.`scene_part_id` = `sp`.`id`)) join `artifacts` `a` on(`a`.`id` = `spa`.`artifact_id`)) order by `s`.`sequence`,`sp`.`sequence`,`a`.`name`;
 
-DROP VIEW IF EXISTS `v_anima_activity`;
+CREATE OR REPLACE VIEW `v_character_anima_pose_angle_combinations` AS select `c`.`id` AS `character_id`,`c`.`name` AS `character_name`,`p`.`id` AS `pose_id`,`p`.`name` AS `pose_name`,`ca`.`id` AS `angle_id`,`ca`.`name` AS `angle_name`,`cp`.`id` AS `perspective_id`,`cp`.`name` AS `perspective_name`,concat('((',ifnull(`p`.`description`,`p`.`name`),')), ','((',ifnull(`cp`.`description`,`cp`.`name`),')), ','((',ifnull(`ca`.`description`,`ca`.`name`),'))') AS `base_prompt`,concat('((',ifnull(`p`.`description`,`p`.`name`),')), ','((',ifnull(`cp`.`description`,`cp`.`name`),')), ','((',ifnull(`ca`.`description`,`ca`.`name`),')), ',ifnull(`c`.`description`,'')) AS `description` from (((`characters` `c` join `poses_anima` `p`) join `camera_angles` `ca`) join `camera_perspectives` `cp`);
 
-CREATE ALGORITHM=UNDEFINED SQL SECURITY DEFINER VIEW `v_anima_activity` AS select `s`.`id` AS `scene_id`,`s`.`sequence` AS `scene_sequence`,`sp`.`id` AS `scene_part_id`,`sp`.`sequence` AS `part_sequence`,`a`.`id` AS `character_anima_id`,`ch`.`name` AS `character_name`,`a`.`name` AS `anima_name`,`span`.`action_type` AS `action_type`,`span`.`notes` AS `notes` from ((((`scenes` `s` join `scene_parts` `sp` on(`sp`.`scene_id` = `s`.`id`)) join `scene_part_animas` `span` on(`span`.`scene_part_id` = `sp`.`id`)) join `animas` `a` on(`a`.`id` = `span`.`character_anima_id`)) join `characters` `ch` on(`ch`.`id` = `a`.`character_id`)) order by `s`.`sequence`,`sp`.`sequence`,`ch`.`name`,`a`.`name`;
+CREATE OR REPLACE VIEW `v_character_expression_angle_combinations` AS select `c`.`id` AS `character_id`,`c`.`name` AS `character_name`,`e`.`id` AS `expression_id`,`e`.`name` AS `expression_name`,`ca`.`id` AS `angle_id`,`ca`.`name` AS `angle_name`,`cp`.`id` AS `perspective_id`,`cp`.`name` AS `perspective_name`,concat('((',ifnull(`e`.`description`,`e`.`name`),')), ','((',ifnull(`cp`.`description`,`cp`.`name`),')), ','((',ifnull(`ca`.`description`,`ca`.`name`),'))') AS `base_prompt`,concat('((',ifnull(`e`.`description`,`e`.`name`),')), ','((',ifnull(`cp`.`description`,`cp`.`name`),')), ','((',ifnull(`ca`.`description`,`ca`.`name`),')), ',ifnull(`c`.`description`,'')) AS `description` from (((`characters` `c` join `anivoc_expressions` `e`) join `camera_angles` `ca`) join `camera_perspectives` `cp`);
 
--- --------------------------------------------------------
--- View: `v_artifact_usage`
--- --------------------------------------------------------
+CREATE OR REPLACE VIEW `v_character_pose_angle_combinations` AS select `c`.`id` AS `character_id`,`c`.`name` AS `character_name`,`p`.`id` AS `pose_id`,`p`.`name` AS `pose_name`,`ca`.`id` AS `angle_id`,`ca`.`name` AS `angle_name`,`cp`.`id` AS `perspective_id`,`cp`.`name` AS `perspective_name`,concat('((',ifnull(`p`.`description`,`p`.`name`),')), ','((',ifnull(`cp`.`description`,`cp`.`name`),')), ','((',ifnull(`ca`.`description`,`ca`.`name`),'))') AS `base_prompt`,concat('((',ifnull(`p`.`description`,`p`.`name`),')), ','((',ifnull(`cp`.`description`,`cp`.`name`),')), ','((',ifnull(`ca`.`description`,`ca`.`name`),')), ',ifnull(`c`.`description`,'')) AS `description` from (((`characters` `c` join `poses` `p`) join `camera_angles` `ca`) join `camera_perspectives` `cp`);
 
-DROP VIEW IF EXISTS `v_artifact_usage`;
+CREATE OR REPLACE VIEW `v_export_ready` AS select `s`.`id` AS `scene_id`,`s`.`title` AS `scene_title`,`sp`.`id` AS `scene_part_id`,`ef`.`export_type` AS `export_type`,`ef`.`last_exported_at` AS `last_exported_at` from ((`scenes` `s` join `scene_parts` `sp` on(`sp`.`scene_id` = `s`.`id`)) join `export_flags` `ef` on(`ef`.`scene_part_id` = `sp`.`id`)) where `ef`.`ready_for_export` = 1;
 
-CREATE ALGORITHM=UNDEFINED SQL SECURITY DEFINER VIEW `v_artifact_usage` AS select `s`.`id` AS `scene_id`,`s`.`sequence` AS `scene_sequence`,`sp`.`id` AS `scene_part_id`,`sp`.`sequence` AS `part_sequence`,`a`.`id` AS `artifact_id`,`a`.`name` AS `artifact_name`,`a`.`type` AS `artifact_type`,`a`.`status` AS `artifact_status`,`spa`.`notes` AS `notes` from (((`scenes` `s` join `scene_parts` `sp` on(`sp`.`scene_id` = `s`.`id`)) join `scene_part_artifacts` `spa` on(`spa`.`scene_part_id` = `sp`.`id`)) join `artifacts` `a` on(`a`.`id` = `spa`.`artifact_id`)) order by `s`.`sequence`,`sp`.`sequence`,`a`.`name`;
+CREATE OR REPLACE VIEW `v_gallery_animas` AS select `f`.`id` AS `frame_id`,`a`.`id` AS `entity_id`,`f`.`filename` AS `filename`,`f`.`prompt` AS `prompt`,`f`.`style` AS `style`,`a`.`id` AS `anima_id`,`a`.`name` AS `anima_name`,`a`.`traits` AS `traits`,`a`.`abilities` AS `abilities`,`c`.`id` AS `character_id`,`c`.`name` AS `character_name`,`c`.`role` AS `character_role`,_utf8mb4'animas' collate utf8mb4_general_ci AS `entity_type` from ((((`frames` `f` join `frames_2_animas` `m` on(`m`.`from_id` = `f`.`id`)) join `animas` `a` on(`a`.`id` = `m`.`to_id`)) left join `characters` `c` on(`c`.`id` = `a`.`character_id`)) join `styles` `s` on(`f`.`style_id` = `s`.`id`)) where `s`.`visible` = 1 order by `s`.`order`,`f`.`created_at` desc;
 
--- --------------------------------------------------------
--- View: `v_character_anima_pose_angle_combinations`
--- --------------------------------------------------------
+CREATE OR REPLACE VIEW `v_gallery_animatics` AS select `f`.`id` AS `frame_id`,`a`.`id` AS `entity_id`,`f`.`filename` AS `filename`,`f`.`prompt` AS `prompt`,`f`.`style` AS `style`,`a`.`name` AS `name`,`a`.`description` AS `description`,`f`.`map_run_id` AS `map_run_id`,`f`.`created_at` AS `created_at` from ((`frames` `f` join `frames_2_animatics` `fa` on(`f`.`id` = `fa`.`from_id`)) join `animatics` `a` on(`fa`.`to_id` = `a`.`id`)) order by `f`.`created_at` desc;
 
-DROP VIEW IF EXISTS `v_character_anima_pose_angle_combinations`;
+CREATE OR REPLACE VIEW `v_gallery_artifacts` AS select `f`.`id` AS `frame_id`,`a`.`id` AS `entity_id`,`f`.`filename` AS `filename`,`f`.`prompt` AS `prompt`,`f`.`style` AS `style`,`a`.`id` AS `artifact_id`,`a`.`name` AS `artifact_name`,`a`.`type` AS `artifact_type`,`a`.`status` AS `artifact_status` from (((`frames` `f` join `frames_2_artifacts` `m` on(`f`.`id` = `m`.`from_id`)) join `artifacts` `a` on(`m`.`to_id` = `a`.`id`)) join `styles` `s` on(`f`.`style_id` = `s`.`id`)) where `s`.`visible` = 1 order by `f`.`created_at` desc;
 
-CREATE ALGORITHM=UNDEFINED SQL SECURITY DEFINER VIEW `v_character_anima_pose_angle_combinations` AS select `c`.`id` AS `character_id`,`c`.`name` AS `character_name`,`p`.`id` AS `pose_id`,`p`.`name` AS `pose_name`,`ca`.`id` AS `angle_id`,`ca`.`name` AS `angle_name`,`cp`.`id` AS `perspective_id`,`cp`.`name` AS `perspective_name`,concat('((',ifnull(`p`.`description`,`p`.`name`),')), ','((',ifnull(`cp`.`description`,`cp`.`name`),')), ','((',ifnull(`ca`.`description`,`ca`.`name`),'))') AS `base_prompt`,concat('((',ifnull(`p`.`description`,`p`.`name`),')), ','((',ifnull(`cp`.`description`,`cp`.`name`),')), ','((',ifnull(`ca`.`description`,`ca`.`name`),')), ',ifnull(`c`.`description`,'')) AS `description` from (((`characters` `c` join `poses_anima` `p`) join `camera_angles` `ca`) join `camera_perspectives` `cp`);
+CREATE OR REPLACE VIEW `v_gallery_backgrounds` AS select `f`.`id` AS `frame_id`,`b`.`id` AS `entity_id`,`f`.`filename` AS `filename`,`f`.`prompt` AS `prompt`,`f`.`style` AS `style`,`b`.`id` AS `background_id`,`b`.`name` AS `background_name`,`b`.`type` AS `background_type`,`l`.`id` AS `location_id`,`l`.`name` AS `location_name`,_utf8mb4'backgrounds' collate utf8mb4_general_ci AS `entity_type` from ((((`frames` `f` join `frames_2_backgrounds` `m` on(`f`.`id` = `m`.`from_id`)) join `backgrounds` `b` on(`m`.`to_id` = `b`.`id`)) left join `locations` `l` on(`b`.`location_id` = `l`.`id`)) join `styles` `s` on(`f`.`style_id` = `s`.`id`)) where `s`.`visible` = 1 order by `f`.`created_at` desc;
 
--- --------------------------------------------------------
--- View: `v_character_expression_angle_combinations`
--- --------------------------------------------------------
+CREATE OR REPLACE VIEW `v_gallery_characters` AS select `f`.`id` AS `frame_id`,`f`.`map_run_id` AS `map_run_id`,`c`.`id` AS `entity_id`,`f`.`filename` AS `filename`,`f`.`prompt` AS `prompt`,`f`.`style` AS `style`,`c`.`id` AS `character_id`,`c`.`name` AS `character_name`,`c`.`role` AS `character_role`,_utf8mb4'characters' collate utf8mb4_general_ci AS `entity_type` from (((`frames` `f` join `frames_2_characters` `m` on(`f`.`id` = `m`.`from_id`)) join `characters` `c` on(`m`.`to_id` = `c`.`id`)) join `styles` `s` on(`f`.`style_id` = `s`.`id`)) where `s`.`visible` = 1 order by `s`.`order`,`f`.`created_at` desc;
 
-DROP VIEW IF EXISTS `v_character_expression_angle_combinations`;
+CREATE OR REPLACE VIEW `v_gallery_character_anima_poses` AS select `f`.`id` AS `frame_id`,`cap`.`id` AS `entity_id`,`f`.`filename` AS `filename`,`cap`.`description` AS `prompt`,`s`.`name` AS `style`,`cap`.`id` AS `character_pose_id`,`c`.`id` AS `character_id`,`c`.`name` AS `character_name`,`cap`.`pose_id` AS `pose_id`,`p`.`name` AS `pose_name`,`cap`.`angle_id` AS `angle_id`,`ca`.`name` AS `angle_name`,`cap`.`perspective_id` AS `perspective_id`,`cpe`.`name` AS `perspective_name` from (((((((`frames` `f` join `frames_2_character_anima_poses` `m` on(`f`.`id` = `m`.`from_id`)) join `character_anima_poses` `cap` on(`m`.`to_id` = `cap`.`id`)) join `characters` `c` on(`cap`.`character_id` = `c`.`id`)) join `poses_anima` `p` on(`cap`.`pose_id` = `p`.`id`)) join `camera_angles` `ca` on(`cap`.`angle_id` = `ca`.`id`)) left join `camera_perspectives` `cpe` on(`cap`.`perspective_id` = `cpe`.`id`)) join `styles` `s` on(`f`.`style_id` = `s`.`id`)) where `s`.`visible` = 1 order by `s`.`order`,`f`.`created_at` desc;
 
-CREATE ALGORITHM=UNDEFINED SQL SECURITY DEFINER VIEW `v_character_expression_angle_combinations` AS select `c`.`id` AS `character_id`,`c`.`name` AS `character_name`,`e`.`id` AS `expression_id`,`e`.`name` AS `expression_name`,`ca`.`id` AS `angle_id`,`ca`.`name` AS `angle_name`,`cp`.`id` AS `perspective_id`,`cp`.`name` AS `perspective_name`,concat('((',ifnull(`e`.`description`,`e`.`name`),')), ','((',ifnull(`cp`.`description`,`cp`.`name`),')), ','((',ifnull(`ca`.`description`,`ca`.`name`),'))') AS `base_prompt`,concat('((',ifnull(`e`.`description`,`e`.`name`),')), ','((',ifnull(`cp`.`description`,`cp`.`name`),')), ','((',ifnull(`ca`.`description`,`ca`.`name`),')), ',ifnull(`c`.`description`,'')) AS `description` from (((`characters` `c` join `anivoc_expressions` `e`) join `camera_angles` `ca`) join `camera_perspectives` `cp`);
+CREATE OR REPLACE VIEW `v_gallery_character_expressions` AS select `f`.`id` AS `frame_id`,`ce`.`id` AS `entity_id`,`f`.`filename` AS `filename`,`ce`.`description` AS `prompt`,`s`.`name` AS `style`,`ce`.`id` AS `character_expression_id`,`c`.`id` AS `character_id`,`c`.`name` AS `character_name`,`ce`.`expression_id` AS `expression_id`,`e`.`name` AS `expression_name`,`ce`.`angle_id` AS `angle_id`,`ca`.`name` AS `angle_name`,`ce`.`perspective_id` AS `perspective_id`,`cp`.`name` AS `perspective_name` from (((((((`frames` `f` join `frames_2_character_expressions` `m` on(`f`.`id` = `m`.`from_id`)) join `character_expressions` `ce` on(`m`.`to_id` = `ce`.`id`)) join `characters` `c` on(`ce`.`character_id` = `c`.`id`)) join `anivoc_expressions` `e` on(`ce`.`expression_id` = `e`.`id`)) join `camera_angles` `ca` on(`ce`.`angle_id` = `ca`.`id`)) join `camera_perspectives` `cp` on(`ce`.`perspective_id` = `cp`.`id`)) join `styles` `s` on(`f`.`style_id` = `s`.`id`)) where `s`.`visible` = 1 order by `s`.`order`,`f`.`created_at` desc;
 
--- --------------------------------------------------------
--- View: `v_character_pose_angle_combinations`
--- --------------------------------------------------------
+CREATE OR REPLACE VIEW `v_gallery_character_poses` AS select `f`.`id` AS `frame_id`,`cp`.`id` AS `entity_id`,`f`.`filename` AS `filename`,`cp`.`description` AS `prompt`,`s`.`name` AS `style`,`cp`.`id` AS `character_pose_id`,`c`.`id` AS `character_id`,`c`.`name` AS `character_name`,`cp`.`pose_id` AS `pose_id`,`p`.`name` AS `pose_name`,`cp`.`angle_id` AS `angle_id`,`ca`.`name` AS `angle_name`,`cp`.`perspective_id` AS `perspective_id`,`cpe`.`name` AS `perspective_name` from (((((((`frames` `f` join `frames_2_character_poses` `m` on(`f`.`id` = `m`.`from_id`)) join `character_poses` `cp` on(`m`.`to_id` = `cp`.`id`)) join `characters` `c` on(`cp`.`character_id` = `c`.`id`)) join `poses` `p` on(`cp`.`pose_id` = `p`.`id`)) join `camera_angles` `ca` on(`cp`.`angle_id` = `ca`.`id`)) left join `camera_perspectives` `cpe` on(`cp`.`perspective_id` = `cpe`.`id`)) join `styles` `s` on(`f`.`style_id` = `s`.`id`)) where `s`.`visible` = 1 order by `s`.`order`,`f`.`created_at` desc;
 
-DROP VIEW IF EXISTS `v_character_pose_angle_combinations`;
+CREATE OR REPLACE VIEW `v_gallery_composites` AS select `f`.`id` AS `frame_id`,`c`.`id` AS `entity_id`,`f`.`filename` AS `filename`,`f`.`prompt` AS `prompt`,`f`.`style` AS `style`,`c`.`id` AS `composite_id`,`c`.`name` AS `composite_name` from (((`frames` `f` join `frames_2_composites` `m` on(`f`.`id` = `m`.`from_id`)) join `composites` `c` on(`m`.`to_id` = `c`.`id`)) join `styles` `s` on(`f`.`style_id` = `s`.`id`)) where `s`.`visible` = 1 order by `f`.`created_at` desc;
 
-CREATE ALGORITHM=UNDEFINED SQL SECURITY DEFINER VIEW `v_character_pose_angle_combinations` AS select `c`.`id` AS `character_id`,`c`.`name` AS `character_name`,`p`.`id` AS `pose_id`,`p`.`name` AS `pose_name`,`ca`.`id` AS `angle_id`,`ca`.`name` AS `angle_name`,`cp`.`id` AS `perspective_id`,`cp`.`name` AS `perspective_name`,concat('((',ifnull(`p`.`description`,`p`.`name`),')), ','((',ifnull(`cp`.`description`,`cp`.`name`),')), ','((',ifnull(`ca`.`description`,`ca`.`name`),'))') AS `base_prompt`,concat('((',ifnull(`p`.`description`,`p`.`name`),')), ','((',ifnull(`cp`.`description`,`cp`.`name`),')), ','((',ifnull(`ca`.`description`,`ca`.`name`),')), ',ifnull(`c`.`description`,'')) AS `description` from (((`characters` `c` join `poses` `p`) join `camera_angles` `ca`) join `camera_perspectives` `cp`);
+CREATE OR REPLACE VIEW `v_gallery_controlnet_maps` AS select `f`.`id` AS `frame_id`,`c`.`id` AS `entity_id`,`f`.`filename` AS `filename`,`f`.`prompt` AS `prompt`,`f`.`style` AS `style`,`c`.`id` AS `map_id`,`c`.`name` AS `map_name` from ((`frames` `f` join `frames_2_controlnet_maps` `m` on(`f`.`id` = `m`.`from_id`)) join `controlnet_maps` `c` on(`m`.`to_id` = `c`.`id`)) where `f`.`map_run_id` = `c`.`active_map_run_id` order by `f`.`created_at` desc;
 
--- --------------------------------------------------------
--- View: `v_export_ready`
--- --------------------------------------------------------
+CREATE OR REPLACE VIEW `v_gallery_factions` AS select `f`.`id` AS `frame_id`,`f`.`map_run_id` AS `map_run_id`,`c`.`id` AS `entity_id`,`f`.`filename` AS `filename`,`f`.`prompt` AS `prompt`,`f`.`style` AS `style`,`c`.`id` AS `faction_id`,`c`.`name` AS `faction_name`,_utf8mb4'factions' collate utf8mb4_general_ci AS `entity_type` from (((`frames` `f` join `frames_2_factions` `m` on(`f`.`id` = `m`.`from_id`)) join `factions` `c` on(`m`.`to_id` = `c`.`id`)) join `styles` `s` on(`f`.`style_id` = `s`.`id`)) where `s`.`visible` = 1 order by `s`.`order`,`f`.`created_at` desc;
 
-DROP VIEW IF EXISTS `v_export_ready`;
+CREATE OR REPLACE VIEW `v_gallery_generatives` AS select `f`.`id` AS `frame_id`,`g`.`id` AS `entity_id`,`f`.`filename` AS `filename`,`f`.`prompt` AS `prompt`,`f`.`style` AS `style`,`g`.`id` AS `generative_id`,`g`.`name` AS `name`,`g`.`description` AS `description` from (((`frames` `f` join `frames_2_generatives` `m` on(`f`.`id` = `m`.`from_id`)) join `generatives` `g` on(`m`.`to_id` = `g`.`id`)) join `styles` `s` on(`f`.`style_id` = `s`.`id`)) where `s`.`visible` = 1 order by `f`.`created_at` desc;
 
-CREATE ALGORITHM=UNDEFINED SQL SECURITY DEFINER VIEW `v_export_ready` AS select `s`.`id` AS `scene_id`,`s`.`title` AS `scene_title`,`sp`.`id` AS `scene_part_id`,`ef`.`export_type` AS `export_type`,`ef`.`last_exported_at` AS `last_exported_at` from ((`scenes` `s` join `scene_parts` `sp` on(`sp`.`scene_id` = `s`.`id`)) join `export_flags` `ef` on(`ef`.`scene_part_id` = `sp`.`id`)) where `ef`.`ready_for_export` = 1;
+CREATE OR REPLACE VIEW `v_gallery_locations` AS select `f`.`id` AS `frame_id`,`l`.`id` AS `entity_id`,`f`.`filename` AS `filename`,`f`.`prompt` AS `prompt`,`f`.`style` AS `style`,`l`.`id` AS `location_id`,`l`.`name` AS `location_name`,`l`.`type` AS `location_type`,_utf8mb4'locations' collate utf8mb4_general_ci AS `entity_type` from (((`frames` `f` join `frames_2_locations` `m` on(`f`.`id` = `m`.`from_id`)) join `locations` `l` on(`m`.`to_id` = `l`.`id`)) join `styles` `s` on(`f`.`style_id` = `s`.`id`)) where `s`.`visible` = 1 order by `f`.`created_at` desc;
 
--- --------------------------------------------------------
--- View: `v_gallery_animas`
--- --------------------------------------------------------
+CREATE OR REPLACE VIEW `v_gallery_prompt_matrix_blueprints` AS select `f`.`id` AS `frame_id`,`f`.`filename` AS `filename`,`f`.`prompt` AS `prompt`,`f`.`style` AS `style`,`f`.`map_run_id` AS `map_run_id`,`b`.`id` AS `entity_id`,`b`.`name` AS `blueprint_name`,`b`.`entity_type` AS `blueprint_entity_type`,`b`.`entity_id` AS `blueprint_entity_id`,`b`.`description` AS `blueprint_description`,`b`.`matrix_id` AS `blueprint_matrix_id`,`b`.`matrix_additions_id` AS `blueprint_matrix_additions_id`,`b`.`active_map_run_id` AS `blueprint_active_map_run_id`,`b`.`state_id_active` AS `blueprint_state_id_active`,`b`.`regenerate_images` AS `blueprint_regenerate_images`,`b`.`img2img` AS `blueprint_img2img`,`b`.`cnmap` AS `blueprint_cnmap` from (((`frames` `f` join `frames_2_prompt_matrix_blueprints` `m` on(`f`.`id` = `m`.`from_id`)) join `prompt_matrix_blueprints` `b` on(`m`.`to_id` = `b`.`id`)) join `styles` `s` on(`f`.`style_id` = `s`.`id`)) where `s`.`visible` = 1;
 
-DROP VIEW IF EXISTS `v_gallery_animas`;
+CREATE OR REPLACE VIEW `v_gallery_scene_parts` AS select `f`.`id` AS `frame_id`,`sp`.`scene_part_id` AS `entity_id`,`f`.`filename` AS `filename`,`f`.`style` AS `style`,`sp`.`scene_part_id` AS `scene_part_id`,`sp`.`name` AS `scene_part_name`,`sp`.`description` AS `scene_part_description`,`sp`.`characters` AS `characters`,`sp`.`animas` AS `animas`,`sp`.`artifacts` AS `artifacts`,`sp`.`backgrounds` AS `backgrounds`,`sp`.`prompt` AS `prompt` from (((`frames` `f` join `frames_2_scene_parts` `m` on(`f`.`id` = `m`.`from_id`)) join (select `sp`.`id` AS `scene_part_id`,`sp`.`name` AS `name`,`sp`.`description` AS `description`,`sp`.`regenerate_images` AS `regenerate_images`,`sp`.`active_map_run_id` AS `active_map_run_id`,substr(group_concat(distinct concat(`c`.`name`,if(`spc`.`role_in_part` is not null,concat(' (',`spc`.`role_in_part`,')'),'')) separator ', '),1,500) AS `characters`,substr(group_concat(distinct concat(`a`.`name`,' (',`spa`.`action_type`,')') separator ', '),1,500) AS `animas`,substr(group_concat(distinct `ar`.`name` separator ', '),1,300) AS `artifacts`,substr(group_concat(distinct concat(`b`.`name`,if(`b`.`type` is not null,concat(' (',`b`.`type`,')'),'')) separator ', '),1,300) AS `backgrounds`,concat_ws('. ',coalesce(`sp`.`name`,''),coalesce(`sp`.`description`,''),'Characters: ',substr(group_concat(distinct concat(`c`.`name`,if(`spc`.`role_in_part` is not null,concat(' (',`spc`.`role_in_part`,')'),'')) separator ', '),1,500),'. Animas: ',substr(group_concat(distinct concat(`a`.`name`,' (',`spa`.`action_type`,')') separator ', '),1,500),'. Artifacts: ',substr(group_concat(distinct `ar`.`name` separator ', '),1,300),'. Backgrounds: ',substr(group_concat(distinct concat(`b`.`name`,if(`b`.`type` is not null,concat(' (',`b`.`type`,')'),'')) separator ', '),1,300)) AS `prompt` from ((((((((`scene_parts` `sp` left join `scene_part_characters` `spc` on(`spc`.`scene_part_id` = `sp`.`id`)) left join `characters` `c` on(`c`.`id` = `spc`.`character_id`)) left join `scene_part_animas` `spa` on(`spa`.`scene_part_id` = `sp`.`id`)) left join `animas` `a` on(`a`.`id` = `spa`.`character_anima_id`)) left join `scene_part_artifacts` `spa2` on(`spa2`.`scene_part_id` = `sp`.`id`)) left join `artifacts` `ar` on(`ar`.`id` = `spa2`.`artifact_id`)) left join `scene_part_backgrounds` `spb` on(`spb`.`perspective_id` = `sp`.`id`)) left join `backgrounds` `b` on(`b`.`id` = `spb`.`background_id`)) group by `sp`.`id`) `sp` on(`m`.`to_id` = `sp`.`scene_part_id`)) join `styles` `s` on(`f`.`style_id` = `s`.`id`)) where `s`.`visible` = 1 and `f`.`map_run_id` = `sp`.`active_map_run_id` order by `f`.`created_at` desc;
 
-CREATE ALGORITHM=UNDEFINED SQL SECURITY DEFINER VIEW `v_gallery_animas` AS select `f`.`id` AS `frame_id`,`a`.`id` AS `entity_id`,`f`.`filename` AS `filename`,`f`.`prompt` AS `prompt`,`f`.`style` AS `style`,`a`.`id` AS `anima_id`,`a`.`name` AS `anima_name`,`a`.`traits` AS `traits`,`a`.`abilities` AS `abilities`,`c`.`id` AS `character_id`,`c`.`name` AS `character_name`,`c`.`role` AS `character_role`,_utf8mb4'animas' collate utf8mb4_general_ci AS `entity_type` from ((((`frames` `f` join `frames_2_animas` `m` on(`m`.`from_id` = `f`.`id`)) join `animas` `a` on(`a`.`id` = `m`.`to_id`)) left join `characters` `c` on(`c`.`id` = `a`.`character_id`)) join `styles` `s` on(`f`.`style_id` = `s`.`id`)) where `s`.`visible` = 1 order by `s`.`order`,`f`.`created_at` desc;
+CREATE OR REPLACE VIEW `v_gallery_sketches` AS select `f`.`id` AS `frame_id`,`s`.`id` AS `entity_id`,`f`.`filename` AS `filename`,`f`.`prompt` AS `prompt`,`f`.`style` AS `style`,`s`.`id` AS `sketch_id`,`s`.`name` AS `name`,`s`.`description` AS `description`,`s`.`mood` AS `mood`,`f`.`map_run_id` AS `map_run_id` from (((`frames` `f` join `frames_2_sketches` `m` on(`f`.`id` = `m`.`from_id`)) join `sketches` `s` on(`m`.`to_id` = `s`.`id`)) join `styles` `st` on(`f`.`style_id` = `st`.`id`)) where `st`.`visible` = 1 order by `st`.`order`,`f`.`created_at` desc;
 
--- --------------------------------------------------------
--- View: `v_gallery_animatics`
--- --------------------------------------------------------
+CREATE OR REPLACE VIEW `v_gallery_spawns` AS select `f`.`id` AS `frame_id`,`s`.`id` AS `entity_id`,`f`.`filename` AS `filename`,`f`.`prompt` AS `prompt`,`f`.`style` AS `style`,`s`.`id` AS `spawn_id`,`s`.`name` AS `name`,`s`.`description` AS `description`,coalesce(`st`.`code`,`s`.`type`) AS `type`,`st`.`label` AS `type_label`,`st`.`id` AS `spawn_type_id` from (((`frames` `f` join `frames_2_spawns` `m` on(`f`.`id` = `m`.`from_id`)) join `spawns` `s` on(`m`.`to_id` = `s`.`id`)) left join `spawn_types` `st` on(`s`.`spawn_type_id` = `st`.`id`)) order by `f`.`created_at` desc;
 
-DROP VIEW IF EXISTS `v_gallery_animatics`;
+CREATE OR REPLACE VIEW `v_gallery_spawns_location` AS select `f`.`id` AS `frame_id`,`s`.`id` AS `entity_id`,`f`.`filename` AS `filename`,`f`.`prompt` AS `prompt`,`f`.`style` AS `style`,`s`.`id` AS `spawn_id`,`s`.`name` AS `name`,`s`.`description` AS `description`,`st`.`code` AS `type`,`st`.`label` AS `type_label` from (((`frames` `f` join `frames_2_spawns` `m` on(`f`.`id` = `m`.`from_id`)) join `spawns` `s` on(`m`.`to_id` = `s`.`id`)) join `spawn_types` `st` on(`s`.`spawn_type_id` = `st`.`id`)) where `st`.`code` = 'location' order by `f`.`created_at` desc;
 
-CREATE ALGORITHM=UNDEFINED SQL SECURITY DEFINER VIEW `v_gallery_animatics` AS select `f`.`id` AS `frame_id`,`a`.`id` AS `entity_id`,`f`.`filename` AS `filename`,`f`.`prompt` AS `prompt`,`f`.`style` AS `style`,`a`.`name` AS `name`,`a`.`description` AS `description`,`f`.`map_run_id` AS `map_run_id`,`f`.`created_at` AS `created_at` from ((`frames` `f` join `frames_2_animatics` `fa` on(`f`.`id` = `fa`.`from_id`)) join `animatics` `a` on(`fa`.`to_id` = `a`.`id`)) order by `f`.`created_at` desc;
+CREATE OR REPLACE VIEW `v_gallery_spawns_prop` AS select `f`.`id` AS `frame_id`,`s`.`id` AS `entity_id`,`f`.`filename` AS `filename`,`f`.`prompt` AS `prompt`,`f`.`style` AS `style`,`s`.`id` AS `spawn_id`,`s`.`name` AS `name`,`s`.`description` AS `description`,`st`.`code` AS `type`,`st`.`label` AS `type_label` from (((`frames` `f` join `frames_2_spawns` `m` on(`f`.`id` = `m`.`from_id`)) join `spawns` `s` on(`m`.`to_id` = `s`.`id`)) join `spawn_types` `st` on(`s`.`spawn_type_id` = `st`.`id`)) where `st`.`code` = 'prop' order by `f`.`created_at` desc;
 
--- --------------------------------------------------------
--- View: `v_gallery_artifacts`
--- --------------------------------------------------------
+CREATE OR REPLACE VIEW `v_gallery_spawns_reference` AS select `f`.`id` AS `frame_id`,`s`.`id` AS `entity_id`,`f`.`filename` AS `filename`,`f`.`prompt` AS `prompt`,`f`.`style` AS `style`,`s`.`id` AS `spawn_id`,`s`.`name` AS `name`,`s`.`description` AS `description`,`st`.`code` AS `type`,`st`.`label` AS `type_label` from (((`frames` `f` join `frames_2_spawns` `m` on(`f`.`id` = `m`.`from_id`)) join `spawns` `s` on(`m`.`to_id` = `s`.`id`)) join `spawn_types` `st` on(`s`.`spawn_type_id` = `st`.`id`)) where `st`.`code` = 'reference' order by `f`.`created_at` desc;
 
-DROP VIEW IF EXISTS `v_gallery_artifacts`;
+CREATE OR REPLACE VIEW `v_gallery_spawns_texture` AS select `f`.`id` AS `frame_id`,`s`.`id` AS `entity_id`,`f`.`filename` AS `filename`,`f`.`prompt` AS `prompt`,`f`.`style` AS `style`,`s`.`id` AS `spawn_id`,`s`.`name` AS `name`,`s`.`description` AS `description`,`st`.`code` AS `type`,`st`.`label` AS `type_label` from (((`frames` `f` join `frames_2_spawns` `m` on(`f`.`id` = `m`.`from_id`)) join `spawns` `s` on(`m`.`to_id` = `s`.`id`)) join `spawn_types` `st` on(`s`.`spawn_type_id` = `st`.`id`)) where `st`.`code` = 'texture' order by `f`.`created_at` desc;
 
-CREATE ALGORITHM=UNDEFINED SQL SECURITY DEFINER VIEW `v_gallery_artifacts` AS select `f`.`id` AS `frame_id`,`a`.`id` AS `entity_id`,`f`.`filename` AS `filename`,`f`.`prompt` AS `prompt`,`f`.`style` AS `style`,`a`.`id` AS `artifact_id`,`a`.`name` AS `artifact_name`,`a`.`type` AS `artifact_type`,`a`.`status` AS `artifact_status` from (((`frames` `f` join `frames_2_artifacts` `m` on(`f`.`id` = `m`.`from_id`)) join `artifacts` `a` on(`m`.`to_id` = `a`.`id`)) join `styles` `s` on(`f`.`style_id` = `s`.`id`)) where `s`.`visible` = 1 order by `f`.`created_at` desc;
+CREATE OR REPLACE VIEW `v_gallery_vehicles` AS select `f`.`id` AS `frame_id`,`v`.`id` AS `entity_id`,`f`.`filename` AS `filename`,`f`.`prompt` AS `prompt`,`f`.`style` AS `style`,`v`.`id` AS `vehicle_id`,`v`.`name` AS `vehicle_name`,`v`.`type` AS `vehicle_type`,`v`.`status` AS `vehicle_status` from (((`frames` `f` join `frames_2_vehicles` `m` on(`f`.`id` = `m`.`from_id`)) join `vehicles` `v` on(`m`.`to_id` = `v`.`id`)) join `styles` `s` on(`f`.`style_id` = `s`.`id`)) where `s`.`visible` = 1 order by `f`.`created_at` desc;
 
--- --------------------------------------------------------
--- View: `v_gallery_backgrounds`
--- --------------------------------------------------------
+CREATE OR REPLACE VIEW `v_gallery_wall_of_images` AS select _utf8mb4'animas' collate utf8mb4_general_ci AS `entity_type`,`v_gallery_animas`.`frame_id` AS `frame_id`,`v_gallery_animas`.`entity_id` AS `entity_id`,`v_gallery_animas`.`filename` AS `filename`,`v_gallery_animas`.`prompt` AS `prompt`,`v_gallery_animas`.`anima_name` AS `entity_name` from `v_gallery_animas` union all select _utf8mb4'artifacts' collate utf8mb4_general_ci AS `entity_type`,`v_gallery_artifacts`.`frame_id` AS `frame_id`,`v_gallery_artifacts`.`entity_id` AS `entity_id`,`v_gallery_artifacts`.`filename` AS `filename`,`v_gallery_artifacts`.`prompt` AS `prompt`,`v_gallery_artifacts`.`artifact_name` AS `entity_name` from `v_gallery_artifacts` union all select _utf8mb4'backgrounds' collate utf8mb4_general_ci AS `entity_type`,`v_gallery_backgrounds`.`frame_id` AS `frame_id`,`v_gallery_backgrounds`.`entity_id` AS `entity_id`,`v_gallery_backgrounds`.`filename` AS `filename`,`v_gallery_backgrounds`.`prompt` AS `prompt`,`v_gallery_backgrounds`.`background_name` AS `entity_name` from `v_gallery_backgrounds` union all select _utf8mb4'characters' collate utf8mb4_general_ci AS `entity_type`,`v_gallery_characters`.`frame_id` AS `frame_id`,`v_gallery_characters`.`entity_id` AS `entity_id`,`v_gallery_characters`.`filename` AS `filename`,`v_gallery_characters`.`prompt` AS `prompt`,`v_gallery_characters`.`character_name` AS `entity_name` from `v_gallery_characters` union all select _utf8mb4'composites' collate utf8mb4_general_ci AS `entity_type`,`v_gallery_composites`.`frame_id` AS `frame_id`,`v_gallery_composites`.`entity_id` AS `entity_id`,`v_gallery_composites`.`filename` AS `filename`,`v_gallery_composites`.`prompt` AS `prompt`,`v_gallery_composites`.`composite_name` AS `entity_name` from `v_gallery_composites` union all select _utf8mb4'generatives' collate utf8mb4_general_ci AS `entity_type`,`v_gallery_generatives`.`frame_id` AS `frame_id`,`v_gallery_generatives`.`entity_id` AS `entity_id`,`v_gallery_generatives`.`filename` AS `filename`,`v_gallery_generatives`.`prompt` AS `prompt`,`v_gallery_generatives`.`name` AS `entity_name` from `v_gallery_generatives` union all select _utf8mb4'locations' collate utf8mb4_general_ci AS `entity_type`,`v_gallery_locations`.`frame_id` AS `frame_id`,`v_gallery_locations`.`entity_id` AS `entity_id`,`v_gallery_locations`.`filename` AS `filename`,`v_gallery_locations`.`prompt` AS `prompt`,`v_gallery_locations`.`location_name` AS `entity_name` from `v_gallery_locations` union all select _utf8mb4'sketches' collate utf8mb4_general_ci AS `entity_type`,`v_gallery_sketches`.`frame_id` AS `frame_id`,`v_gallery_sketches`.`entity_id` AS `entity_id`,`v_gallery_sketches`.`filename` AS `filename`,`v_gallery_sketches`.`prompt` AS `prompt`,`v_gallery_sketches`.`name` AS `entity_name` from `v_gallery_sketches` union all select _utf8mb4'vehicles' collate utf8mb4_general_ci AS `entity_type`,`v_gallery_vehicles`.`frame_id` AS `frame_id`,`v_gallery_vehicles`.`entity_id` AS `entity_id`,`v_gallery_vehicles`.`filename` AS `filename`,`v_gallery_vehicles`.`prompt` AS `prompt`,`v_gallery_vehicles`.`vehicle_name` AS `entity_name` from `v_gallery_vehicles`;
 
-DROP VIEW IF EXISTS `v_gallery_backgrounds`;
+CREATE OR REPLACE VIEW `v_map_runs_animas` AS select distinct `mr`.`id` AS `id`,`mr`.`created_at` AS `created_at`,`mr`.`note` AS `note`,`m`.`to_id` AS `entity_id`,case when `mr`.`id` = `a`.`active_map_run_id` then 1 else 0 end AS `is_active` from (((`map_runs` `mr` join `frames` `f` on(`f`.`map_run_id` = `mr`.`id`)) join `frames_2_animas` `m` on(`f`.`id` = `m`.`from_id`)) join `animas` `a` on(`a`.`id` = `m`.`to_id`)) where `mr`.`entity_type` = 'animas';
 
-CREATE ALGORITHM=UNDEFINED SQL SECURITY DEFINER VIEW `v_gallery_backgrounds` AS select `f`.`id` AS `frame_id`,`b`.`id` AS `entity_id`,`f`.`filename` AS `filename`,`f`.`prompt` AS `prompt`,`f`.`style` AS `style`,`b`.`id` AS `background_id`,`b`.`name` AS `background_name`,`b`.`type` AS `background_type`,`l`.`id` AS `location_id`,`l`.`name` AS `location_name`,_utf8mb4'backgrounds' collate utf8mb4_general_ci AS `entity_type` from ((((`frames` `f` join `frames_2_backgrounds` `m` on(`f`.`id` = `m`.`from_id`)) join `backgrounds` `b` on(`m`.`to_id` = `b`.`id`)) left join `locations` `l` on(`b`.`location_id` = `l`.`id`)) join `styles` `s` on(`f`.`style_id` = `s`.`id`)) where `s`.`visible` = 1 order by `f`.`created_at` desc;
+CREATE OR REPLACE VIEW `v_map_runs_artifacts` AS select distinct `mr`.`id` AS `id`,`mr`.`created_at` AS `created_at`,`mr`.`note` AS `note`,`m`.`to_id` AS `entity_id`,case when `mr`.`id` = `ar`.`active_map_run_id` then 1 else 0 end AS `is_active` from (((`map_runs` `mr` join `frames` `f` on(`f`.`map_run_id` = `mr`.`id`)) join `frames_2_artifacts` `m` on(`f`.`id` = `m`.`from_id`)) join `artifacts` `ar` on(`ar`.`id` = `m`.`to_id`)) where `mr`.`entity_type` = 'artifacts';
 
--- --------------------------------------------------------
--- View: `v_gallery_characters`
--- --------------------------------------------------------
+CREATE OR REPLACE VIEW `v_map_runs_audio_ambiences` AS select distinct `mr`.`id` AS `id`,`mr`.`created_at` AS `created_at`,`mr`.`note` AS `note`,`m`.`to_id` AS `entity_id`,case when `mr`.`id` = `e`.`active_map_run_id` then 1 else 0 end AS `is_active` from (((`map_runs` `mr` join `audios` `a` on(`a`.`map_run_id` = `mr`.`id`)) join `audios_2_audio_ambiences` `m` on(`a`.`id` = `m`.`from_id`)) join `audio_ambiences` `e` on(`m`.`to_id` = `e`.`id`)) where `mr`.`entity_type` = 'audio_ambiences';
 
-DROP VIEW IF EXISTS `v_gallery_characters`;
+CREATE OR REPLACE VIEW `v_map_runs_audio_cues` AS select distinct `mr`.`id` AS `id`,`mr`.`created_at` AS `created_at`,`mr`.`note` AS `note`,`m`.`to_id` AS `entity_id`,case when `mr`.`id` = `e`.`active_map_run_id` then 1 else 0 end AS `is_active` from (((`map_runs` `mr` join `audios` `a` on(`a`.`map_run_id` = `mr`.`id`)) join `audios_2_audio_cues` `m` on(`a`.`id` = `m`.`from_id`)) join `audio_cues` `e` on(`m`.`to_id` = `e`.`id`)) where `mr`.`entity_type` = 'audio_cues';
 
-CREATE ALGORITHM=UNDEFINED SQL SECURITY DEFINER VIEW `v_gallery_characters` AS select `f`.`id` AS `frame_id`,`f`.`map_run_id` AS `map_run_id`,`c`.`id` AS `entity_id`,`f`.`filename` AS `filename`,`f`.`prompt` AS `prompt`,`f`.`style` AS `style`,`c`.`id` AS `character_id`,`c`.`name` AS `character_name`,`c`.`role` AS `character_role`,_utf8mb4'characters' collate utf8mb4_general_ci AS `entity_type` from (((`frames` `f` join `frames_2_characters` `m` on(`f`.`id` = `m`.`from_id`)) join `characters` `c` on(`m`.`to_id` = `c`.`id`)) join `styles` `s` on(`f`.`style_id` = `s`.`id`)) where `s`.`visible` = 1 order by `s`.`order`,`f`.`created_at` desc;
+CREATE OR REPLACE VIEW `v_map_runs_audio_dialogue_lines` AS select distinct `mr`.`id` AS `id`,`mr`.`created_at` AS `created_at`,`mr`.`note` AS `note`,`m`.`to_id` AS `entity_id`,case when `mr`.`id` = `adl`.`active_map_run_id` then 1 else 0 end AS `is_active` from (((`map_runs` `mr` join `audios` `a` on(`a`.`map_run_id` = `mr`.`id`)) join `audios_2_audio_dialogue_lines` `m` on(`a`.`id` = `m`.`from_id`)) join `audio_dialogue_lines` `adl` on(`adl`.`id` = `m`.`to_id`)) where `mr`.`entity_type` = 'audio_dialogue_lines';
 
--- --------------------------------------------------------
--- View: `v_gallery_character_anima_poses`
--- --------------------------------------------------------
+CREATE OR REPLACE VIEW `v_map_runs_audio_foleys` AS select distinct `mr`.`id` AS `id`,`mr`.`created_at` AS `created_at`,`mr`.`note` AS `note`,`m`.`to_id` AS `entity_id`,case when `mr`.`id` = `e`.`active_map_run_id` then 1 else 0 end AS `is_active` from (((`map_runs` `mr` join `audios` `a` on(`a`.`map_run_id` = `mr`.`id`)) join `audios_2_audio_foleys` `m` on(`a`.`id` = `m`.`from_id`)) join `audio_foleys` `e` on(`m`.`to_id` = `e`.`id`)) where `mr`.`entity_type` = 'audio_foleys';
 
-DROP VIEW IF EXISTS `v_gallery_character_anima_poses`;
+CREATE OR REPLACE VIEW `v_map_runs_audio_fxsounds` AS select distinct `mr`.`id` AS `id`,`mr`.`created_at` AS `created_at`,`mr`.`note` AS `note`,`m`.`to_id` AS `entity_id`,case when `mr`.`id` = `e`.`active_map_run_id` then 1 else 0 end AS `is_active` from (((`map_runs` `mr` join `audios` `a` on(`a`.`map_run_id` = `mr`.`id`)) join `audios_2_audio_fxsounds` `m` on(`a`.`id` = `m`.`from_id`)) join `audio_fxsounds` `e` on(`m`.`to_id` = `e`.`id`)) where `mr`.`entity_type` = 'audio_fxsounds';
 
-CREATE ALGORITHM=UNDEFINED SQL SECURITY DEFINER VIEW `v_gallery_character_anima_poses` AS select `f`.`id` AS `frame_id`,`cap`.`id` AS `entity_id`,`f`.`filename` AS `filename`,`cap`.`description` AS `prompt`,`s`.`name` AS `style`,`cap`.`id` AS `character_pose_id`,`c`.`id` AS `character_id`,`c`.`name` AS `character_name`,`cap`.`pose_id` AS `pose_id`,`p`.`name` AS `pose_name`,`cap`.`angle_id` AS `angle_id`,`ca`.`name` AS `angle_name`,`cap`.`perspective_id` AS `perspective_id`,`cpe`.`name` AS `perspective_name` from (((((((`frames` `f` join `frames_2_character_anima_poses` `m` on(`f`.`id` = `m`.`from_id`)) join `character_anima_poses` `cap` on(`m`.`to_id` = `cap`.`id`)) join `characters` `c` on(`cap`.`character_id` = `c`.`id`)) join `poses_anima` `p` on(`cap`.`pose_id` = `p`.`id`)) join `camera_angles` `ca` on(`cap`.`angle_id` = `ca`.`id`)) left join `camera_perspectives` `cpe` on(`cap`.`perspective_id` = `cpe`.`id`)) join `styles` `s` on(`f`.`style_id` = `s`.`id`)) where `s`.`visible` = 1 order by `s`.`order`,`f`.`created_at` desc;
+CREATE OR REPLACE VIEW `v_map_runs_audio_themes` AS select distinct `mr`.`id` AS `id`,`mr`.`created_at` AS `created_at`,`mr`.`note` AS `note`,`m`.`to_id` AS `entity_id`,case when `mr`.`id` = `e`.`active_map_run_id` then 1 else 0 end AS `is_active` from (((`map_runs` `mr` join `audios` `a` on(`a`.`map_run_id` = `mr`.`id`)) join `audios_2_audio_themes` `m` on(`a`.`id` = `m`.`from_id`)) join `audio_themes` `e` on(`m`.`to_id` = `e`.`id`)) where `mr`.`entity_type` = 'audio_themes';
 
--- --------------------------------------------------------
--- View: `v_gallery_character_expressions`
--- --------------------------------------------------------
+CREATE OR REPLACE VIEW `v_map_runs_backgrounds` AS select distinct `mr`.`id` AS `id`,`mr`.`created_at` AS `created_at`,`mr`.`note` AS `note`,`m`.`to_id` AS `entity_id`,case when `mr`.`id` = `b`.`active_map_run_id` then 1 else 0 end AS `is_active` from (((`map_runs` `mr` join `frames` `f` on(`f`.`map_run_id` = `mr`.`id`)) join `frames_2_backgrounds` `m` on(`f`.`id` = `m`.`from_id`)) join `backgrounds` `b` on(`b`.`id` = `m`.`to_id`)) where `mr`.`entity_type` = 'backgrounds';
 
-DROP VIEW IF EXISTS `v_gallery_character_expressions`;
+CREATE OR REPLACE VIEW `v_map_runs_characters` AS select distinct `mr`.`id` AS `id`,`mr`.`created_at` AS `created_at`,`mr`.`note` AS `note`,`m`.`to_id` AS `entity_id`,case when `mr`.`id` = `c`.`active_map_run_id` then 1 else 0 end AS `is_active` from (((`map_runs` `mr` join `frames` `f` on(`f`.`map_run_id` = `mr`.`id`)) join `frames_2_characters` `m` on(`f`.`id` = `m`.`from_id`)) join `characters` `c` on(`c`.`id` = `m`.`to_id`)) where `mr`.`entity_type` = 'characters';
 
-CREATE ALGORITHM=UNDEFINED SQL SECURITY DEFINER VIEW `v_gallery_character_expressions` AS select `f`.`id` AS `frame_id`,`ce`.`id` AS `entity_id`,`f`.`filename` AS `filename`,`ce`.`description` AS `prompt`,`s`.`name` AS `style`,`ce`.`id` AS `character_expression_id`,`c`.`id` AS `character_id`,`c`.`name` AS `character_name`,`ce`.`expression_id` AS `expression_id`,`e`.`name` AS `expression_name`,`ce`.`angle_id` AS `angle_id`,`ca`.`name` AS `angle_name`,`ce`.`perspective_id` AS `perspective_id`,`cp`.`name` AS `perspective_name` from (((((((`frames` `f` join `frames_2_character_expressions` `m` on(`f`.`id` = `m`.`from_id`)) join `character_expressions` `ce` on(`m`.`to_id` = `ce`.`id`)) join `characters` `c` on(`ce`.`character_id` = `c`.`id`)) join `anivoc_expressions` `e` on(`ce`.`expression_id` = `e`.`id`)) join `camera_angles` `ca` on(`ce`.`angle_id` = `ca`.`id`)) join `camera_perspectives` `cp` on(`ce`.`perspective_id` = `cp`.`id`)) join `styles` `s` on(`f`.`style_id` = `s`.`id`)) where `s`.`visible` = 1 order by `s`.`order`,`f`.`created_at` desc;
+CREATE OR REPLACE VIEW `v_map_runs_character_anima_poses` AS select distinct `mr`.`id` AS `id`,`mr`.`created_at` AS `created_at`,`mr`.`note` AS `note`,`m`.`to_id` AS `entity_id`,case when `mr`.`id` = `cap`.`active_map_run_id` then 1 else 0 end AS `is_active` from (((`map_runs` `mr` join `frames` `f` on(`f`.`map_run_id` = `mr`.`id`)) join `frames_2_character_anima_poses` `m` on(`f`.`id` = `m`.`from_id`)) join `character_anima_poses` `cap` on(`cap`.`id` = `m`.`to_id`)) where `mr`.`entity_type` = 'character_anima_poses';
 
--- --------------------------------------------------------
--- View: `v_gallery_character_poses`
--- --------------------------------------------------------
+CREATE OR REPLACE VIEW `v_map_runs_character_expressions` AS select distinct `mr`.`id` AS `id`,`mr`.`created_at` AS `created_at`,`mr`.`note` AS `note`,`m`.`to_id` AS `entity_id`,case when `mr`.`id` = `ce`.`active_map_run_id` then 1 else 0 end AS `is_active` from (((`map_runs` `mr` join `frames` `f` on(`f`.`map_run_id` = `mr`.`id`)) join `frames_2_character_expressions` `m` on(`f`.`id` = `m`.`from_id`)) join `character_expressions` `ce` on(`ce`.`id` = `m`.`to_id`)) where `mr`.`entity_type` = 'character_expressions';
 
-DROP VIEW IF EXISTS `v_gallery_character_poses`;
+CREATE OR REPLACE VIEW `v_map_runs_character_poses` AS select distinct `mr`.`id` AS `id`,`mr`.`created_at` AS `created_at`,`mr`.`note` AS `note`,`m`.`to_id` AS `entity_id`,case when `mr`.`id` = `cp`.`active_map_run_id` then 1 else 0 end AS `is_active` from (((`map_runs` `mr` join `frames` `f` on(`f`.`map_run_id` = `mr`.`id`)) join `frames_2_character_poses` `m` on(`f`.`id` = `m`.`from_id`)) join `character_poses` `cp` on(`cp`.`id` = `m`.`to_id`)) where `mr`.`entity_type` = 'character_poses';
 
-CREATE ALGORITHM=UNDEFINED SQL SECURITY DEFINER VIEW `v_gallery_character_poses` AS select `f`.`id` AS `frame_id`,`cp`.`id` AS `entity_id`,`f`.`filename` AS `filename`,`cp`.`description` AS `prompt`,`s`.`name` AS `style`,`cp`.`id` AS `character_pose_id`,`c`.`id` AS `character_id`,`c`.`name` AS `character_name`,`cp`.`pose_id` AS `pose_id`,`p`.`name` AS `pose_name`,`cp`.`angle_id` AS `angle_id`,`ca`.`name` AS `angle_name`,`cp`.`perspective_id` AS `perspective_id`,`cpe`.`name` AS `perspective_name` from (((((((`frames` `f` join `frames_2_character_poses` `m` on(`f`.`id` = `m`.`from_id`)) join `character_poses` `cp` on(`m`.`to_id` = `cp`.`id`)) join `characters` `c` on(`cp`.`character_id` = `c`.`id`)) join `poses` `p` on(`cp`.`pose_id` = `p`.`id`)) join `camera_angles` `ca` on(`cp`.`angle_id` = `ca`.`id`)) left join `camera_perspectives` `cpe` on(`cp`.`perspective_id` = `cpe`.`id`)) join `styles` `s` on(`f`.`style_id` = `s`.`id`)) where `s`.`visible` = 1 order by `s`.`order`,`f`.`created_at` desc;
+CREATE OR REPLACE VIEW `v_map_runs_composites` AS select distinct `mr`.`id` AS `id`,`mr`.`created_at` AS `created_at`,`mr`.`note` AS `note`,`m`.`to_id` AS `entity_id`,case when `mr`.`id` = `c`.`active_map_run_id` then 1 else 0 end AS `is_active` from (((`map_runs` `mr` join `frames` `f` on(`f`.`map_run_id` = `mr`.`id`)) join `frames_2_composites` `m` on(`f`.`id` = `m`.`from_id`)) join `composites` `c` on(`c`.`id` = `m`.`to_id`)) where `mr`.`entity_type` = 'composites';
 
--- --------------------------------------------------------
--- View: `v_gallery_composites`
--- --------------------------------------------------------
+CREATE OR REPLACE VIEW `v_map_runs_controlnet_maps` AS select distinct `mr`.`id` AS `id`,`mr`.`created_at` AS `created_at`,`mr`.`note` AS `note`,`m`.`to_id` AS `entity_id`,case when `mr`.`id` = `c`.`active_map_run_id` then 1 else 0 end AS `is_active` from (((`map_runs` `mr` join `frames` `f` on(`f`.`map_run_id` = `mr`.`id`)) join `frames_2_controlnet_maps` `m` on(`f`.`id` = `m`.`from_id`)) join `controlnet_maps` `c` on(`c`.`id` = `m`.`to_id`)) where `mr`.`entity_type` = 'controlnet_maps';
 
-DROP VIEW IF EXISTS `v_gallery_composites`;
+CREATE OR REPLACE VIEW `v_map_runs_factions` AS select distinct `mr`.`id` AS `id`,`mr`.`created_at` AS `created_at`,`mr`.`note` AS `note`,`m`.`to_id` AS `entity_id`,case when `mr`.`id` = `c`.`active_map_run_id` then 1 else 0 end AS `is_active` from (((`map_runs` `mr` join `frames` `f` on(`f`.`map_run_id` = `mr`.`id`)) join `frames_2_factions` `m` on(`f`.`id` = `m`.`from_id`)) join `factions` `c` on(`c`.`id` = `m`.`to_id`)) where `mr`.`entity_type` = 'factions';
 
-CREATE ALGORITHM=UNDEFINED SQL SECURITY DEFINER VIEW `v_gallery_composites` AS select `f`.`id` AS `frame_id`,`c`.`id` AS `entity_id`,`f`.`filename` AS `filename`,`f`.`prompt` AS `prompt`,`f`.`style` AS `style`,`c`.`id` AS `composite_id`,`c`.`name` AS `composite_name` from (((`frames` `f` join `frames_2_composites` `m` on(`f`.`id` = `m`.`from_id`)) join `composites` `c` on(`m`.`to_id` = `c`.`id`)) join `styles` `s` on(`f`.`style_id` = `s`.`id`)) where `s`.`visible` = 1 order by `f`.`created_at` desc;
+CREATE OR REPLACE VIEW `v_map_runs_generatives` AS select distinct `mr`.`id` AS `id`,`mr`.`created_at` AS `created_at`,`mr`.`note` AS `note`,`m`.`to_id` AS `entity_id`,case when `mr`.`id` = `g`.`active_map_run_id` then 1 else 0 end AS `is_active` from (((`map_runs` `mr` join `frames` `f` on(`f`.`map_run_id` = `mr`.`id`)) join `frames_2_generatives` `m` on(`f`.`id` = `m`.`from_id`)) join `generatives` `g` on(`g`.`id` = `m`.`to_id`)) where `mr`.`entity_type` = 'generatives';
 
--- --------------------------------------------------------
--- View: `v_gallery_controlnet_maps`
--- --------------------------------------------------------
+CREATE OR REPLACE VIEW `v_map_runs_locations` AS select distinct `mr`.`id` AS `id`,`mr`.`created_at` AS `created_at`,`mr`.`note` AS `note`,`m`.`to_id` AS `entity_id`,case when `mr`.`id` = `l`.`active_map_run_id` then 1 else 0 end AS `is_active` from (((`map_runs` `mr` join `frames` `f` on(`f`.`map_run_id` = `mr`.`id`)) join `frames_2_locations` `m` on(`f`.`id` = `m`.`from_id`)) join `locations` `l` on(`l`.`id` = `m`.`to_id`)) where `mr`.`entity_type` = 'locations';
 
-DROP VIEW IF EXISTS `v_gallery_controlnet_maps`;
+CREATE OR REPLACE VIEW `v_map_runs_prompt_matrix_blueprints` AS select distinct `mr`.`id` AS `id`,`mr`.`created_at` AS `created_at`,`mr`.`note` AS `note`,`m`.`to_id` AS `entity_id`,case when `mr`.`id` = `b`.`active_map_run_id` then 1 else 0 end AS `is_active` from (((`map_runs` `mr` join `frames` `f` on(`f`.`map_run_id` = `mr`.`id`)) join `frames_2_prompt_matrix_blueprints` `m` on(`f`.`id` = `m`.`from_id`)) join `prompt_matrix_blueprints` `b` on(`b`.`id` = `m`.`to_id`)) where `mr`.`entity_type` = 'prompt_matrix_blueprints';
 
-CREATE ALGORITHM=UNDEFINED SQL SECURITY DEFINER VIEW `v_gallery_controlnet_maps` AS select `f`.`id` AS `frame_id`,`c`.`id` AS `entity_id`,`f`.`filename` AS `filename`,`f`.`prompt` AS `prompt`,`f`.`style` AS `style`,`c`.`id` AS `map_id`,`c`.`name` AS `map_name` from ((`frames` `f` join `frames_2_controlnet_maps` `m` on(`f`.`id` = `m`.`from_id`)) join `controlnet_maps` `c` on(`m`.`to_id` = `c`.`id`)) where `f`.`map_run_id` = `c`.`active_map_run_id` order by `f`.`created_at` desc;
+CREATE OR REPLACE VIEW `v_map_runs_scene_parts` AS select distinct `mr`.`id` AS `id`,`mr`.`created_at` AS `created_at`,`mr`.`note` AS `note`,`f2sp`.`to_id` AS `entity_id`,case when `mr`.`id` = `sp`.`active_map_run_id` then 1 else 0 end AS `is_active` from (((`map_runs` `mr` join `frames` `f` on(`f`.`map_run_id` = `mr`.`id`)) join `frames_2_scene_parts` `f2sp` on(`f2sp`.`from_id` = `f`.`id`)) join `scene_parts` `sp` on(`sp`.`id` = `f2sp`.`to_id`)) where `mr`.`entity_type` = 'scene_parts';
 
--- --------------------------------------------------------
--- View: `v_gallery_factions`
--- --------------------------------------------------------
+CREATE OR REPLACE VIEW `v_map_runs_sketches` AS select distinct `mr`.`id` AS `id`,`mr`.`created_at` AS `created_at`,`mr`.`note` AS `note`,`m`.`to_id` AS `entity_id`,case when `mr`.`id` = `s`.`active_map_run_id` then 1 else 0 end AS `is_active` from (((`map_runs` `mr` join `frames` `f` on(`f`.`map_run_id` = `mr`.`id`)) join `frames_2_sketches` `m` on(`f`.`id` = `m`.`from_id`)) join `sketches` `s` on(`s`.`id` = `m`.`to_id`)) where `mr`.`entity_type` = 'sketches';
 
-DROP VIEW IF EXISTS `v_gallery_factions`;
+CREATE OR REPLACE VIEW `v_map_runs_vehicles` AS select distinct `mr`.`id` AS `id`,`mr`.`created_at` AS `created_at`,`mr`.`note` AS `note`,`m`.`to_id` AS `entity_id`,case when `mr`.`id` = `v`.`active_map_run_id` then 1 else 0 end AS `is_active` from (((`map_runs` `mr` join `frames` `f` on(`f`.`map_run_id` = `mr`.`id`)) join `frames_2_vehicles` `m` on(`f`.`id` = `m`.`from_id`)) join `vehicles` `v` on(`v`.`id` = `m`.`to_id`)) where `mr`.`entity_type` = 'vehicles';
 
-CREATE ALGORITHM=UNDEFINED SQL SECURITY DEFINER VIEW `v_gallery_factions` AS select `f`.`id` AS `frame_id`,`f`.`map_run_id` AS `map_run_id`,`c`.`id` AS `entity_id`,`f`.`filename` AS `filename`,`f`.`prompt` AS `prompt`,`f`.`style` AS `style`,`c`.`id` AS `faction_id`,`c`.`name` AS `faction_name`,_utf8mb4'factions' collate utf8mb4_general_ci AS `entity_type` from (((`frames` `f` join `frames_2_factions` `m` on(`f`.`id` = `m`.`from_id`)) join `factions` `c` on(`m`.`to_id` = `c`.`id`)) join `styles` `s` on(`f`.`style_id` = `s`.`id`)) where `s`.`visible` = 1 order by `s`.`order`,`f`.`created_at` desc;
+CREATE OR REPLACE VIEW `v_player_audio_ambiences` AS select `a`.`id` AS `audio_id`,`e`.`id` AS `entity_id`,`a`.`filename` AS `filename`,`a`.`name` AS `audio_name`,`a`.`rvc_model_name` AS `model`,`e`.`id` AS `audio_ambience_id`,`e`.`name` AS `name`,`e`.`description` AS `description`,`a`.`created_at` AS `created_at` from ((`audios` `a` join `audios_2_audio_ambiences` `m` on(`a`.`id` = `m`.`from_id`)) join `audio_ambiences` `e` on(`m`.`to_id` = `e`.`id`)) order by `a`.`created_at` desc;
 
--- --------------------------------------------------------
--- View: `v_gallery_generatives`
--- --------------------------------------------------------
+CREATE OR REPLACE VIEW `v_player_audio_cues` AS select `a`.`id` AS `audio_id`,`e`.`id` AS `entity_id`,`a`.`filename` AS `filename`,`a`.`name` AS `audio_name`,`a`.`rvc_model_name` AS `model`,`e`.`id` AS `audio_cue_id`,`e`.`name` AS `name`,`e`.`description` AS `description`,`a`.`created_at` AS `created_at` from ((`audios` `a` join `audios_2_audio_cues` `m` on(`a`.`id` = `m`.`from_id`)) join `audio_cues` `e` on(`m`.`to_id` = `e`.`id`)) order by `a`.`created_at` desc;
 
-DROP VIEW IF EXISTS `v_gallery_generatives`;
+CREATE OR REPLACE VIEW `v_player_audio_dialogue_lines` AS select `a`.`id` AS `audio_id`,`e`.`id` AS `entity_id`,`a`.`filename` AS `filename`,`a`.`name` AS `audio_name`,`a`.`rvc_model_name` AS `model`,`e`.`id` AS `audio_dialogue_line_id`,`e`.`name` AS `name`,`e`.`description` AS `description`,`a`.`created_at` AS `created_at` from ((`audios` `a` join `audios_2_audio_dialogue_lines` `m` on(`a`.`id` = `m`.`from_id`)) join `audio_dialogue_lines` `e` on(`m`.`to_id` = `e`.`id`)) order by `a`.`created_at` desc;
 
-CREATE ALGORITHM=UNDEFINED SQL SECURITY DEFINER VIEW `v_gallery_generatives` AS select `f`.`id` AS `frame_id`,`g`.`id` AS `entity_id`,`f`.`filename` AS `filename`,`f`.`prompt` AS `prompt`,`f`.`style` AS `style`,`g`.`id` AS `generative_id`,`g`.`name` AS `name`,`g`.`description` AS `description` from (((`frames` `f` join `frames_2_generatives` `m` on(`f`.`id` = `m`.`from_id`)) join `generatives` `g` on(`m`.`to_id` = `g`.`id`)) join `styles` `s` on(`f`.`style_id` = `s`.`id`)) where `s`.`visible` = 1 order by `f`.`created_at` desc;
+CREATE OR REPLACE VIEW `v_player_audio_foleys` AS select `a`.`id` AS `audio_id`,`e`.`id` AS `entity_id`,`a`.`filename` AS `filename`,`a`.`name` AS `audio_name`,`a`.`rvc_model_name` AS `model`,`e`.`id` AS `audio_foley_id`,`e`.`name` AS `name`,`e`.`description` AS `description`,`a`.`created_at` AS `created_at` from ((`audios` `a` join `audios_2_audio_foleys` `m` on(`a`.`id` = `m`.`from_id`)) join `audio_foleys` `e` on(`m`.`to_id` = `e`.`id`)) order by `a`.`created_at` desc;
 
--- --------------------------------------------------------
--- View: `v_gallery_locations`
--- --------------------------------------------------------
+CREATE OR REPLACE VIEW `v_player_audio_fxsounds` AS select `a`.`id` AS `audio_id`,`e`.`id` AS `entity_id`,`a`.`filename` AS `filename`,`a`.`name` AS `audio_name`,`a`.`rvc_model_name` AS `model`,`e`.`id` AS `audio_fxsound_id`,`e`.`name` AS `name`,`e`.`description` AS `description`,`a`.`created_at` AS `created_at` from ((`audios` `a` join `audios_2_audio_fxsounds` `m` on(`a`.`id` = `m`.`from_id`)) join `audio_fxsounds` `e` on(`m`.`to_id` = `e`.`id`)) order by `a`.`created_at` desc;
 
-DROP VIEW IF EXISTS `v_gallery_locations`;
+CREATE OR REPLACE VIEW `v_player_audio_themes` AS select `a`.`id` AS `audio_id`,`e`.`id` AS `entity_id`,`a`.`filename` AS `filename`,`a`.`name` AS `audio_name`,`a`.`rvc_model_name` AS `model`,`e`.`id` AS `audio_theme_id`,`e`.`name` AS `name`,`e`.`description` AS `description`,`a`.`created_at` AS `created_at` from ((`audios` `a` join `audios_2_audio_themes` `m` on(`a`.`id` = `m`.`from_id`)) join `audio_themes` `e` on(`m`.`to_id` = `e`.`id`)) order by `a`.`created_at` desc;
 
-CREATE ALGORITHM=UNDEFINED SQL SECURITY DEFINER VIEW `v_gallery_locations` AS select `f`.`id` AS `frame_id`,`l`.`id` AS `entity_id`,`f`.`filename` AS `filename`,`f`.`prompt` AS `prompt`,`f`.`style` AS `style`,`l`.`id` AS `location_id`,`l`.`name` AS `location_name`,`l`.`type` AS `location_type`,_utf8mb4'locations' collate utf8mb4_general_ci AS `entity_type` from (((`frames` `f` join `frames_2_locations` `m` on(`f`.`id` = `m`.`from_id`)) join `locations` `l` on(`m`.`to_id` = `l`.`id`)) join `styles` `s` on(`f`.`style_id` = `s`.`id`)) where `s`.`visible` = 1 order by `f`.`created_at` desc;
+CREATE OR REPLACE VIEW `v_player_daw_projects` AS select `a`.`id` AS `audio_id`,`e`.`id` AS `entity_id`,`a`.`filename` AS `filename`,`a`.`name` AS `audio_name`,`a`.`rvc_model_name` AS `model`,`e`.`id` AS `daw_project_id`,`e`.`name` AS `name`,`e`.`folder_name` AS `description`,`a`.`created_at` AS `created_at` from ((`audios` `a` join `audios_2_daw_projects` `m` on(`a`.`id` = `m`.`from_id`)) join `daw_projects` `e` on(`m`.`to_id` = `e`.`id`)) order by `a`.`created_at` desc;
 
--- --------------------------------------------------------
--- View: `v_gallery_prompt_matrix_blueprints`
--- --------------------------------------------------------
+CREATE OR REPLACE VIEW `v_player_editorial_shots` AS select `a`.`id` AS `audio_id`,`e`.`id` AS `entity_id`,`a`.`filename` AS `filename`,`a`.`name` AS `audio_name`,`a`.`rvc_model_name` AS `model`,`e`.`id` AS `editorial_shot_id`,`e`.`name` AS `name`,`e`.`description` AS `description`,`a`.`created_at` AS `created_at` from ((`audios` `a` join `audios_2_editorial_shots` `m` on(`a`.`id` = `m`.`from_id`)) join `editorial_shots` `e` on(`m`.`to_id` = `e`.`id`)) order by `a`.`created_at` desc;
 
-DROP VIEW IF EXISTS `v_gallery_prompt_matrix_blueprints`;
+CREATE OR REPLACE VIEW `v_prompts_animas` AS select `a`.`id` AS `id`,`a`.`regenerate_images` AS `regenerate_images`,coalesce(`a`.`description`,'') AS `prompt`,coalesce(`a`.`prompt_negative`,'') AS `prompt_negative`,`a`.`seed` AS `seed` from `animas` `a`;
 
-CREATE ALGORITHM=UNDEFINED SQL SECURITY DEFINER VIEW `v_gallery_prompt_matrix_blueprints` AS select `f`.`id` AS `frame_id`,`f`.`filename` AS `filename`,`f`.`prompt` AS `prompt`,`f`.`style` AS `style`,`f`.`map_run_id` AS `map_run_id`,`b`.`id` AS `entity_id`,`b`.`name` AS `blueprint_name`,`b`.`entity_type` AS `blueprint_entity_type`,`b`.`entity_id` AS `blueprint_entity_id`,`b`.`description` AS `blueprint_description`,`b`.`matrix_id` AS `blueprint_matrix_id`,`b`.`matrix_additions_id` AS `blueprint_matrix_additions_id`,`b`.`active_map_run_id` AS `blueprint_active_map_run_id`,`b`.`state_id_active` AS `blueprint_state_id_active`,`b`.`regenerate_images` AS `blueprint_regenerate_images`,`b`.`img2img` AS `blueprint_img2img`,`b`.`cnmap` AS `blueprint_cnmap` from (((`frames` `f` join `frames_2_prompt_matrix_blueprints` `m` on(`f`.`id` = `m`.`from_id`)) join `prompt_matrix_blueprints` `b` on(`m`.`to_id` = `b`.`id`)) join `styles` `s` on(`f`.`style_id` = `s`.`id`)) where `s`.`visible` = 1;
+CREATE OR REPLACE VIEW `v_prompts_artifacts` AS select `ar`.`id` AS `id`,`ar`.`regenerate_images` AS `regenerate_images`,coalesce(`ar`.`description`,'') AS `prompt`,coalesce(`ar`.`prompt_negative`,'') AS `prompt_negative`,`ar`.`seed` AS `seed` from `artifacts` `ar`;
 
--- --------------------------------------------------------
--- View: `v_gallery_scene_parts`
--- --------------------------------------------------------
+CREATE OR REPLACE VIEW `v_prompts_backgrounds` AS select `b`.`id` AS `id`,`b`.`regenerate_images` AS `regenerate_images`,coalesce(`b`.`description`,'') AS `prompt`,coalesce(`b`.`prompt_negative`,'') AS `prompt_negative`,`b`.`seed` AS `seed` from `backgrounds` `b`;
 
-DROP VIEW IF EXISTS `v_gallery_scene_parts`;
+CREATE OR REPLACE VIEW `v_prompts_characters` AS select `c`.`id` AS `id`,`c`.`regenerate_images` AS `regenerate_images`,coalesce(`c`.`description`,'') AS `prompt`,coalesce(`c`.`prompt_negative`,'') AS `prompt_negative`,`c`.`seed` AS `seed` from `characters` `c`;
 
-CREATE ALGORITHM=UNDEFINED SQL SECURITY DEFINER VIEW `v_gallery_scene_parts` AS select `f`.`id` AS `frame_id`,`sp`.`scene_part_id` AS `entity_id`,`f`.`filename` AS `filename`,`f`.`style` AS `style`,`sp`.`scene_part_id` AS `scene_part_id`,`sp`.`name` AS `scene_part_name`,`sp`.`description` AS `scene_part_description`,`sp`.`characters` AS `characters`,`sp`.`animas` AS `animas`,`sp`.`artifacts` AS `artifacts`,`sp`.`backgrounds` AS `backgrounds`,`sp`.`prompt` AS `prompt` from (((`frames` `f` join `frames_2_scene_parts` `m` on(`f`.`id` = `m`.`from_id`)) join (select `sp`.`id` AS `scene_part_id`,`sp`.`name` AS `name`,`sp`.`description` AS `description`,`sp`.`regenerate_images` AS `regenerate_images`,`sp`.`active_map_run_id` AS `active_map_run_id`,substr(group_concat(distinct concat(`c`.`name`,if(`spc`.`role_in_part` is not null,concat(' (',`spc`.`role_in_part`,')'),'')) separator ', '),1,500) AS `characters`,substr(group_concat(distinct concat(`a`.`name`,' (',`spa`.`action_type`,')') separator ', '),1,500) AS `animas`,substr(group_concat(distinct `ar`.`name` separator ', '),1,300) AS `artifacts`,substr(group_concat(distinct concat(`b`.`name`,if(`b`.`type` is not null,concat(' (',`b`.`type`,')'),'')) separator ', '),1,300) AS `backgrounds`,concat_ws('. ',coalesce(`sp`.`name`,''),coalesce(`sp`.`description`,''),'Characters: ',substr(group_concat(distinct concat(`c`.`name`,if(`spc`.`role_in_part` is not null,concat(' (',`spc`.`role_in_part`,')'),'')) separator ', '),1,500),'. Animas: ',substr(group_concat(distinct concat(`a`.`name`,' (',`spa`.`action_type`,')') separator ', '),1,500),'. Artifacts: ',substr(group_concat(distinct `ar`.`name` separator ', '),1,300),'. Backgrounds: ',substr(group_concat(distinct concat(`b`.`name`,if(`b`.`type` is not null,concat(' (',`b`.`type`,')'),'')) separator ', '),1,300)) AS `prompt` from ((((((((`scene_parts` `sp` left join `scene_part_characters` `spc` on(`spc`.`scene_part_id` = `sp`.`id`)) left join `characters` `c` on(`c`.`id` = `spc`.`character_id`)) left join `scene_part_animas` `spa` on(`spa`.`scene_part_id` = `sp`.`id`)) left join `animas` `a` on(`a`.`id` = `spa`.`character_anima_id`)) left join `scene_part_artifacts` `spa2` on(`spa2`.`scene_part_id` = `sp`.`id`)) left join `artifacts` `ar` on(`ar`.`id` = `spa2`.`artifact_id`)) left join `scene_part_backgrounds` `spb` on(`spb`.`perspective_id` = `sp`.`id`)) left join `backgrounds` `b` on(`b`.`id` = `spb`.`background_id`)) group by `sp`.`id`) `sp` on(`m`.`to_id` = `sp`.`scene_part_id`)) join `styles` `s` on(`f`.`style_id` = `s`.`id`)) where `s`.`visible` = 1 and `f`.`map_run_id` = `sp`.`active_map_run_id` order by `f`.`created_at` desc;
+CREATE OR REPLACE VIEW `v_prompts_character_anima_poses` AS select `cap`.`id` AS `id`,`cap`.`regenerate_images` AS `regenerate_images`,`cap`.`description` AS `prompt`,coalesce(`cap`.`prompt_negative`,'') AS `prompt_negative`,`cap`.`seed` AS `seed` from `character_anima_poses` `cap`;
 
--- --------------------------------------------------------
--- View: `v_gallery_sketches`
--- --------------------------------------------------------
+CREATE OR REPLACE VIEW `v_prompts_character_expressions` AS select `ce`.`id` AS `id`,`ce`.`regenerate_images` AS `regenerate_images`,`ce`.`description` AS `prompt`,coalesce(`ce`.`prompt_negative`,'') AS `prompt_negative`,`ce`.`seed` AS `seed` from `character_expressions` `ce`;
 
-DROP VIEW IF EXISTS `v_gallery_sketches`;
+CREATE OR REPLACE VIEW `v_prompts_character_poses` AS select `cp`.`id` AS `id`,`cp`.`regenerate_images` AS `regenerate_images`,`cp`.`description` AS `prompt`,coalesce(`cp`.`prompt_negative`,'') AS `prompt_negative`,`cp`.`seed` AS `seed` from `character_poses` `cp`;
 
-CREATE ALGORITHM=UNDEFINED SQL SECURITY DEFINER VIEW `v_gallery_sketches` AS select `f`.`id` AS `frame_id`,`s`.`id` AS `entity_id`,`f`.`filename` AS `filename`,`f`.`prompt` AS `prompt`,`f`.`style` AS `style`,`s`.`id` AS `sketch_id`,`s`.`name` AS `name`,`s`.`description` AS `description`,`s`.`mood` AS `mood`,`f`.`map_run_id` AS `map_run_id` from (((`frames` `f` join `frames_2_sketches` `m` on(`f`.`id` = `m`.`from_id`)) join `sketches` `s` on(`m`.`to_id` = `s`.`id`)) join `styles` `st` on(`f`.`style_id` = `st`.`id`)) where `st`.`visible` = 1 order by `st`.`order`,`f`.`created_at` desc;
+CREATE OR REPLACE VIEW `v_prompts_composites` AS select `c`.`id` AS `id`,`c`.`regenerate_images` AS `regenerate_images`,coalesce(`c`.`description`,'') AS `prompt`,coalesce(`c`.`prompt_negative`,'') AS `prompt_negative`,`c`.`seed` AS `seed` from `composites` `c`;
 
--- --------------------------------------------------------
--- View: `v_gallery_spawns`
--- --------------------------------------------------------
+CREATE OR REPLACE VIEW `v_prompts_controlnet_maps` AS select `c`.`id` AS `id`,`c`.`regenerate_images` AS `regenerate_images`,concat_ws(', ',`c`.`name`,coalesce(`c`.`description`,'')) AS `prompt`,coalesce(`c`.`prompt_negative`,'') AS `prompt_negative`,`c`.`seed` AS `seed` from `controlnet_maps` `c`;
 
-DROP VIEW IF EXISTS `v_gallery_spawns`;
+CREATE OR REPLACE VIEW `v_prompts_factions` AS select `c`.`id` AS `id`,`c`.`regenerate_images` AS `regenerate_images`,coalesce(`c`.`description`,'') AS `prompt`,coalesce(`c`.`prompt_negative`,'') AS `prompt_negative`,`c`.`seed` AS `seed` from `factions` `c`;
 
-CREATE ALGORITHM=UNDEFINED SQL SECURITY DEFINER VIEW `v_gallery_spawns` AS select `f`.`id` AS `frame_id`,`s`.`id` AS `entity_id`,`f`.`filename` AS `filename`,`f`.`prompt` AS `prompt`,`f`.`style` AS `style`,`s`.`id` AS `spawn_id`,`s`.`name` AS `name`,`s`.`description` AS `description`,coalesce(`st`.`code`,`s`.`type`) AS `type`,`st`.`label` AS `type_label`,`st`.`id` AS `spawn_type_id` from (((`frames` `f` join `frames_2_spawns` `m` on(`f`.`id` = `m`.`from_id`)) join `spawns` `s` on(`m`.`to_id` = `s`.`id`)) left join `spawn_types` `st` on(`s`.`spawn_type_id` = `st`.`id`)) order by `f`.`created_at` desc;
+CREATE OR REPLACE VIEW `v_prompts_generatives` AS select `g`.`id` AS `id`,`g`.`regenerate_images` AS `regenerate_images`,concat_ws(', ',`g`.`name`,coalesce(`g`.`description`,'')) AS `prompt`,coalesce(`g`.`prompt_negative`,'') AS `prompt_negative`,`g`.`seed` AS `seed` from `generatives` `g`;
 
--- --------------------------------------------------------
--- View: `v_gallery_spawns_location`
--- --------------------------------------------------------
+CREATE OR REPLACE VIEW `v_prompts_locations` AS select `l`.`id` AS `id`,`l`.`regenerate_images` AS `regenerate_images`,coalesce(`l`.`description`,'') AS `prompt`,coalesce(`l`.`prompt_negative`,'') AS `prompt_negative`,`l`.`seed` AS `seed` from `locations` `l`;
 
-DROP VIEW IF EXISTS `v_gallery_spawns_location`;
+CREATE OR REPLACE VIEW `v_prompts_prompt_matrix_blueprints` AS select `prompt_matrix_blueprints`.`id` AS `id`,`prompt_matrix_blueprints`.`regenerate_images` AS `regenerate_images`,coalesce(`prompt_matrix_blueprints`.`description`,'') AS `prompt`,coalesce(`prompt_matrix_blueprints`.`prompt_negative`,'') AS `prompt_negative`,`prompt_matrix_blueprints`.`seed` AS `seed` from `prompt_matrix_blueprints`;
 
-CREATE ALGORITHM=UNDEFINED SQL SECURITY DEFINER VIEW `v_gallery_spawns_location` AS select `f`.`id` AS `frame_id`,`s`.`id` AS `entity_id`,`f`.`filename` AS `filename`,`f`.`prompt` AS `prompt`,`f`.`style` AS `style`,`s`.`id` AS `spawn_id`,`s`.`name` AS `name`,`s`.`description` AS `description`,`st`.`code` AS `type`,`st`.`label` AS `type_label` from (((`frames` `f` join `frames_2_spawns` `m` on(`f`.`id` = `m`.`from_id`)) join `spawns` `s` on(`m`.`to_id` = `s`.`id`)) join `spawn_types` `st` on(`s`.`spawn_type_id` = `st`.`id`)) where `st`.`code` = 'location' order by `f`.`created_at` desc;
+CREATE OR REPLACE VIEW `v_prompts_scene_parts` AS select `sp`.`id` AS `scene_part_id`,`sp`.`id` AS `id`,`sp`.`scene_id` AS `scene_id`,`sp`.`name` AS `name`,`sp`.`description` AS `description`,substr(group_concat(distinct concat(`c`.`name`,if(`spc`.`role_in_part` is not null,concat(' (',`spc`.`role_in_part`,')'),'')) separator ', '),1,500) AS `characters`,substr(group_concat(distinct concat(`a`.`name`,' (',`spa`.`action_type`,')') separator ', '),1,500) AS `animas`,substr(group_concat(distinct `ar`.`name` separator ', '),1,300) AS `artifacts`,substr(group_concat(distinct concat(`b`.`name`,if(`b`.`type` is not null,concat(' (',`b`.`type`,')'),'')) separator ', '),1,300) AS `backgrounds`,concat_ws('. ',coalesce(`sp`.`name`,''),coalesce(`sp`.`description`,''),'Characters: ',substr(group_concat(distinct concat(`c`.`name`,if(`spc`.`role_in_part` is not null,concat(' (',`spc`.`role_in_part`,')'),'')) separator ', '),1,500),'. Animas: ',substr(group_concat(distinct concat(`a`.`name`,' (',`spa`.`action_type`,')') separator ', '),1,500),'. Artifacts: ',substr(group_concat(distinct `ar`.`name` separator ', '),1,300),'. Backgrounds: ',substr(group_concat(distinct concat(`b`.`name`,if(`b`.`type` is not null,concat(' (',`b`.`type`,')'),'')) separator ', '),1,300)) AS `prompt`,`sp`.`regenerate_images` AS `regenerate_images`,coalesce(`sp`.`prompt_negative`,'') AS `prompt_negative`,`sp`.`seed` AS `seed` from ((((((((`scene_parts` `sp` left join `scene_part_characters` `spc` on(`spc`.`scene_part_id` = `sp`.`id`)) left join `characters` `c` on(`c`.`id` = `spc`.`character_id`)) left join `scene_part_animas` `spa` on(`spa`.`scene_part_id` = `sp`.`id`)) left join `animas` `a` on(`a`.`id` = `spa`.`character_anima_id`)) left join `scene_part_artifacts` `spa2` on(`spa2`.`scene_part_id` = `sp`.`id`)) left join `artifacts` `ar` on(`ar`.`id` = `spa2`.`artifact_id`)) left join `scene_part_backgrounds` `spb` on(`spb`.`perspective_id` = `sp`.`id`)) left join `backgrounds` `b` on(`b`.`id` = `spb`.`background_id`)) group by `sp`.`id`;
 
--- --------------------------------------------------------
--- View: `v_gallery_spawns_prop`
--- --------------------------------------------------------
+CREATE OR REPLACE VIEW `v_prompts_sketches` AS select `s`.`id` AS `id`,`s`.`regenerate_images` AS `regenerate_images`,coalesce(`s`.`description`,'') AS `prompt`,coalesce(`s`.`prompt_negative`,'') AS `prompt_negative`,`s`.`seed` AS `seed` from `sketches` `s`;
 
-DROP VIEW IF EXISTS `v_gallery_spawns_prop`;
+CREATE OR REPLACE VIEW `v_prompts_vehicles` AS select `v`.`id` AS `id`,`v`.`regenerate_images` AS `regenerate_images`,coalesce(`v`.`description`,'') AS `prompt`,coalesce(`v`.`prompt_negative`,'') AS `prompt_negative`,`v`.`seed` AS `seed` from `vehicles` `v`;
 
-CREATE ALGORITHM=UNDEFINED SQL SECURITY DEFINER VIEW `v_gallery_spawns_prop` AS select `f`.`id` AS `frame_id`,`s`.`id` AS `entity_id`,`f`.`filename` AS `filename`,`f`.`prompt` AS `prompt`,`f`.`style` AS `style`,`s`.`id` AS `spawn_id`,`s`.`name` AS `name`,`s`.`description` AS `description`,`st`.`code` AS `type`,`st`.`label` AS `type_label` from (((`frames` `f` join `frames_2_spawns` `m` on(`f`.`id` = `m`.`from_id`)) join `spawns` `s` on(`m`.`to_id` = `s`.`id`)) join `spawn_types` `st` on(`s`.`spawn_type_id` = `st`.`id`)) where `st`.`code` = 'prop' order by `f`.`created_at` desc;
+CREATE OR REPLACE VIEW `v_scenes_under_review` AS select `s`.`id` AS `scene_id`,`s`.`title` AS `scene_title`,`sp`.`id` AS `scene_part_id`,`ps`.`stage` AS `stage`,`ps`.`assigned_to` AS `assigned_to`,`ps`.`updated_at` AS `updated_at` from ((`scenes` `s` join `scene_parts` `sp` on(`sp`.`scene_id` = `s`.`id`)) join `production_status` `ps` on(`ps`.`scene_part_id` = `sp`.`id`)) where `ps`.`stage` = 'review';
 
--- --------------------------------------------------------
--- View: `v_gallery_spawns_reference`
--- --------------------------------------------------------
+CREATE OR REPLACE VIEW `v_scene_part_full` AS select `sp`.`id` AS `scene_part_id`,`sp`.`name` AS `scene_part_name`,`sp`.`description` AS `scene_part_description`,`p`.`angle` AS `perspective_angle`,`p`.`description` AS `perspective_notes`,`b`.`name` AS `background_name`,`b`.`description` AS `background_description`,group_concat(distinct `a`.`name` separator ', ') AS `animas_in_scene`,group_concat(distinct concat(`a`.`name`,': ',`a`.`traits`,'; ',`a`.`abilities`) separator ' | ') AS `animas_details` from (((((`scene_parts` `sp` join `perspectives` `p` on(`p`.`scene_part_id` = `sp`.`id`)) left join `scene_part_backgrounds` `spb` on(`spb`.`perspective_id` = `p`.`id`)) left join `backgrounds` `b` on(`b`.`id` = `spb`.`background_id`)) left join `scene_part_animas` `spa` on(`spa`.`scene_part_id` = `sp`.`id`)) left join `animas` `a` on(`a`.`id` = `spa`.`character_anima_id`)) group by `sp`.`id`,`p`.`id`,`b`.`id` order by `sp`.`sequence`,`p`.`id`;
 
-DROP VIEW IF EXISTS `v_gallery_spawns_reference`;
-
-CREATE ALGORITHM=UNDEFINED SQL SECURITY DEFINER VIEW `v_gallery_spawns_reference` AS select `f`.`id` AS `frame_id`,`s`.`id` AS `entity_id`,`f`.`filename` AS `filename`,`f`.`prompt` AS `prompt`,`f`.`style` AS `style`,`s`.`id` AS `spawn_id`,`s`.`name` AS `name`,`s`.`description` AS `description`,`st`.`code` AS `type`,`st`.`label` AS `type_label` from (((`frames` `f` join `frames_2_spawns` `m` on(`f`.`id` = `m`.`from_id`)) join `spawns` `s` on(`m`.`to_id` = `s`.`id`)) join `spawn_types` `st` on(`s`.`spawn_type_id` = `st`.`id`)) where `st`.`code` = 'reference' order by `f`.`created_at` desc;
-
--- --------------------------------------------------------
--- View: `v_gallery_spawns_texture`
--- --------------------------------------------------------
-
-DROP VIEW IF EXISTS `v_gallery_spawns_texture`;
-
-CREATE ALGORITHM=UNDEFINED SQL SECURITY DEFINER VIEW `v_gallery_spawns_texture` AS select `f`.`id` AS `frame_id`,`s`.`id` AS `entity_id`,`f`.`filename` AS `filename`,`f`.`prompt` AS `prompt`,`f`.`style` AS `style`,`s`.`id` AS `spawn_id`,`s`.`name` AS `name`,`s`.`description` AS `description`,`st`.`code` AS `type`,`st`.`label` AS `type_label` from (((`frames` `f` join `frames_2_spawns` `m` on(`f`.`id` = `m`.`from_id`)) join `spawns` `s` on(`m`.`to_id` = `s`.`id`)) join `spawn_types` `st` on(`s`.`spawn_type_id` = `st`.`id`)) where `st`.`code` = 'texture' order by `f`.`created_at` desc;
-
--- --------------------------------------------------------
--- View: `v_gallery_vehicles`
--- --------------------------------------------------------
-
-DROP VIEW IF EXISTS `v_gallery_vehicles`;
-
-CREATE ALGORITHM=UNDEFINED SQL SECURITY DEFINER VIEW `v_gallery_vehicles` AS select `f`.`id` AS `frame_id`,`v`.`id` AS `entity_id`,`f`.`filename` AS `filename`,`f`.`prompt` AS `prompt`,`f`.`style` AS `style`,`v`.`id` AS `vehicle_id`,`v`.`name` AS `vehicle_name`,`v`.`type` AS `vehicle_type`,`v`.`status` AS `vehicle_status` from (((`frames` `f` join `frames_2_vehicles` `m` on(`f`.`id` = `m`.`from_id`)) join `vehicles` `v` on(`m`.`to_id` = `v`.`id`)) join `styles` `s` on(`f`.`style_id` = `s`.`id`)) where `s`.`visible` = 1 order by `f`.`created_at` desc;
-
--- --------------------------------------------------------
--- View: `v_gallery_wall_of_images`
--- --------------------------------------------------------
-
-DROP VIEW IF EXISTS `v_gallery_wall_of_images`;
-
-CREATE ALGORITHM=UNDEFINED SQL SECURITY DEFINER VIEW `v_gallery_wall_of_images` AS select _utf8mb4'animas' collate utf8mb4_general_ci AS `entity_type`,`v_gallery_animas`.`frame_id` AS `frame_id`,`v_gallery_animas`.`entity_id` AS `entity_id`,`v_gallery_animas`.`filename` AS `filename`,`v_gallery_animas`.`prompt` AS `prompt`,`v_gallery_animas`.`anima_name` AS `entity_name` from `v_gallery_animas` union all select _utf8mb4'artifacts' collate utf8mb4_general_ci AS `entity_type`,`v_gallery_artifacts`.`frame_id` AS `frame_id`,`v_gallery_artifacts`.`entity_id` AS `entity_id`,`v_gallery_artifacts`.`filename` AS `filename`,`v_gallery_artifacts`.`prompt` AS `prompt`,`v_gallery_artifacts`.`artifact_name` AS `entity_name` from `v_gallery_artifacts` union all select _utf8mb4'backgrounds' collate utf8mb4_general_ci AS `entity_type`,`v_gallery_backgrounds`.`frame_id` AS `frame_id`,`v_gallery_backgrounds`.`entity_id` AS `entity_id`,`v_gallery_backgrounds`.`filename` AS `filename`,`v_gallery_backgrounds`.`prompt` AS `prompt`,`v_gallery_backgrounds`.`background_name` AS `entity_name` from `v_gallery_backgrounds` union all select _utf8mb4'characters' collate utf8mb4_general_ci AS `entity_type`,`v_gallery_characters`.`frame_id` AS `frame_id`,`v_gallery_characters`.`entity_id` AS `entity_id`,`v_gallery_characters`.`filename` AS `filename`,`v_gallery_characters`.`prompt` AS `prompt`,`v_gallery_characters`.`character_name` AS `entity_name` from `v_gallery_characters` union all select _utf8mb4'composites' collate utf8mb4_general_ci AS `entity_type`,`v_gallery_composites`.`frame_id` AS `frame_id`,`v_gallery_composites`.`entity_id` AS `entity_id`,`v_gallery_composites`.`filename` AS `filename`,`v_gallery_composites`.`prompt` AS `prompt`,`v_gallery_composites`.`composite_name` AS `entity_name` from `v_gallery_composites` union all select _utf8mb4'generatives' collate utf8mb4_general_ci AS `entity_type`,`v_gallery_generatives`.`frame_id` AS `frame_id`,`v_gallery_generatives`.`entity_id` AS `entity_id`,`v_gallery_generatives`.`filename` AS `filename`,`v_gallery_generatives`.`prompt` AS `prompt`,`v_gallery_generatives`.`name` AS `entity_name` from `v_gallery_generatives` union all select _utf8mb4'locations' collate utf8mb4_general_ci AS `entity_type`,`v_gallery_locations`.`frame_id` AS `frame_id`,`v_gallery_locations`.`entity_id` AS `entity_id`,`v_gallery_locations`.`filename` AS `filename`,`v_gallery_locations`.`prompt` AS `prompt`,`v_gallery_locations`.`location_name` AS `entity_name` from `v_gallery_locations` union all select _utf8mb4'sketches' collate utf8mb4_general_ci AS `entity_type`,`v_gallery_sketches`.`frame_id` AS `frame_id`,`v_gallery_sketches`.`entity_id` AS `entity_id`,`v_gallery_sketches`.`filename` AS `filename`,`v_gallery_sketches`.`prompt` AS `prompt`,`v_gallery_sketches`.`name` AS `entity_name` from `v_gallery_sketches` union all select _utf8mb4'vehicles' collate utf8mb4_general_ci AS `entity_type`,`v_gallery_vehicles`.`frame_id` AS `frame_id`,`v_gallery_vehicles`.`entity_id` AS `entity_id`,`v_gallery_vehicles`.`filename` AS `filename`,`v_gallery_vehicles`.`prompt` AS `prompt`,`v_gallery_vehicles`.`vehicle_name` AS `entity_name` from `v_gallery_vehicles`;
-
--- --------------------------------------------------------
--- View: `v_map_runs_animas`
--- --------------------------------------------------------
-
-DROP VIEW IF EXISTS `v_map_runs_animas`;
-
-CREATE ALGORITHM=UNDEFINED SQL SECURITY DEFINER VIEW `v_map_runs_animas` AS select distinct `mr`.`id` AS `id`,`mr`.`created_at` AS `created_at`,`mr`.`note` AS `note`,`m`.`to_id` AS `entity_id`,case when `mr`.`id` = `a`.`active_map_run_id` then 1 else 0 end AS `is_active` from (((`map_runs` `mr` join `frames` `f` on(`f`.`map_run_id` = `mr`.`id`)) join `frames_2_animas` `m` on(`f`.`id` = `m`.`from_id`)) join `animas` `a` on(`a`.`id` = `m`.`to_id`)) where `mr`.`entity_type` = 'animas';
-
--- --------------------------------------------------------
--- View: `v_map_runs_artifacts`
--- --------------------------------------------------------
-
-DROP VIEW IF EXISTS `v_map_runs_artifacts`;
-
-CREATE ALGORITHM=UNDEFINED SQL SECURITY DEFINER VIEW `v_map_runs_artifacts` AS select distinct `mr`.`id` AS `id`,`mr`.`created_at` AS `created_at`,`mr`.`note` AS `note`,`m`.`to_id` AS `entity_id`,case when `mr`.`id` = `ar`.`active_map_run_id` then 1 else 0 end AS `is_active` from (((`map_runs` `mr` join `frames` `f` on(`f`.`map_run_id` = `mr`.`id`)) join `frames_2_artifacts` `m` on(`f`.`id` = `m`.`from_id`)) join `artifacts` `ar` on(`ar`.`id` = `m`.`to_id`)) where `mr`.`entity_type` = 'artifacts';
-
--- --------------------------------------------------------
--- View: `v_map_runs_audio_ambiences`
--- --------------------------------------------------------
-
-DROP VIEW IF EXISTS `v_map_runs_audio_ambiences`;
-
-CREATE ALGORITHM=UNDEFINED SQL SECURITY DEFINER VIEW `v_map_runs_audio_ambiences` AS select distinct `mr`.`id` AS `id`,`mr`.`created_at` AS `created_at`,`mr`.`note` AS `note`,`m`.`to_id` AS `entity_id`,case when `mr`.`id` = `e`.`active_map_run_id` then 1 else 0 end AS `is_active` from (((`map_runs` `mr` join `audios` `a` on(`a`.`map_run_id` = `mr`.`id`)) join `audios_2_audio_ambiences` `m` on(`a`.`id` = `m`.`from_id`)) join `audio_ambiences` `e` on(`m`.`to_id` = `e`.`id`)) where `mr`.`entity_type` = 'audio_ambiences';
-
--- --------------------------------------------------------
--- View: `v_map_runs_audio_cues`
--- --------------------------------------------------------
-
-DROP VIEW IF EXISTS `v_map_runs_audio_cues`;
-
-CREATE ALGORITHM=UNDEFINED SQL SECURITY DEFINER VIEW `v_map_runs_audio_cues` AS select distinct `mr`.`id` AS `id`,`mr`.`created_at` AS `created_at`,`mr`.`note` AS `note`,`m`.`to_id` AS `entity_id`,case when `mr`.`id` = `e`.`active_map_run_id` then 1 else 0 end AS `is_active` from (((`map_runs` `mr` join `audios` `a` on(`a`.`map_run_id` = `mr`.`id`)) join `audios_2_audio_cues` `m` on(`a`.`id` = `m`.`from_id`)) join `audio_cues` `e` on(`m`.`to_id` = `e`.`id`)) where `mr`.`entity_type` = 'audio_cues';
-
--- --------------------------------------------------------
--- View: `v_map_runs_audio_dialogue_lines`
--- --------------------------------------------------------
-
-DROP VIEW IF EXISTS `v_map_runs_audio_dialogue_lines`;
-
-CREATE ALGORITHM=UNDEFINED SQL SECURITY DEFINER VIEW `v_map_runs_audio_dialogue_lines` AS select distinct `mr`.`id` AS `id`,`mr`.`created_at` AS `created_at`,`mr`.`note` AS `note`,`m`.`to_id` AS `entity_id`,case when `mr`.`id` = `adl`.`active_map_run_id` then 1 else 0 end AS `is_active` from (((`map_runs` `mr` join `audios` `a` on(`a`.`map_run_id` = `mr`.`id`)) join `audios_2_audio_dialogue_lines` `m` on(`a`.`id` = `m`.`from_id`)) join `audio_dialogue_lines` `adl` on(`adl`.`id` = `m`.`to_id`)) where `mr`.`entity_type` = 'audio_dialogue_lines';
-
--- --------------------------------------------------------
--- View: `v_map_runs_audio_foleys`
--- --------------------------------------------------------
-
-DROP VIEW IF EXISTS `v_map_runs_audio_foleys`;
-
-CREATE ALGORITHM=UNDEFINED SQL SECURITY DEFINER VIEW `v_map_runs_audio_foleys` AS select distinct `mr`.`id` AS `id`,`mr`.`created_at` AS `created_at`,`mr`.`note` AS `note`,`m`.`to_id` AS `entity_id`,case when `mr`.`id` = `e`.`active_map_run_id` then 1 else 0 end AS `is_active` from (((`map_runs` `mr` join `audios` `a` on(`a`.`map_run_id` = `mr`.`id`)) join `audios_2_audio_foleys` `m` on(`a`.`id` = `m`.`from_id`)) join `audio_foleys` `e` on(`m`.`to_id` = `e`.`id`)) where `mr`.`entity_type` = 'audio_foleys';
-
--- --------------------------------------------------------
--- View: `v_map_runs_audio_fxsounds`
--- --------------------------------------------------------
-
-DROP VIEW IF EXISTS `v_map_runs_audio_fxsounds`;
-
-CREATE ALGORITHM=UNDEFINED SQL SECURITY DEFINER VIEW `v_map_runs_audio_fxsounds` AS select distinct `mr`.`id` AS `id`,`mr`.`created_at` AS `created_at`,`mr`.`note` AS `note`,`m`.`to_id` AS `entity_id`,case when `mr`.`id` = `e`.`active_map_run_id` then 1 else 0 end AS `is_active` from (((`map_runs` `mr` join `audios` `a` on(`a`.`map_run_id` = `mr`.`id`)) join `audios_2_audio_fxsounds` `m` on(`a`.`id` = `m`.`from_id`)) join `audio_fxsounds` `e` on(`m`.`to_id` = `e`.`id`)) where `mr`.`entity_type` = 'audio_fxsounds';
-
--- --------------------------------------------------------
--- View: `v_map_runs_audio_themes`
--- --------------------------------------------------------
-
-DROP VIEW IF EXISTS `v_map_runs_audio_themes`;
-
-CREATE ALGORITHM=UNDEFINED SQL SECURITY DEFINER VIEW `v_map_runs_audio_themes` AS select distinct `mr`.`id` AS `id`,`mr`.`created_at` AS `created_at`,`mr`.`note` AS `note`,`m`.`to_id` AS `entity_id`,case when `mr`.`id` = `e`.`active_map_run_id` then 1 else 0 end AS `is_active` from (((`map_runs` `mr` join `audios` `a` on(`a`.`map_run_id` = `mr`.`id`)) join `audios_2_audio_themes` `m` on(`a`.`id` = `m`.`from_id`)) join `audio_themes` `e` on(`m`.`to_id` = `e`.`id`)) where `mr`.`entity_type` = 'audio_themes';
-
--- --------------------------------------------------------
--- View: `v_map_runs_backgrounds`
--- --------------------------------------------------------
-
-DROP VIEW IF EXISTS `v_map_runs_backgrounds`;
-
-CREATE ALGORITHM=UNDEFINED SQL SECURITY DEFINER VIEW `v_map_runs_backgrounds` AS select distinct `mr`.`id` AS `id`,`mr`.`created_at` AS `created_at`,`mr`.`note` AS `note`,`m`.`to_id` AS `entity_id`,case when `mr`.`id` = `b`.`active_map_run_id` then 1 else 0 end AS `is_active` from (((`map_runs` `mr` join `frames` `f` on(`f`.`map_run_id` = `mr`.`id`)) join `frames_2_backgrounds` `m` on(`f`.`id` = `m`.`from_id`)) join `backgrounds` `b` on(`b`.`id` = `m`.`to_id`)) where `mr`.`entity_type` = 'backgrounds';
-
--- --------------------------------------------------------
--- View: `v_map_runs_characters`
--- --------------------------------------------------------
-
-DROP VIEW IF EXISTS `v_map_runs_characters`;
-
-CREATE ALGORITHM=UNDEFINED SQL SECURITY DEFINER VIEW `v_map_runs_characters` AS select distinct `mr`.`id` AS `id`,`mr`.`created_at` AS `created_at`,`mr`.`note` AS `note`,`m`.`to_id` AS `entity_id`,case when `mr`.`id` = `c`.`active_map_run_id` then 1 else 0 end AS `is_active` from (((`map_runs` `mr` join `frames` `f` on(`f`.`map_run_id` = `mr`.`id`)) join `frames_2_characters` `m` on(`f`.`id` = `m`.`from_id`)) join `characters` `c` on(`c`.`id` = `m`.`to_id`)) where `mr`.`entity_type` = 'characters';
-
--- --------------------------------------------------------
--- View: `v_map_runs_character_anima_poses`
--- --------------------------------------------------------
-
-DROP VIEW IF EXISTS `v_map_runs_character_anima_poses`;
-
-CREATE ALGORITHM=UNDEFINED SQL SECURITY DEFINER VIEW `v_map_runs_character_anima_poses` AS select distinct `mr`.`id` AS `id`,`mr`.`created_at` AS `created_at`,`mr`.`note` AS `note`,`m`.`to_id` AS `entity_id`,case when `mr`.`id` = `cap`.`active_map_run_id` then 1 else 0 end AS `is_active` from (((`map_runs` `mr` join `frames` `f` on(`f`.`map_run_id` = `mr`.`id`)) join `frames_2_character_anima_poses` `m` on(`f`.`id` = `m`.`from_id`)) join `character_anima_poses` `cap` on(`cap`.`id` = `m`.`to_id`)) where `mr`.`entity_type` = 'character_anima_poses';
-
--- --------------------------------------------------------
--- View: `v_map_runs_character_expressions`
--- --------------------------------------------------------
-
-DROP VIEW IF EXISTS `v_map_runs_character_expressions`;
-
-CREATE ALGORITHM=UNDEFINED SQL SECURITY DEFINER VIEW `v_map_runs_character_expressions` AS select distinct `mr`.`id` AS `id`,`mr`.`created_at` AS `created_at`,`mr`.`note` AS `note`,`m`.`to_id` AS `entity_id`,case when `mr`.`id` = `ce`.`active_map_run_id` then 1 else 0 end AS `is_active` from (((`map_runs` `mr` join `frames` `f` on(`f`.`map_run_id` = `mr`.`id`)) join `frames_2_character_expressions` `m` on(`f`.`id` = `m`.`from_id`)) join `character_expressions` `ce` on(`ce`.`id` = `m`.`to_id`)) where `mr`.`entity_type` = 'character_expressions';
-
--- --------------------------------------------------------
--- View: `v_map_runs_character_poses`
--- --------------------------------------------------------
-
-DROP VIEW IF EXISTS `v_map_runs_character_poses`;
-
-CREATE ALGORITHM=UNDEFINED SQL SECURITY DEFINER VIEW `v_map_runs_character_poses` AS select distinct `mr`.`id` AS `id`,`mr`.`created_at` AS `created_at`,`mr`.`note` AS `note`,`m`.`to_id` AS `entity_id`,case when `mr`.`id` = `cp`.`active_map_run_id` then 1 else 0 end AS `is_active` from (((`map_runs` `mr` join `frames` `f` on(`f`.`map_run_id` = `mr`.`id`)) join `frames_2_character_poses` `m` on(`f`.`id` = `m`.`from_id`)) join `character_poses` `cp` on(`cp`.`id` = `m`.`to_id`)) where `mr`.`entity_type` = 'character_poses';
-
--- --------------------------------------------------------
--- View: `v_map_runs_composites`
--- --------------------------------------------------------
-
-DROP VIEW IF EXISTS `v_map_runs_composites`;
-
-CREATE ALGORITHM=UNDEFINED SQL SECURITY DEFINER VIEW `v_map_runs_composites` AS select distinct `mr`.`id` AS `id`,`mr`.`created_at` AS `created_at`,`mr`.`note` AS `note`,`m`.`to_id` AS `entity_id`,case when `mr`.`id` = `c`.`active_map_run_id` then 1 else 0 end AS `is_active` from (((`map_runs` `mr` join `frames` `f` on(`f`.`map_run_id` = `mr`.`id`)) join `frames_2_composites` `m` on(`f`.`id` = `m`.`from_id`)) join `composites` `c` on(`c`.`id` = `m`.`to_id`)) where `mr`.`entity_type` = 'composites';
-
--- --------------------------------------------------------
--- View: `v_map_runs_controlnet_maps`
--- --------------------------------------------------------
-
-DROP VIEW IF EXISTS `v_map_runs_controlnet_maps`;
-
-CREATE ALGORITHM=UNDEFINED SQL SECURITY DEFINER VIEW `v_map_runs_controlnet_maps` AS select distinct `mr`.`id` AS `id`,`mr`.`created_at` AS `created_at`,`mr`.`note` AS `note`,`m`.`to_id` AS `entity_id`,case when `mr`.`id` = `c`.`active_map_run_id` then 1 else 0 end AS `is_active` from (((`map_runs` `mr` join `frames` `f` on(`f`.`map_run_id` = `mr`.`id`)) join `frames_2_controlnet_maps` `m` on(`f`.`id` = `m`.`from_id`)) join `controlnet_maps` `c` on(`c`.`id` = `m`.`to_id`)) where `mr`.`entity_type` = 'controlnet_maps';
-
--- --------------------------------------------------------
--- View: `v_map_runs_factions`
--- --------------------------------------------------------
-
-DROP VIEW IF EXISTS `v_map_runs_factions`;
-
-CREATE ALGORITHM=UNDEFINED SQL SECURITY DEFINER VIEW `v_map_runs_factions` AS select distinct `mr`.`id` AS `id`,`mr`.`created_at` AS `created_at`,`mr`.`note` AS `note`,`m`.`to_id` AS `entity_id`,case when `mr`.`id` = `c`.`active_map_run_id` then 1 else 0 end AS `is_active` from (((`map_runs` `mr` join `frames` `f` on(`f`.`map_run_id` = `mr`.`id`)) join `frames_2_factions` `m` on(`f`.`id` = `m`.`from_id`)) join `factions` `c` on(`c`.`id` = `m`.`to_id`)) where `mr`.`entity_type` = 'factions';
-
--- --------------------------------------------------------
--- View: `v_map_runs_generatives`
--- --------------------------------------------------------
-
-DROP VIEW IF EXISTS `v_map_runs_generatives`;
-
-CREATE ALGORITHM=UNDEFINED SQL SECURITY DEFINER VIEW `v_map_runs_generatives` AS select distinct `mr`.`id` AS `id`,`mr`.`created_at` AS `created_at`,`mr`.`note` AS `note`,`m`.`to_id` AS `entity_id`,case when `mr`.`id` = `g`.`active_map_run_id` then 1 else 0 end AS `is_active` from (((`map_runs` `mr` join `frames` `f` on(`f`.`map_run_id` = `mr`.`id`)) join `frames_2_generatives` `m` on(`f`.`id` = `m`.`from_id`)) join `generatives` `g` on(`g`.`id` = `m`.`to_id`)) where `mr`.`entity_type` = 'generatives';
-
--- --------------------------------------------------------
--- View: `v_map_runs_locations`
--- --------------------------------------------------------
-
-DROP VIEW IF EXISTS `v_map_runs_locations`;
-
-CREATE ALGORITHM=UNDEFINED SQL SECURITY DEFINER VIEW `v_map_runs_locations` AS select distinct `mr`.`id` AS `id`,`mr`.`created_at` AS `created_at`,`mr`.`note` AS `note`,`m`.`to_id` AS `entity_id`,case when `mr`.`id` = `l`.`active_map_run_id` then 1 else 0 end AS `is_active` from (((`map_runs` `mr` join `frames` `f` on(`f`.`map_run_id` = `mr`.`id`)) join `frames_2_locations` `m` on(`f`.`id` = `m`.`from_id`)) join `locations` `l` on(`l`.`id` = `m`.`to_id`)) where `mr`.`entity_type` = 'locations';
-
--- --------------------------------------------------------
--- View: `v_map_runs_prompt_matrix_blueprints`
--- --------------------------------------------------------
-
-DROP VIEW IF EXISTS `v_map_runs_prompt_matrix_blueprints`;
-
-CREATE ALGORITHM=UNDEFINED SQL SECURITY DEFINER VIEW `v_map_runs_prompt_matrix_blueprints` AS select distinct `mr`.`id` AS `id`,`mr`.`created_at` AS `created_at`,`mr`.`note` AS `note`,`m`.`to_id` AS `entity_id`,case when `mr`.`id` = `b`.`active_map_run_id` then 1 else 0 end AS `is_active` from (((`map_runs` `mr` join `frames` `f` on(`f`.`map_run_id` = `mr`.`id`)) join `frames_2_prompt_matrix_blueprints` `m` on(`f`.`id` = `m`.`from_id`)) join `prompt_matrix_blueprints` `b` on(`b`.`id` = `m`.`to_id`)) where `mr`.`entity_type` = 'prompt_matrix_blueprints';
-
--- --------------------------------------------------------
--- View: `v_map_runs_scene_parts`
--- --------------------------------------------------------
-
-DROP VIEW IF EXISTS `v_map_runs_scene_parts`;
-
-CREATE ALGORITHM=UNDEFINED SQL SECURITY DEFINER VIEW `v_map_runs_scene_parts` AS select distinct `mr`.`id` AS `id`,`mr`.`created_at` AS `created_at`,`mr`.`note` AS `note`,`f2sp`.`to_id` AS `entity_id`,case when `mr`.`id` = `sp`.`active_map_run_id` then 1 else 0 end AS `is_active` from (((`map_runs` `mr` join `frames` `f` on(`f`.`map_run_id` = `mr`.`id`)) join `frames_2_scene_parts` `f2sp` on(`f2sp`.`from_id` = `f`.`id`)) join `scene_parts` `sp` on(`sp`.`id` = `f2sp`.`to_id`)) where `mr`.`entity_type` = 'scene_parts';
-
--- --------------------------------------------------------
--- View: `v_map_runs_sketches`
--- --------------------------------------------------------
-
-DROP VIEW IF EXISTS `v_map_runs_sketches`;
-
-CREATE ALGORITHM=UNDEFINED SQL SECURITY DEFINER VIEW `v_map_runs_sketches` AS select distinct `mr`.`id` AS `id`,`mr`.`created_at` AS `created_at`,`mr`.`note` AS `note`,`m`.`to_id` AS `entity_id`,case when `mr`.`id` = `s`.`active_map_run_id` then 1 else 0 end AS `is_active` from (((`map_runs` `mr` join `frames` `f` on(`f`.`map_run_id` = `mr`.`id`)) join `frames_2_sketches` `m` on(`f`.`id` = `m`.`from_id`)) join `sketches` `s` on(`s`.`id` = `m`.`to_id`)) where `mr`.`entity_type` = 'sketches';
-
--- --------------------------------------------------------
--- View: `v_map_runs_vehicles`
--- --------------------------------------------------------
-
-DROP VIEW IF EXISTS `v_map_runs_vehicles`;
-
-CREATE ALGORITHM=UNDEFINED SQL SECURITY DEFINER VIEW `v_map_runs_vehicles` AS select distinct `mr`.`id` AS `id`,`mr`.`created_at` AS `created_at`,`mr`.`note` AS `note`,`m`.`to_id` AS `entity_id`,case when `mr`.`id` = `v`.`active_map_run_id` then 1 else 0 end AS `is_active` from (((`map_runs` `mr` join `frames` `f` on(`f`.`map_run_id` = `mr`.`id`)) join `frames_2_vehicles` `m` on(`f`.`id` = `m`.`from_id`)) join `vehicles` `v` on(`v`.`id` = `m`.`to_id`)) where `mr`.`entity_type` = 'vehicles';
-
--- --------------------------------------------------------
--- View: `v_player_audio_ambiences`
--- --------------------------------------------------------
-
-DROP VIEW IF EXISTS `v_player_audio_ambiences`;
-
-CREATE ALGORITHM=UNDEFINED SQL SECURITY DEFINER VIEW `v_player_audio_ambiences` AS select `a`.`id` AS `audio_id`,`e`.`id` AS `entity_id`,`a`.`filename` AS `filename`,`a`.`name` AS `audio_name`,`a`.`rvc_model_name` AS `model`,`e`.`id` AS `audio_ambience_id`,`e`.`name` AS `name`,`e`.`description` AS `description`,`a`.`created_at` AS `created_at` from ((`audios` `a` join `audios_2_audio_ambiences` `m` on(`a`.`id` = `m`.`from_id`)) join `audio_ambiences` `e` on(`m`.`to_id` = `e`.`id`)) order by `a`.`created_at` desc;
-
--- --------------------------------------------------------
--- View: `v_player_audio_cues`
--- --------------------------------------------------------
-
-DROP VIEW IF EXISTS `v_player_audio_cues`;
-
-CREATE ALGORITHM=UNDEFINED SQL SECURITY DEFINER VIEW `v_player_audio_cues` AS select `a`.`id` AS `audio_id`,`e`.`id` AS `entity_id`,`a`.`filename` AS `filename`,`a`.`name` AS `audio_name`,`a`.`rvc_model_name` AS `model`,`e`.`id` AS `audio_cue_id`,`e`.`name` AS `name`,`e`.`description` AS `description`,`a`.`created_at` AS `created_at` from ((`audios` `a` join `audios_2_audio_cues` `m` on(`a`.`id` = `m`.`from_id`)) join `audio_cues` `e` on(`m`.`to_id` = `e`.`id`)) order by `a`.`created_at` desc;
-
--- --------------------------------------------------------
--- View: `v_player_audio_dialogue_lines`
--- --------------------------------------------------------
-
-DROP VIEW IF EXISTS `v_player_audio_dialogue_lines`;
-
-CREATE ALGORITHM=UNDEFINED SQL SECURITY DEFINER VIEW `v_player_audio_dialogue_lines` AS select `a`.`id` AS `audio_id`,`e`.`id` AS `entity_id`,`a`.`filename` AS `filename`,`a`.`name` AS `audio_name`,`a`.`rvc_model_name` AS `model`,`e`.`id` AS `audio_dialogue_line_id`,`e`.`name` AS `name`,`e`.`description` AS `description`,`a`.`created_at` AS `created_at` from ((`audios` `a` join `audios_2_audio_dialogue_lines` `m` on(`a`.`id` = `m`.`from_id`)) join `audio_dialogue_lines` `e` on(`m`.`to_id` = `e`.`id`)) order by `a`.`created_at` desc;
-
--- --------------------------------------------------------
--- View: `v_player_audio_foleys`
--- --------------------------------------------------------
-
-DROP VIEW IF EXISTS `v_player_audio_foleys`;
-
-CREATE ALGORITHM=UNDEFINED SQL SECURITY DEFINER VIEW `v_player_audio_foleys` AS select `a`.`id` AS `audio_id`,`e`.`id` AS `entity_id`,`a`.`filename` AS `filename`,`a`.`name` AS `audio_name`,`a`.`rvc_model_name` AS `model`,`e`.`id` AS `audio_foley_id`,`e`.`name` AS `name`,`e`.`description` AS `description`,`a`.`created_at` AS `created_at` from ((`audios` `a` join `audios_2_audio_foleys` `m` on(`a`.`id` = `m`.`from_id`)) join `audio_foleys` `e` on(`m`.`to_id` = `e`.`id`)) order by `a`.`created_at` desc;
-
--- --------------------------------------------------------
--- View: `v_player_audio_fxsounds`
--- --------------------------------------------------------
-
-DROP VIEW IF EXISTS `v_player_audio_fxsounds`;
-
-CREATE ALGORITHM=UNDEFINED SQL SECURITY DEFINER VIEW `v_player_audio_fxsounds` AS select `a`.`id` AS `audio_id`,`e`.`id` AS `entity_id`,`a`.`filename` AS `filename`,`a`.`name` AS `audio_name`,`a`.`rvc_model_name` AS `model`,`e`.`id` AS `audio_fxsound_id`,`e`.`name` AS `name`,`e`.`description` AS `description`,`a`.`created_at` AS `created_at` from ((`audios` `a` join `audios_2_audio_fxsounds` `m` on(`a`.`id` = `m`.`from_id`)) join `audio_fxsounds` `e` on(`m`.`to_id` = `e`.`id`)) order by `a`.`created_at` desc;
-
--- --------------------------------------------------------
--- View: `v_player_audio_themes`
--- --------------------------------------------------------
-
-DROP VIEW IF EXISTS `v_player_audio_themes`;
-
-CREATE ALGORITHM=UNDEFINED SQL SECURITY DEFINER VIEW `v_player_audio_themes` AS select `a`.`id` AS `audio_id`,`e`.`id` AS `entity_id`,`a`.`filename` AS `filename`,`a`.`name` AS `audio_name`,`a`.`rvc_model_name` AS `model`,`e`.`id` AS `audio_theme_id`,`e`.`name` AS `name`,`e`.`description` AS `description`,`a`.`created_at` AS `created_at` from ((`audios` `a` join `audios_2_audio_themes` `m` on(`a`.`id` = `m`.`from_id`)) join `audio_themes` `e` on(`m`.`to_id` = `e`.`id`)) order by `a`.`created_at` desc;
-
--- --------------------------------------------------------
--- View: `v_player_daw_projects`
--- --------------------------------------------------------
-
-DROP VIEW IF EXISTS `v_player_daw_projects`;
-
-CREATE ALGORITHM=UNDEFINED SQL SECURITY DEFINER VIEW `v_player_daw_projects` AS select `a`.`id` AS `audio_id`,`e`.`id` AS `entity_id`,`a`.`filename` AS `filename`,`a`.`name` AS `audio_name`,`a`.`rvc_model_name` AS `model`,`e`.`id` AS `daw_project_id`,`e`.`name` AS `name`,`e`.`folder_name` AS `description`,`a`.`created_at` AS `created_at` from ((`audios` `a` join `audios_2_daw_projects` `m` on(`a`.`id` = `m`.`from_id`)) join `daw_projects` `e` on(`m`.`to_id` = `e`.`id`)) order by `a`.`created_at` desc;
-
--- --------------------------------------------------------
--- View: `v_player_editorial_shots`
--- --------------------------------------------------------
-
-DROP VIEW IF EXISTS `v_player_editorial_shots`;
-
-CREATE ALGORITHM=UNDEFINED SQL SECURITY DEFINER VIEW `v_player_editorial_shots` AS select `a`.`id` AS `audio_id`,`e`.`id` AS `entity_id`,`a`.`filename` AS `filename`,`a`.`name` AS `audio_name`,`a`.`rvc_model_name` AS `model`,`e`.`id` AS `editorial_shot_id`,`e`.`name` AS `name`,`e`.`description` AS `description`,`a`.`created_at` AS `created_at` from ((`audios` `a` join `audios_2_editorial_shots` `m` on(`a`.`id` = `m`.`from_id`)) join `editorial_shots` `e` on(`m`.`to_id` = `e`.`id`)) order by `a`.`created_at` desc;
-
--- --------------------------------------------------------
--- View: `v_prompts_animas`
--- --------------------------------------------------------
-
-DROP VIEW IF EXISTS `v_prompts_animas`;
-
-CREATE ALGORITHM=UNDEFINED SQL SECURITY DEFINER VIEW `v_prompts_animas` AS select `a`.`id` AS `id`,`a`.`regenerate_images` AS `regenerate_images`,coalesce(`a`.`description`,'') AS `prompt`,coalesce(`a`.`prompt_negative`,'') AS `prompt_negative`,`a`.`seed` AS `seed` from `animas` `a`;
-
--- --------------------------------------------------------
--- View: `v_prompts_artifacts`
--- --------------------------------------------------------
-
-DROP VIEW IF EXISTS `v_prompts_artifacts`;
-
-CREATE ALGORITHM=UNDEFINED SQL SECURITY DEFINER VIEW `v_prompts_artifacts` AS select `ar`.`id` AS `id`,`ar`.`regenerate_images` AS `regenerate_images`,coalesce(`ar`.`description`,'') AS `prompt`,coalesce(`ar`.`prompt_negative`,'') AS `prompt_negative`,`ar`.`seed` AS `seed` from `artifacts` `ar`;
-
--- --------------------------------------------------------
--- View: `v_prompts_backgrounds`
--- --------------------------------------------------------
-
-DROP VIEW IF EXISTS `v_prompts_backgrounds`;
-
-CREATE ALGORITHM=UNDEFINED SQL SECURITY DEFINER VIEW `v_prompts_backgrounds` AS select `b`.`id` AS `id`,`b`.`regenerate_images` AS `regenerate_images`,coalesce(`b`.`description`,'') AS `prompt`,coalesce(`b`.`prompt_negative`,'') AS `prompt_negative`,`b`.`seed` AS `seed` from `backgrounds` `b`;
-
--- --------------------------------------------------------
--- View: `v_prompts_characters`
--- --------------------------------------------------------
-
-DROP VIEW IF EXISTS `v_prompts_characters`;
-
-CREATE ALGORITHM=UNDEFINED SQL SECURITY DEFINER VIEW `v_prompts_characters` AS select `c`.`id` AS `id`,`c`.`regenerate_images` AS `regenerate_images`,coalesce(`c`.`description`,'') AS `prompt`,coalesce(`c`.`prompt_negative`,'') AS `prompt_negative`,`c`.`seed` AS `seed` from `characters` `c`;
-
--- --------------------------------------------------------
--- View: `v_prompts_character_anima_poses`
--- --------------------------------------------------------
-
-DROP VIEW IF EXISTS `v_prompts_character_anima_poses`;
-
-CREATE ALGORITHM=UNDEFINED SQL SECURITY DEFINER VIEW `v_prompts_character_anima_poses` AS select `cap`.`id` AS `id`,`cap`.`regenerate_images` AS `regenerate_images`,`cap`.`description` AS `prompt`,coalesce(`cap`.`prompt_negative`,'') AS `prompt_negative`,`cap`.`seed` AS `seed` from `character_anima_poses` `cap`;
-
--- --------------------------------------------------------
--- View: `v_prompts_character_expressions`
--- --------------------------------------------------------
-
-DROP VIEW IF EXISTS `v_prompts_character_expressions`;
-
-CREATE ALGORITHM=UNDEFINED SQL SECURITY DEFINER VIEW `v_prompts_character_expressions` AS select `ce`.`id` AS `id`,`ce`.`regenerate_images` AS `regenerate_images`,`ce`.`description` AS `prompt`,coalesce(`ce`.`prompt_negative`,'') AS `prompt_negative`,`ce`.`seed` AS `seed` from `character_expressions` `ce`;
-
--- --------------------------------------------------------
--- View: `v_prompts_character_poses`
--- --------------------------------------------------------
-
-DROP VIEW IF EXISTS `v_prompts_character_poses`;
-
-CREATE ALGORITHM=UNDEFINED SQL SECURITY DEFINER VIEW `v_prompts_character_poses` AS select `cp`.`id` AS `id`,`cp`.`regenerate_images` AS `regenerate_images`,`cp`.`description` AS `prompt`,coalesce(`cp`.`prompt_negative`,'') AS `prompt_negative`,`cp`.`seed` AS `seed` from `character_poses` `cp`;
-
--- --------------------------------------------------------
--- View: `v_prompts_composites`
--- --------------------------------------------------------
-
-DROP VIEW IF EXISTS `v_prompts_composites`;
-
-CREATE ALGORITHM=UNDEFINED SQL SECURITY DEFINER VIEW `v_prompts_composites` AS select `c`.`id` AS `id`,`c`.`regenerate_images` AS `regenerate_images`,coalesce(`c`.`description`,'') AS `prompt`,coalesce(`c`.`prompt_negative`,'') AS `prompt_negative`,`c`.`seed` AS `seed` from `composites` `c`;
-
--- --------------------------------------------------------
--- View: `v_prompts_controlnet_maps`
--- --------------------------------------------------------
-
-DROP VIEW IF EXISTS `v_prompts_controlnet_maps`;
-
-CREATE ALGORITHM=UNDEFINED SQL SECURITY DEFINER VIEW `v_prompts_controlnet_maps` AS select `c`.`id` AS `id`,`c`.`regenerate_images` AS `regenerate_images`,concat_ws(', ',`c`.`name`,coalesce(`c`.`description`,'')) AS `prompt`,coalesce(`c`.`prompt_negative`,'') AS `prompt_negative`,`c`.`seed` AS `seed` from `controlnet_maps` `c`;
-
--- --------------------------------------------------------
--- View: `v_prompts_factions`
--- --------------------------------------------------------
-
-DROP VIEW IF EXISTS `v_prompts_factions`;
-
-CREATE ALGORITHM=UNDEFINED SQL SECURITY DEFINER VIEW `v_prompts_factions` AS select `c`.`id` AS `id`,`c`.`regenerate_images` AS `regenerate_images`,coalesce(`c`.`description`,'') AS `prompt`,coalesce(`c`.`prompt_negative`,'') AS `prompt_negative`,`c`.`seed` AS `seed` from `factions` `c`;
-
--- --------------------------------------------------------
--- View: `v_prompts_generatives`
--- --------------------------------------------------------
-
-DROP VIEW IF EXISTS `v_prompts_generatives`;
-
-CREATE ALGORITHM=UNDEFINED SQL SECURITY DEFINER VIEW `v_prompts_generatives` AS select `g`.`id` AS `id`,`g`.`regenerate_images` AS `regenerate_images`,concat_ws(', ',`g`.`name`,coalesce(`g`.`description`,'')) AS `prompt`,coalesce(`g`.`prompt_negative`,'') AS `prompt_negative`,`g`.`seed` AS `seed` from `generatives` `g`;
-
--- --------------------------------------------------------
--- View: `v_prompts_locations`
--- --------------------------------------------------------
-
-DROP VIEW IF EXISTS `v_prompts_locations`;
-
-CREATE ALGORITHM=UNDEFINED SQL SECURITY DEFINER VIEW `v_prompts_locations` AS select `l`.`id` AS `id`,`l`.`regenerate_images` AS `regenerate_images`,coalesce(`l`.`description`,'') AS `prompt`,coalesce(`l`.`prompt_negative`,'') AS `prompt_negative`,`l`.`seed` AS `seed` from `locations` `l`;
-
--- --------------------------------------------------------
--- View: `v_prompts_prompt_matrix_blueprints`
--- --------------------------------------------------------
-
-DROP VIEW IF EXISTS `v_prompts_prompt_matrix_blueprints`;
-
-CREATE ALGORITHM=UNDEFINED SQL SECURITY DEFINER VIEW `v_prompts_prompt_matrix_blueprints` AS select `prompt_matrix_blueprints`.`id` AS `id`,`prompt_matrix_blueprints`.`regenerate_images` AS `regenerate_images`,coalesce(`prompt_matrix_blueprints`.`description`,'') AS `prompt`,coalesce(`prompt_matrix_blueprints`.`prompt_negative`,'') AS `prompt_negative`,`prompt_matrix_blueprints`.`seed` AS `seed` from `prompt_matrix_blueprints`;
-
--- --------------------------------------------------------
--- View: `v_prompts_scene_parts`
--- --------------------------------------------------------
-
-DROP VIEW IF EXISTS `v_prompts_scene_parts`;
-
-CREATE ALGORITHM=UNDEFINED SQL SECURITY DEFINER VIEW `v_prompts_scene_parts` AS select `sp`.`id` AS `scene_part_id`,`sp`.`id` AS `id`,`sp`.`scene_id` AS `scene_id`,`sp`.`name` AS `name`,`sp`.`description` AS `description`,substr(group_concat(distinct concat(`c`.`name`,if(`spc`.`role_in_part` is not null,concat(' (',`spc`.`role_in_part`,')'),'')) separator ', '),1,500) AS `characters`,substr(group_concat(distinct concat(`a`.`name`,' (',`spa`.`action_type`,')') separator ', '),1,500) AS `animas`,substr(group_concat(distinct `ar`.`name` separator ', '),1,300) AS `artifacts`,substr(group_concat(distinct concat(`b`.`name`,if(`b`.`type` is not null,concat(' (',`b`.`type`,')'),'')) separator ', '),1,300) AS `backgrounds`,concat_ws('. ',coalesce(`sp`.`name`,''),coalesce(`sp`.`description`,''),'Characters: ',substr(group_concat(distinct concat(`c`.`name`,if(`spc`.`role_in_part` is not null,concat(' (',`spc`.`role_in_part`,')'),'')) separator ', '),1,500),'. Animas: ',substr(group_concat(distinct concat(`a`.`name`,' (',`spa`.`action_type`,')') separator ', '),1,500),'. Artifacts: ',substr(group_concat(distinct `ar`.`name` separator ', '),1,300),'. Backgrounds: ',substr(group_concat(distinct concat(`b`.`name`,if(`b`.`type` is not null,concat(' (',`b`.`type`,')'),'')) separator ', '),1,300)) AS `prompt`,`sp`.`regenerate_images` AS `regenerate_images`,coalesce(`sp`.`prompt_negative`,'') AS `prompt_negative`,`sp`.`seed` AS `seed` from ((((((((`scene_parts` `sp` left join `scene_part_characters` `spc` on(`spc`.`scene_part_id` = `sp`.`id`)) left join `characters` `c` on(`c`.`id` = `spc`.`character_id`)) left join `scene_part_animas` `spa` on(`spa`.`scene_part_id` = `sp`.`id`)) left join `animas` `a` on(`a`.`id` = `spa`.`character_anima_id`)) left join `scene_part_artifacts` `spa2` on(`spa2`.`scene_part_id` = `sp`.`id`)) left join `artifacts` `ar` on(`ar`.`id` = `spa2`.`artifact_id`)) left join `scene_part_backgrounds` `spb` on(`spb`.`perspective_id` = `sp`.`id`)) left join `backgrounds` `b` on(`b`.`id` = `spb`.`background_id`)) group by `sp`.`id`;
-
--- --------------------------------------------------------
--- View: `v_prompts_sketches`
--- --------------------------------------------------------
-
-DROP VIEW IF EXISTS `v_prompts_sketches`;
-
-CREATE ALGORITHM=UNDEFINED SQL SECURITY DEFINER VIEW `v_prompts_sketches` AS select `s`.`id` AS `id`,`s`.`regenerate_images` AS `regenerate_images`,coalesce(`s`.`description`,'') AS `prompt`,coalesce(`s`.`prompt_negative`,'') AS `prompt_negative`,`s`.`seed` AS `seed` from `sketches` `s`;
-
--- --------------------------------------------------------
--- View: `v_prompts_vehicles`
--- --------------------------------------------------------
-
-DROP VIEW IF EXISTS `v_prompts_vehicles`;
-
-CREATE ALGORITHM=UNDEFINED SQL SECURITY DEFINER VIEW `v_prompts_vehicles` AS select `v`.`id` AS `id`,`v`.`regenerate_images` AS `regenerate_images`,coalesce(`v`.`description`,'') AS `prompt`,coalesce(`v`.`prompt_negative`,'') AS `prompt_negative`,`v`.`seed` AS `seed` from `vehicles` `v`;
-
--- --------------------------------------------------------
--- View: `v_scenes_under_review`
--- --------------------------------------------------------
-
-DROP VIEW IF EXISTS `v_scenes_under_review`;
-
-CREATE ALGORITHM=UNDEFINED SQL SECURITY DEFINER VIEW `v_scenes_under_review` AS select `s`.`id` AS `scene_id`,`s`.`title` AS `scene_title`,`sp`.`id` AS `scene_part_id`,`ps`.`stage` AS `stage`,`ps`.`assigned_to` AS `assigned_to`,`ps`.`updated_at` AS `updated_at` from ((`scenes` `s` join `scene_parts` `sp` on(`sp`.`scene_id` = `s`.`id`)) join `production_status` `ps` on(`ps`.`scene_part_id` = `sp`.`id`)) where `ps`.`stage` = 'review';
-
--- --------------------------------------------------------
--- View: `v_scene_part_full`
--- --------------------------------------------------------
-
-DROP VIEW IF EXISTS `v_scene_part_full`;
-
-CREATE ALGORITHM=UNDEFINED SQL SECURITY DEFINER VIEW `v_scene_part_full` AS select `sp`.`id` AS `scene_part_id`,`sp`.`name` AS `scene_part_name`,`sp`.`description` AS `scene_part_description`,`p`.`angle` AS `perspective_angle`,`p`.`description` AS `perspective_notes`,`b`.`name` AS `background_name`,`b`.`description` AS `background_description`,group_concat(distinct `a`.`name` separator ', ') AS `animas_in_scene`,group_concat(distinct concat(`a`.`name`,': ',`a`.`traits`,'; ',`a`.`abilities`) separator ' | ') AS `animas_details` from (((((`scene_parts` `sp` join `perspectives` `p` on(`p`.`scene_part_id` = `sp`.`id`)) left join `scene_part_backgrounds` `spb` on(`spb`.`perspective_id` = `p`.`id`)) left join `backgrounds` `b` on(`b`.`id` = `spb`.`background_id`)) left join `scene_part_animas` `spa` on(`spa`.`scene_part_id` = `sp`.`id`)) left join `animas` `a` on(`a`.`id` = `spa`.`character_anima_id`)) group by `sp`.`id`,`p`.`id`,`b`.`id` order by `sp`.`sequence`,`p`.`id`;
-
--- --------------------------------------------------------
--- View: `v_styles_helper`
--- --------------------------------------------------------
-
-DROP VIEW IF EXISTS `v_styles_helper`;
-
-CREATE ALGORITHM=UNDEFINED SQL SECURITY DEFINER VIEW `v_styles_helper` AS select `s`.`id` AS `id`,0 AS `regenerate_images`,concat('(',coalesce(`s`.`description`,''),')','(',(select `prompt_globals`.`description` from `prompt_globals` where `prompt_globals`.`id` = 1),')') AS `prompt` from `styles` `s` where `s`.`active` = 1 order by `s`.`order`;
-
-
-
-COMMIT;
+CREATE OR REPLACE VIEW `v_styles_helper` AS select `s`.`id` AS `id`,0 AS `regenerate_images`,concat('(',coalesce(`s`.`description`,''),')','(',(select `prompt_globals`.`description` from `prompt_globals` where `prompt_globals`.`id` = 1),')') AS `prompt` from `styles` `s` where `s`.`active` = 1 order by `s`.`order`;
 
 SET FOREIGN_KEY_CHECKS = 1;

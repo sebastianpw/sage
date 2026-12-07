@@ -143,9 +143,48 @@ if (isset($_REQUEST['action'])) {
     
        // 5. Ingest AI Sketches JSON & Expand (Supports Dual-Payload Formats)
     if ($action === 'ingest_sketches') {
-        $rawSketchesJson = $_POST['sketches_json'] ?? '';
+        $rawSketchesJson = trim($_POST['sketches_json'] ?? '');
         $inheritFrames = filter_var($_POST['inherit_frames'] ?? 'true', FILTER_VALIDATE_BOOLEAN); // <-- NEW CHECKBOX CAPTURE
+
         $data = json_decode($rawSketchesJson, true);
+
+        // Fallback: Deterministically extract valid JSON if surrounded by introductory words or trailing prose
+        if (!is_array($data)) {
+            if (preg_match('/```(?:json)?\s*([\s\S]*?)\s*```/i', $rawSketchesJson, $m)) {
+                $candidate = trim($m[1]);
+                $test = json_decode($candidate, true);
+                if (is_array($test)) {
+                    $data = $test;
+                }
+            }
+            if (!is_array($data)) {
+                $firstBrace = strpos($rawSketchesJson, '{');
+                $firstBracket = strpos($rawSketchesJson, '[');
+                $startIdx = false;
+                $closeChar = '';
+
+                if ($firstBrace !== false && ($firstBracket === false || $firstBrace < $firstBracket)) {
+                    $startIdx = $firstBrace;
+                    $closeChar = '}';
+                } elseif ($firstBracket !== false) {
+                    $startIdx = $firstBracket;
+                    $closeChar = ']';
+                }
+
+                if ($startIdx !== false) {
+                    $curClose = strrpos($rawSketchesJson, $closeChar);
+                    while ($curClose !== false && $curClose > $startIdx) {
+                        $candidate = substr($rawSketchesJson, $startIdx, $curClose - $startIdx + 1);
+                        $test = json_decode($candidate, true);
+                        if (is_array($test)) {
+                            $data = $test;
+                            break;
+                        }
+                        $curClose = strrpos(substr($rawSketchesJson, 0, $curClose), $closeChar);
+                    }
+                }
+            }
+        }
 
         if (!is_array($data)) {
             echo json_encode(['ok' => false, 'error' => 'Invalid Sketches JSON syntax']);
@@ -206,141 +245,25 @@ if (isset($_REQUEST['action'])) {
     // ── REVERSE CONTINUITY EXPORT ENDPOINT ────────────────────────────────
     if ($action === 'generate_continuity_export') {
         $input = json_decode(file_get_contents('php://input'), true) ?: $_POST;
-        
+
         $sketchIds = array_map('intval', $input['sketch_ids'] ?? []);
-        $ranges = $input['ranges'] ?? [];
+        $ranges = is_array($input['ranges'] ?? null) ? $input['ranges'] : [];
         $mapRunIds = array_map('intval', $input['map_run_ids'] ?? []);
         $sequenceIds = array_map('intval', $input['sequence_ids'] ?? []);
 
-        $finalSketchIds = [];
-        foreach ($sketchIds as $sid) if ($sid > 0) $finalSketchIds[$sid] = true;
+        require_once PROJECT_ROOT . '/src/Service/ContinuityEngine.php';
+        $engine = new \App\Service\ContinuityEngine();
 
-        foreach ($ranges as $r) {
-            $st = (int)($r['start'] ?? 0);
-            $en = (int)($r['end'] ?? 0);
-            if ($st > 0 && $en >= $st) {
-                $stmt = $pdo->prepare("SELECT id FROM sketches WHERE id BETWEEN ? AND ?");
-                $stmt->execute([$st, $en]);
-                while ($id = $stmt->fetchColumn()) $finalSketchIds[(int)$id] = true;
-            }
-        }
-
-        foreach ($mapRunIds as $mId) {
-            if ($mId > 0) {
-                $stmt = $pdo->prepare("SELECT DISTINCT entity_id FROM frames WHERE map_run_id = ? AND entity_type = 'sketches'");
-                $stmt->execute([$mId]);
-                while ($id = $stmt->fetchColumn()) if ($id) $finalSketchIds[(int)$id] = true;
-
-                $stmt2 = $pdo->prepare("SELECT DISTINCT f2s.to_id FROM frames f JOIN frames_2_sketches f2s ON f2s.from_id = f.id WHERE f.map_run_id = ?");
-                $stmt2->execute([$mId]);
-                while ($id = $stmt2->fetchColumn()) if ($id) $finalSketchIds[(int)$id] = true;
-            }
-        }
-
-        foreach ($sequenceIds as $seqId) {
-            if ($seqId > 0) {
-                $stmtSeq = $pdo->prepare("SELECT sequence_data FROM narrative_sequences WHERE id = ?");
-                $stmtSeq->execute([$seqId]);
-                $seqJson = $stmtSeq->fetchColumn();
-                if ($seqJson) {
-                    $seqData = json_decode($seqJson, true);
-                    if (is_array($seqData)) {
-                        array_walk_recursive($seqData, function($val, $key) use (&$finalSketchIds) {
-                            if (($key === 'entity_id' || $key === 'sketch_id' || $key === 'id') && is_numeric($val)) {
-                                $finalSketchIds[(int)$val] = true;
-                            }
-                        });
-                    }
-                }
-            }
-        }
-
-        $allSketchIds = array_keys($finalSketchIds);
-        sort($allSketchIds);
-
-        if (empty($allSketchIds)) {
-            echo json_encode(['ok' => false, 'error' => 'No matching sketches found for export criteria']);
+        try {
+            $exportPayload = $engine->exportSketches($sketchIds, $ranges, $mapRunIds, $sequenceIds);
+            header('Content-Type: application/json; charset=utf-8');
+            header('Content-Disposition: attachment; filename="continuity_sketches_export_' . date('Ymd_His') . '.json"');
+            echo json_encode($exportPayload, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE);
+            exit;
+        } catch (\Exception $e) {
+            echo json_encode(['ok' => false, 'error' => $e->getMessage()]);
             exit;
         }
-
-        $cols = CONTINUITY_EXPORT_COLUMNS;
-        if (!in_array('id', $cols, true)) $cols[] = 'id';
-        if (!in_array('name', $cols, true)) $cols[] = 'name';
-        if (!in_array('description_raw', $cols, true)) $cols[] = 'description_raw';
-        if (!in_array('description', $cols, true)) $cols[] = 'description';
-
-        $colsSql = implode(', ', array_map(fn($c) => "`$c`", array_unique($cols)));
-        $inSk = implode(',', array_fill(0, count($allSketchIds), '?'));
-        
-        $stmtSk = $pdo->prepare("SELECT $colsSql FROM sketches WHERE id IN ($inSk) ORDER BY id ASC");
-        $stmtSk->execute($allSketchIds);
-        $rawRows = $stmtSk->fetchAll(PDO::FETCH_ASSOC);
-
-        $usedTagsMap = [];
-        $exportedSketches = [];
-
-        foreach ($rawRows as $row) {
-            $item = [];
-            $exportDesc = !empty($row['description_raw']) ? $row['description_raw'] : ($row['description'] ?? '');
-
-            preg_match_all('/\{([a-zA-Z0-9_]+)\}/', $exportDesc, $matches);
-            if (!empty($matches[1])) {
-                foreach ($matches[1] as $tagMatched) {
-                    $usedTagsMap[strtoupper($tagMatched)] = true;
-                }
-            }
-
-            foreach (CONTINUITY_EXPORT_COLUMNS as $colKey) {
-                if ($colKey === 'description') {
-                    $item['description'] = $exportDesc;
-                } else {
-                    $item[$colKey] = $row[$colKey] ?? null;
-                }
-            }
-            $exportedSketches[] = $item;
-        }
-        
-        
-        
-        
-        $usedEntities = [];
-        if (!empty($usedTagsMap)) {
-            $tagsList = array_keys($usedTagsMap);
-            $inTags = implode(',', array_fill(0, count($tagsList), '?'));
-            // ADDED img2img_frame_id to SELECT
-            $stmtEnt = $pdo->prepare("SELECT tag_name, canonical_name, entity_type, description, img2img_frame_id FROM continuity_entities WHERE UPPER(tag_name) IN ($inTags)");
-            $stmtEnt->execute($tagsList);
-            foreach ($stmtEnt->fetchAll(PDO::FETCH_ASSOC) as $e) {
-                $entData = [
-                    'canonical_name' => $e['canonical_name'],
-                    'entity_type'    => $e['entity_type'],
-                    'description'    => $e['description']
-                ];
-                // Embed frame ID if it exists so it exports properly in object notation
-                if (!empty($e['img2img_frame_id'])) {
-                    $entData['img2img_frame_id'] = (int)$e['img2img_frame_id'];
-                }
-                $usedEntities[strtoupper($e['tag_name'])] = $entData;
-            }
-        }
-
-
-
-        $exportPayload = [
-            'export_meta' => [
-                'generated_at'   => date('c'),
-                'total_sketches' => count($exportedSketches),
-                'used_tags_count'=> count($usedEntities),
-                'used_tags'      => array_keys($usedEntities)
-            ],
-            'used_entities' => $usedEntities,
-            'sketches'      => $exportedSketches
-        ];
-
-        header('Content-Type: application/json; charset=utf-8');
-        header('Content-Disposition: attachment; filename="continuity_sketches_export_' . date('Ymd_His') . '.json"');
-        echo json_encode($exportPayload, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE);
-        exit;
     }
 
     exit;
@@ -602,9 +525,14 @@ body {
         </div>
 
         <div>
-            <label style="font-size:0.68rem; color:var(--text-muted); text-transform:uppercase; font-weight:700; display:block; margin-bottom:4px;">
-                AI Sketches Payload JSON (Supports flat arrays or payloads with "continuity_tags_new" + "sketches"):
-            </label>
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px; flex-wrap:wrap; gap:6px;">
+                <label style="font-size:0.68rem; color:var(--text-muted); text-transform:uppercase; font-weight:700; margin:0;">
+                    AI Sketches Payload JSON (Supports flat arrays or payloads with "continuity_tags_new" + "sketches"):
+                </label>
+                <button type="button" class="cz-btn" style="padding:3px 10px; font-size:0.7rem;" onclick="attachSketchFile(this)">
+                    <i class="bi bi-paperclip"></i> Attach File
+                </button>
+            </div>
             <textarea id="sketchJsonInput" class="cz-json-textarea" style="height:230px; color:var(--code-text);" 
                 placeholder='{\n  "continuity_tags_new": {\n    "DP1_SKY_CARRIER": "an enormous extraterrestrial Architect sky carrier..."\n  },\n  "sketches": [\n    {\n      "name": "DP2 EP01 SCN01_The_Birthday_Candle",\n      "description": "Anime comic book panel scene... {DP1_SKY_CARRIER} passes overhead..."\n    }\n  ]\n}' 
                 oninput="validateSketchJSON()"></textarea>
@@ -823,6 +751,85 @@ function autoGrow(ta) {
 function openSketchIngestModal() { $('#sketchIngestModal').css('display', 'flex'); }
 function closeSketchIngestModal() { $('#sketchIngestModal').hide(); }
 
+// ── Deterministic JSON Boundary Extractor ─────────────────────────────────
+function extractJsonString(str) {
+    if (!str || typeof str !== 'string') return '';
+    str = str.trim();
+    
+    // 1. Direct parse test
+    try {
+        JSON.parse(str);
+        return str;
+    } catch (e) {}
+
+    // 2. Check for markdown code fence (```json ... ```)
+    const fenceMatch = str.match(/```(?:json)?\s*([\s\S]*?)\s*```/i);
+    if (fenceMatch) {
+        try {
+            JSON.parse(fenceMatch[1].trim());
+            return fenceMatch[1].trim();
+        } catch (e) {}
+    }
+
+    // 3. Find outermost JSON starting boundaries
+    const firstBrace = str.indexOf('{');
+    const firstBracket = str.indexOf('[');
+    let startIdx = -1;
+    let closeChar = '';
+
+    if (firstBrace !== -1 && (firstBracket === -1 || firstBrace < firstBracket)) {
+        startIdx = firstBrace;
+        closeChar = '}';
+    } else if (firstBracket !== -1) {
+        startIdx = firstBracket;
+        closeChar = ']';
+    }
+
+    if (startIdx !== -1) {
+        let curClose = str.lastIndexOf(closeChar);
+        while (curClose > startIdx) {
+            const candidate = str.substring(startIdx, curClose + 1);
+            try {
+                JSON.parse(candidate);
+                return candidate;
+            } catch (e) {}
+            curClose = str.lastIndexOf(closeChar, curClose - 1);
+        }
+    }
+
+    return str;
+}
+
+// ── Mobile-First File Attachment Handler ──────────────────────────────────
+function attachSketchFile(btnEl) {
+    const inp = document.createElement('input');
+    inp.type = 'file';
+    inp.accept = '.json,.txt,text/*,application/json';
+    inp.onchange = () => {
+        const file = (inp.files || [])[0];
+        if (!file) return;
+        if (file.size > 10 * 1024 * 1024) {
+            Toast.show(`File ${file.name} exceeds 10MB limit.`, 'error');
+            return;
+        }
+        const reader = new FileReader();
+        reader.onload = (e) => {
+            const text = String(e.target.result || '');
+            const cleanJson = extractJsonString(text);
+            $('#sketchJsonInput').val(cleanJson);
+            validateSketchJSON();
+            Toast.show(`Loaded ${file.name}`, 'success');
+            if (btnEl) {
+                const oldHtml = btnEl.innerHTML;
+                btnEl.innerHTML = '<i class="bi bi-check-lg"></i> Loaded';
+                setTimeout(() => { btnEl.innerHTML = oldHtml; }, 1800);
+            }
+        };
+        reader.readAsText(file);
+    };
+    inp.click();
+}
+
 // ── Smart Multi-Format JSON Validator ─────────────────────────────────────
 function validateSketchJSON() {
     const rawSketches = $('#sketchJsonInput').val().trim();
@@ -836,8 +843,11 @@ function validateSketchJSON() {
         return;
     }
 
+    const cleanSketches = extractJsonString(rawSketches);
+    const hadSurrounding = (cleanSketches !== rawSketches);
+
     try {
-        const parsed = JSON.parse(rawSketches);
+        const parsed = JSON.parse(cleanSketches);
         
         let sketchCount = 0;
         let tagCount = 0;
@@ -860,6 +870,9 @@ function validateSketchJSON() {
         let msg = `✓ Valid JSON structure detected (${sketchCount} sketch item/s`;
         if (tagCount > 0) msg += `, ${tagCount} new continuity tag/s to auto-ingest`;
         msg += `)`;
+        if (hadSurrounding) {
+            msg += ` — surrounding prose auto-dismissed`;
+        }
 
         status.css({ background: 'rgba(20, 184, 166, 0.15)', color: 'var(--teal)', borderColor: 'var(--teal)' })
               .text(msg);
@@ -874,12 +887,13 @@ function validateSketchJSON() {
 
 function submitSketchIngest() {
     const rawSketches = $('#sketchJsonInput').val().trim();
+    const cleanSketches = extractJsonString(rawSketches);
     const inheritFrames = $('#chkInheritFrames').is(':checked');
     Toast.show('Expanding tags via Python Continuity Engine...', 'info');
 
     $.post('continuity_crud.php', {
         action: 'ingest_sketches',
-        sketches_json: rawSketches,
+        sketches_json: cleanSketches,
         inherit_frames: inheritFrames
     }, function(res) {
         if (res.ok) {

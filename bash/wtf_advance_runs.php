@@ -40,6 +40,9 @@ require_once __DIR__ . '/../src/Wtf/Handlers/SchedulerTaskHandler.php';
 require_once __DIR__ . '/../src/Service/GeneratorRepository.php';
 require_once __DIR__ . '/../src/Service/WrishEngine.php';
 require_once __DIR__ . '/../src/Wtf/Handlers/WrishRunHandler.php';
+require_once __DIR__ . '/../src/Wtf/Handlers/MdDocHandler.php';
+require_once __DIR__ . '/../src/Wtf/Handlers/FrameBatchHandler.php';
+require_once __DIR__ . '/../src/Wtf/Handlers/ComicPublishHandler.php';
 require_once __DIR__ . '/../src/Wtf/HandlerRegistry.php';
 require_once __DIR__ . '/../src/Wtf/WorkflowExecutor.php';
 

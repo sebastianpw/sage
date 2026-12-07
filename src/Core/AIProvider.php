@@ -22,6 +22,65 @@ class AIProvider
 {
     // Add this after the other model constants
     public const DEFAULT_MODEL = 'openai';
+public const POLLINATIONS_DEFAULT_MAX_TOKENS = 65536;
+    public const POLLINATIONS_CLAUDE_MAX_TOKENS = 64000;
+    public const POLLINATIONS_128K_MAX_TOKENS = 128000;
+    public const POLLINATIONS_MAX_TOKENS_OVERRIDE = null; // set int to override globally
+
+    // Models verified to support 128,000 output/completion tokens on Pollinations
+    public const POLLINATIONS_128K_MODELS = [
+        'deepseek/deepseek-v4.1-flash-1017',
+        'deepseek/deepseek-v4.1-flash',
+        'deepseek',
+    ];
+
+    public static function getPollinationsMaxTokensForModel(string $model): int
+    {
+        if (self::POLLINATIONS_MAX_TOKENS_OVERRIDE !== null) {
+            return (int)self::POLLINATIONS_MAX_TOKENS_OVERRIDE;
+        }
+        $lower = strtolower(trim($model));
+        foreach (self::POLLINATIONS_128K_MODELS as $w) {
+            $wl = strtolower(trim($w));
+            if ($lower === $wl || str_starts_with($lower, $wl . '-') || str_starts_with($lower, $wl . ':')) {
+                return self::POLLINATIONS_128K_MAX_TOKENS;
+            }
+        }
+        if (str_contains($lower, 'claude')) {
+            return self::POLLINATIONS_CLAUDE_MAX_TOKENS;
+        }
+        return self::POLLINATIONS_DEFAULT_MAX_TOKENS;
+    }
+
+    public static function isContentFilterError(string $message): bool
+    {
+        $msg = strtolower($message);
+        return str_contains($msg, 'http 422')
+            || str_contains($msg, 'data_inspection_failed')
+            || str_contains($msg, 'inappropriate content')
+            || str_contains($msg, 'unprocessable_entity')
+            || str_contains($msg, 'content_filter')
+            || str_contains($msg, 'content management policy')
+            || str_contains($msg, 'considered high risk')
+            || str_contains($msg, 'safety filter');
+    }
+
+    public static function isTransientError(string $message): bool
+    {
+        $msg = strtolower($message);
+        return str_contains($msg, '504')
+            || str_contains($msg, '502')
+            || str_contains($msg, '503')
+            || str_contains($msg, '500')
+            || str_contains($msg, '429')
+            || str_contains($msg, '408')
+            || str_contains($msg, 'timeout')
+            || str_contains($msg, 'timed out')
+            || str_contains($msg, 'gateway')
+            || str_contains($msg, 'curl')
+            || str_contains($msg, 'empty reply')
+            || str_contains($msg, 'connection reset');
+    }
 
     // Local Ollama-backed models (default suggestions / known local names)
     // You can extend this list or manage models dynamically via getLocalModels().
@@ -435,7 +494,7 @@ class AIProvider
 
         $payload = ['model' => $model, 'messages' => $messages];
         if (isset($options['temperature'])) $payload['temperature'] = (float)$options['temperature'];
-        $payload['max_tokens'] = isset($options['max_tokens']) ? (int)$options['max_tokens'] : /*409600*/ 128000;
+        $payload['max_tokens'] = isset($options['max_tokens']) ? (int)$options['max_tokens'] : /*409600*/ /*128000*/ 65536;
 
         $headers = [
             'Content-Type: application/json',
@@ -443,7 +502,7 @@ class AIProvider
             'X-OpenRouter-Title: ' . (getenv('OPENROUTER_APP_TITLE') ?: 'SPWBase')
         ];
 
-        $response = $this->executeCurlRequest($endpoint, json_encode($payload, JSON_UNESCAPED_UNICODE), $headers, 'OpenRouter');
+        $response = $this->executeCurlRequest($endpoint, json_encode($payload, JSON_UNESCAPED_UNICODE), $headers, 'OpenRouter', (int)($options['timeout'] ?? 330));
         $data = json_decode($response, true);
         if (isset($data['choices'][0]['message']['content'])) return $data['choices'][0]['message']['content'];
         throw new \RuntimeException('No usable reply from OpenRouter API.');
@@ -459,10 +518,10 @@ class AIProvider
 
         $payload = ['model' => $model, 'messages' => $messages];
         if (isset($options['temperature'])) $payload['temperature'] = (float)$options['temperature'];
-        $payload['max_tokens'] = isset($options['max_tokens']) ? (int)$options['max_tokens'] : /*409600*/ 128000;
+        $payload['max_tokens'] = isset($options['max_tokens']) ? (int)$options['max_tokens'] : /*409600*/ /*128000*/ 65536;
 
         $headers = ['Content-Type: application/json', 'Authorization: Bearer ' . $apiKey];
-        $response = $this->executeCurlRequest($endpoint, json_encode($payload, JSON_UNESCAPED_UNICODE), $headers, 'Cerebras');
+        $response = $this->executeCurlRequest($endpoint, json_encode($payload, JSON_UNESCAPED_UNICODE), $headers, 'Cerebras', (int)($options['timeout'] ?? 330));
         $data = json_decode($response, true);
         if (isset($data['choices'][0]['message']['content'])) return $data['choices'][0]['message']['content'];
         throw new \RuntimeException('No usable reply from Cerebras API.');
@@ -481,7 +540,7 @@ class AIProvider
         $payload['max_tokens'] = isset($options['max_tokens']) ? (int)$options['max_tokens'] : 131072;
 
         $headers = ['Content-Type: application/json', 'Authorization: Bearer ' . $apiKey];
-        $response = $this->executeCurlRequest($endpoint, json_encode($payload, JSON_UNESCAPED_UNICODE), $headers, 'Cohere');
+        $response = $this->executeCurlRequest($endpoint, json_encode($payload, JSON_UNESCAPED_UNICODE), $headers, 'Cohere', (int)($options['timeout'] ?? 330));
         $data = json_decode($response, true);
         if (isset($data['choices'][0]['message']['content'])) return $data['choices'][0]['message']['content'];
         throw new \RuntimeException('No usable reply from Cohere API.');
@@ -500,7 +559,7 @@ class AIProvider
         $payload['max_tokens'] = isset($options['max_tokens']) ? (int)$options['max_tokens'] : 131072;
 
         $headers = ['Content-Type: application/json', 'Authorization: Bearer ' . $apiKey];
-        $response = $this->executeCurlRequest($endpoint, json_encode($payload, JSON_UNESCAPED_UNICODE), $headers, 'Mistral');
+        $response = $this->executeCurlRequest($endpoint, json_encode($payload, JSON_UNESCAPED_UNICODE), $headers, 'Mistral', (int)($options['timeout'] ?? 330));
         $data = json_decode($response, true);
         if (isset($data['choices'][0]['message']['content'])) return $data['choices'][0]['message']['content'];
         throw new \RuntimeException('No usable reply from Mistral API.');
@@ -526,7 +585,7 @@ class AIProvider
         $payload['max_tokens_to_sample'] = isset($options['max_tokens']) ? min((int)$options['max_tokens'], 8192) : 8192;
 
         $headers = ['Content-Type: application/json', 'x-api-key: ' . $apiKey, 'anthropic-version: 2023-06-01'];
-        $response = $this->executeCurlRequest($endpoint, json_encode($payload, JSON_UNESCAPED_UNICODE), $headers, 'Anthropic');
+        $response = $this->executeCurlRequest($endpoint, json_encode($payload, JSON_UNESCAPED_UNICODE), $headers, 'Anthropic', (int)($options['timeout'] ?? 330));
         $data = json_decode($response, true);
         if (isset($data['completion']) && is_string($data['completion'])) return $data['completion'];
         throw new \RuntimeException('No usable reply from Anthropic.');
@@ -545,7 +604,7 @@ class AIProvider
         $payload['max_tokens'] = isset($options['max_tokens']) ? (int)$options['max_tokens'] : 131072;
         
         $headers = ['Content-Type: application/json', 'Authorization: Bearer ' . $apiKey];
-        $response = $this->executeCurlRequest($endpoint, json_encode($payload, JSON_UNESCAPED_UNICODE), $headers, 'Groq');
+        $response = $this->executeCurlRequest($endpoint, json_encode($payload, JSON_UNESCAPED_UNICODE), $headers, 'Groq', (int)($options['timeout'] ?? 330));
         $data = json_decode($response, true);
         if (isset($data['choices'][0]['message']['content'])) return $data['choices'][0]['message']['content'];
         throw new \RuntimeException('No usable reply from Groq API.');
@@ -577,11 +636,7 @@ class AIProvider
         } else {
             // Anthropic models strictly fail if this exceeds their cap (typically 8192).
             // DeepSeek, Llama, and others will now get an incredible ~400,000 output token cap.
-            if (strpos(strtolower($model), 'claude') !== false) {
-                $payload['max_tokens'] = 64000;
-            } else {
-                $payload['max_tokens'] = /*409600*/ 128000; 
-            }
+            $payload['max_tokens'] = self::getPollinationsMaxTokensForModel($model);
         }
         
         $headers = ['Content-Type: application/json'];
@@ -589,18 +644,28 @@ class AIProvider
             $headers[] = 'Authorization: Bearer ' . $apiKey;
         }
         
-        $response = $this->executeCurlRequest($endpoint, json_encode($payload, JSON_UNESCAPED_UNICODE), $headers, 'Pollinations');
+        $jsonPayload = json_encode($payload, JSON_UNESCAPED_UNICODE);
+        $curlMeta = [];
+        try {
+            $response = $this->executeCurlRequest($endpoint, $jsonPayload, $headers, 'Pollinations', (int)($options['timeout'] ?? 330), $curlMeta);
+        } catch (\Throwable $ex) {
+            $this->recordTelemetryCall('Pollinations', $endpoint, $model, $jsonPayload, null, $curlMeta, 'error', $ex->getMessage());
+            throw $ex;
+        }
         $data = json_decode($response, true);
-        
+
         if (isset($data['error'])) {
-             $errMsg = is_array($data['error']) ? ($data['error']['message'] ?? json_encode($data['error'])) : $data['error'];
-             throw new \RuntimeException("Pollinations API Error: " . $errMsg);
+            $errMsg = is_array($data['error']) ? ($data['error']['message'] ?? json_encode($data['error'])) : $data['error'];
+            $this->recordTelemetryCall('Pollinations', $endpoint, $model, $jsonPayload, $response, $curlMeta, 'error', "Pollinations API Error: " . $errMsg);
+            throw new \RuntimeException("Pollinations API Error: " . $errMsg);
         }
 
         if (isset($data['choices'][0]['message']['content'])) {
+            $this->recordTelemetryCall('Pollinations', $endpoint, $model, $jsonPayload, $response, $curlMeta, 'ok');
             return $data['choices'][0]['message']['content'];
         }
-        
+
+        $this->recordTelemetryCall('Pollinations', $endpoint, $model, $jsonPayload, $response, $curlMeta, 'error', 'Pollinations returned no usable content.');
         throw new \RuntimeException('Pollinations returned no usable content.');
     }
     
@@ -623,7 +688,7 @@ class AIProvider
         $payload['max_tokens'] = isset($options['max_tokens']) ? (int)$options['max_tokens'] : 131072;
 
         $headers = ['Content-Type: application/json', 'Authorization: Bearer ' . $apiKey];
-        $response = $this->executeCurlRequest($endpoint, json_encode($payload, JSON_UNESCAPED_UNICODE), $headers, 'Qwen');
+        $response = $this->executeCurlRequest($endpoint, json_encode($payload, JSON_UNESCAPED_UNICODE), $headers, 'Qwen', (int)($options['timeout'] ?? 330));
         $data = json_decode($response, true);
         if (isset($data['choices'][0]['message']['content'])) return $data['choices'][0]['message']['content'];
         throw new \RuntimeException('Qwen FastAPI endpoint returned no usable content.');
@@ -658,39 +723,170 @@ class AIProvider
         if (!empty($generationConfig)) $payload['generationConfig'] = $generationConfig;
 
         $headers = ['Content-Type: application/json', 'x-goog-api-key: ' . $apiKey];
-        $response = $this->executeCurlRequest($endpoint, json_encode($payload, JSON_UNESCAPED_UNICODE), $headers, 'GoogleGemini');
+        $response = $this->executeCurlRequest($endpoint, json_encode($payload, JSON_UNESCAPED_UNICODE), $headers, 'GoogleGemini', (int)($options['timeout'] ?? 330));
         $data = json_decode($response, true);
         if (isset($data['candidates'][0]['content']['parts'][0]['text'])) return $data['candidates'][0]['content']['parts'][0]['text'];
         throw new \RuntimeException('No usable reply from Google Gemini.');
     }
 
-    private function executeCurlRequest(string $endpoint, string $payload, array $headers, string $providerName): string
+    private function recordTelemetryCall(
+        string $providerName,
+        string $endpoint,
+        string $requestedModel,
+        string $payload,
+        ?string $rawResponse,
+        array $curlMeta,
+        string $status,
+        ?string $errorText = null
+    ): void {
+        try {
+            $telPath = dirname(__DIR__) . '/Service/PolliTelemetry.php';
+            if (!class_exists('\App\Service\PolliTelemetry', false) && is_file($telPath)) {
+                require_once $telPath;
+            }
+            if (!class_exists('\App\Service\PolliTelemetry', false)) {
+                return;
+            }
+            $data = is_string($rawResponse) ? json_decode($rawResponse, true) : null;
+            if (!is_array($data) && !empty($curlMeta['response_body'])) {
+                $data = json_decode((string)$curlMeta['response_body'], true);
+            }
+            $usage = is_array($data['usage'] ?? null) ? $data['usage'] : (is_array($data['usageMetadata'] ?? null) ? $data['usageMetadata'] : []);
+            $resolvedModel = isset($data['model']) && is_string($data['model']) ? $data['model'] : null;
+            $providerReqId = isset($data['id']) && is_string($data['id']) ? $data['id'] : null;
+
+            \App\Service\PolliTelemetry::getInstance()->recordRequest([
+                'provider' => $providerName,
+                'media_type' => 'text',
+                'endpoint' => $endpoint,
+                'requested_model' => $requestedModel,
+                'resolved_model' => $resolvedModel,
+                'http_code' => $curlMeta['http_code'] ?? null,
+                'status' => $status,
+                'error_text' => $errorText,
+                'req_bytes' => $curlMeta['req_bytes'] ?? strlen($payload),
+                'resp_bytes' => $curlMeta['resp_bytes'] ?? (is_string($rawResponse) ? strlen($rawResponse) : 0),
+                'usage' => $usage,
+                'headers' => $curlMeta['headers'] ?? [],
+                'provider_request_id' => $providerReqId,
+                'started_at_ms' => $curlMeta['started_at_ms'] ?? (int)round(microtime(true) * 1000),
+                'finished_at_ms' => $curlMeta['finished_at_ms'] ?? (int)round(microtime(true) * 1000),
+                'duration_ms' => $curlMeta['duration_ms'] ?? 0,
+            ]);
+        } catch (\Throwable $ignore) {}
+    }
+
+    private function executeCurlRequest(string $endpoint, string $payload, array $headers, string $providerName, int $timeout = 330, ?array &$metaOut = null): string
     {
         $this->log('info', "{$providerName} API request", [
             'endpoint' => $endpoint,
             'payload_preview' => mb_substr($payload, 0, 1000)
         ]);
         
+        $maxTimeout = max(5, $timeout);
+        $wallStart = microtime(true);
+        $startMs = (int)round($wallStart * 1000);
+        $wallTimedOut = false;
+        $respHeaders = [];
+
         $ch = curl_init($endpoint);
+        curl_setopt($ch, CURLOPT_HEADERFUNCTION, static function ($curl, $headerLine) use (&$respHeaders): int {
+            $len = strlen($headerLine);
+            $parts = explode(':', $headerLine, 2);
+            if (count($parts) === 2) {
+                $k = strtolower(trim($parts[0]));
+                $v = trim($parts[1]);
+                if ($k !== '') {
+                    $respHeaders[$k] = $v;
+                }
+            }
+            return $len;
+        });
         curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
         curl_setopt($ch, CURLOPT_POST, true);
         curl_setopt($ch, CURLOPT_HTTPHEADER, $headers);
         curl_setopt($ch, CURLOPT_POSTFIELDS, $payload);
         curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 30);
-        curl_setopt($ch, CURLOPT_TIMEOUT, 1800);
-        
-        $response = curl_exec($ch);
-        $curlErr = curl_error($ch);
-        $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        curl_close($ch);
-        
+        curl_setopt($ch, CURLOPT_TIMEOUT, $maxTimeout);
+        curl_setopt($ch, CURLOPT_NOSIGNAL, true);
+        if (defined('CURL_IPRESOLVE_V4')) {
+            curl_setopt($ch, CURLOPT_IPRESOLVE, CURL_IPRESOLVE_V4);
+        }
+        if (defined('CURLOPT_TCP_KEEPALIVE')) {
+            curl_setopt($ch, CURLOPT_TCP_KEEPALIVE, 1);
+            if (defined('CURLOPT_TCP_KEEPIDLE')) {
+                curl_setopt($ch, CURLOPT_TCP_KEEPIDLE, 30);
+            }
+            if (defined('CURLOPT_TCP_KEEPINTVL')) {
+                curl_setopt($ch, CURLOPT_TCP_KEEPINTVL, 15);
+            }
+        }
+        curl_setopt($ch, CURLOPT_NOPROGRESS, false);
+        curl_setopt($ch, CURLOPT_PROGRESSFUNCTION, static function ($resource, $dlTotal, $dlNow, $ulTotal, $ulNow) use ($wallStart, $maxTimeout, &$wallTimedOut): int {
+            if ((microtime(true) - $wallStart) >= $maxTimeout) {
+                $wallTimedOut = true;
+                return 1;
+            }
+            return 0;
+        });
+
+        $leaseFile = null;
+        if (PHP_SAPI === 'cli') {
+            $tmpDir = defined('PROJECT_ROOT') ? (rtrim(PROJECT_ROOT, '/') . '/temp') : dirname(__DIR__, 2) . '/temp';
+            if (!is_dir($tmpDir)) @mkdir($tmpDir, 0777, true);
+            $pid = getmypid();
+            if ($pid > 0) {
+                $leaseFile = $tmpDir . '/inflight_api_' . $pid . '.json';
+                $nowTs = time();
+                @file_put_contents($leaseFile, json_encode([
+                    'pid' => $pid,
+                    'provider' => $providerName,
+                    'endpoint' => $endpoint,
+                    'argv' => $_SERVER['argv'] ?? [],
+                    'started_at' => $nowTs,
+                    'timeout_sec' => $maxTimeout,
+                    'deadline_at' => $nowTs + $maxTimeout + 30,
+                ], JSON_UNESCAPED_UNICODE));
+            }
+        }
+
+        $response = false;
+        $curlErr = '';
+        $httpCode = 0;
+        try {
+            $response = curl_exec($ch);
+            $curlErr = curl_error($ch);
+            $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+            curl_close($ch);
+        } finally {
+            if ($leaseFile !== null && is_file($leaseFile)) {
+                @unlink($leaseFile);
+            }
+            $endMs = (int)round(microtime(true) * 1000);
+            $metaOut = [
+                'http_code' => (int)$httpCode,
+                'headers' => $respHeaders,
+                'req_bytes' => strlen($payload),
+                'resp_bytes' => is_string($response) ? strlen($response) : 0,
+                'response_body' => is_string($response) && strlen($response) <= 16384 ? $response : (is_string($response) ? substr($response, 0, 16384) : null),
+                'started_at_ms' => $startMs,
+                'finished_at_ms' => $endMs,
+                'duration_ms' => max(0, $endMs - $startMs),
+            ];
+        }
+
         $this->log('info', "{$providerName} API response", [
             'http_code' => $httpCode,
             'curl_error' => $curlErr ?: null,
+            'wall_timed_out' => $wallTimedOut,
+            'elapsed_sec' => round(microtime(true) - $wallStart, 2),
             'response_length' => is_string($response) ? strlen($response) : 0
         ]);
-        
+
         if ($response === false) {
+            if ($wallTimedOut) {
+                throw new \RuntimeException("Curl timeout calling {$providerName}: exceeded wall-clock limit of {$maxTimeout}s");
+            }
             throw new \RuntimeException("Curl error calling {$providerName}: {$curlErr}");
         }
         
@@ -758,7 +954,7 @@ class AIProvider
         $base = $this->getLocalOllamaBaseUrl();
         $endpoint = $base . '/v1/models';
         try {
-            $resp = $this->executeCurlRequest($endpoint, '', $this->getLocalOllamaHeaders(), 'LocalOllama');
+            $resp = $this->executeCurlRequest($endpoint, '', $this->getLocalOllamaHeaders(), 'LocalOllama', (int)($options['timeout'] ?? 330));
             $json = json_decode($resp, true);
             return $json['data'] ?? [];
         } catch (\Exception $e) {
@@ -776,7 +972,7 @@ class AIProvider
         $payload['max_tokens'] = isset($options['max_tokens']) ? (int)$options['max_tokens'] : 131072;
 
         try {
-            $response = $this->executeCurlRequest($endpoint, json_encode($payload, JSON_UNESCAPED_UNICODE), $this->getLocalOllamaHeaders(), 'LocalOllama');
+            $response = $this->executeCurlRequest($endpoint, json_encode($payload, JSON_UNESCAPED_UNICODE), $this->getLocalOllamaHeaders(), 'LocalOllama', (int)($options['timeout'] ?? 330));
             $data = json_decode($response, true);
             if (isset($data['choices'][0]['message']['content'])) return $data['choices'][0]['message']['content'];
             if (isset($data['response']) && is_string($data['response'])) return $data['response'];
@@ -811,5 +1007,382 @@ class AIProvider
         } catch (\Exception $e) {
             throw new \RuntimeException("Local embeddings failed: " . $e->getMessage());
         }
+    }
+
+    // ============================================================================
+    // TOOL CALLING SUPPORT (Non-breaking extension for AgentLoopEngine)
+    // ============================================================================
+
+    /**
+     * Send a chat turn with optional OpenAI-compatible tool schemas and return
+     * structured content + tool_calls + finish_reason + usage.
+     *
+     * @return array{content:string,tool_calls:array,finish_reason:?string,usage:array}
+     */
+    public function sendMessageWithTools(string $model, array $messages, array $tools = [], array $options = []): array
+    {
+        $this->log('info', 'AI tool-capable request', [
+            'model' => $model,
+            'message_count' => count($messages),
+            'tool_count' => count($tools),
+            'options' => $options
+        ]);
+
+        if ($this->isOpenRouterModel($model)) {
+            $endpoint = getenv('OPENROUTER_ENDPOINT') ?: 'https://openrouter.ai/api/v1/chat/completions';
+            $apiKey = $this->getOpenRouterApiKey();
+            if (empty($apiKey)) throw new \RuntimeException('OPENROUTER_API_KEY not found.');
+            $headers = [
+                'Content-Type: application/json',
+                'Authorization: Bearer ' . $apiKey,
+                'X-OpenRouter-Title: ' . (getenv('OPENROUTER_APP_TITLE') ?: 'SPWBase')
+            ];
+            return $this->sendOpenAICompatibleWithTools($endpoint, $headers, 'OpenRouter', $model, $messages, $tools, $options, /*128000*/ 65536);
+        }
+
+        if ($this->isPollinationsModel($model)) {
+            $isFreeModel = $this->isPollinationsFreeModel($model);
+            $endpoint = 'https://gen.pollinations.ai/v1/chat/completions';
+            $apiKey = $this->getPollinationsApiKey();
+            if (empty($apiKey) && !$isFreeModel) {
+                throw new \RuntimeException('No Pollinations API key found for seed model.');
+            }
+            $headers = ['Content-Type: application/json'];
+            if (!empty($apiKey)) {
+                $headers[] = 'Authorization: Bearer ' . $apiKey;
+            }
+            $defMax = self::getPollinationsMaxTokensForModel($model);
+            return $this->sendOpenAICompatibleWithTools($endpoint, $headers, 'Pollinations', $model, $messages, $tools, $options, $defMax);
+        }
+
+        if ($this->isCerebrasModel($model)) {
+            $endpoint = getenv('CEREBRAS_ENDPOINT') ?: 'https://api.cerebras.ai/v1/chat/completions';
+            $apiKey = $this->getCerebrasApiKey();
+            if (empty($apiKey)) throw new \RuntimeException('CEREBRAS_API_KEY not found.');
+            $headers = ['Content-Type: application/json', 'Authorization: Bearer ' . $apiKey];
+            return $this->sendOpenAICompatibleWithTools($endpoint, $headers, 'Cerebras', $model, $messages, $tools, $options, /*128000*/ 65536);
+        }
+
+        if ($this->isCohereModel($model)) {
+            $endpoint = getenv('COHERE_ENDPOINT') ?: 'https://api.cohere.ai/compatibility/v1/chat/completions';
+            $apiKey = $this->getCohereApiKey();
+            if (empty($apiKey)) throw new \RuntimeException('COHERE_API_KEY not found.');
+            $headers = ['Content-Type: application/json', 'Authorization: Bearer ' . $apiKey];
+            return $this->sendOpenAICompatibleWithTools($endpoint, $headers, 'Cohere', $model, $messages, $tools, $options, 131072);
+        }
+
+        if ($this->isMistralModel($model)) {
+            $endpoint = getenv('MISTRAL_ENDPOINT') ?: 'https://api.mistral.ai/v1/chat/completions';
+            $apiKey = $this->getMistralApiKey();
+            if (empty($apiKey)) throw new \RuntimeException('MISTRAL_API_KEY not found.');
+            $headers = ['Content-Type: application/json', 'Authorization: Bearer ' . $apiKey];
+            return $this->sendOpenAICompatibleWithTools($endpoint, $headers, 'Mistral', $model, $messages, $tools, $options, 131072);
+        }
+
+        if ($this->isGroqModel($model)) {
+            $endpoint = getenv('GROQ_ENDPOINT') ?: 'https://api.groq.com/openai/v1/chat/completions';
+            $apiKey = $this->getGroqApiKey();
+            if (empty($apiKey)) throw new \RuntimeException('GROQ_API_KEY not found.');
+            $headers = ['Content-Type: application/json', 'Authorization: Bearer ' . $apiKey];
+            return $this->sendOpenAICompatibleWithTools($endpoint, $headers, 'Groq', $model, $messages, $tools, $options, 131072);
+        }
+
+        if ($this->isAnthropicModel($model)) {
+            $text = $this->sendToAnthropicApi($model, $messages, $options);
+            return [
+                'content' => $text,
+                'tool_calls' => [],
+                'finish_reason' => 'stop',
+                'usage' => []
+            ];
+        }
+
+        if ($this->isGoogleModel($model)) {
+            return $this->sendToGoogleApiWithTools($model, $messages, $tools, $options);
+        }
+
+        if ($this->isLocalOllamaModel($model)) {
+            $endpoint = $this->getLocalOllamaBaseUrl() . '/v1/chat/completions';
+            return $this->sendOpenAICompatibleWithTools($endpoint, $this->getLocalOllamaHeaders(), 'LocalOllama', $model, $messages, $tools, $options, 131072);
+        }
+
+        if ($this->isQwenLocalModel($model)) {
+            $endpoint = $this->getZrokTunnelUrl() . '/v1/chat/completions';
+            $apiKey = $this->getQwenApiKey();
+            if (empty($apiKey)) throw new \RuntimeException('No Qwen API key found.');
+            $headers = ['Content-Type: application/json', 'Authorization: Bearer ' . $apiKey];
+            return $this->sendOpenAICompatibleWithTools($endpoint, $headers, 'Qwen', $model, $messages, $tools, $options, 131072);
+        }
+
+        // Default fallback: Pollinations
+        $isFreeModel = $this->isPollinationsFreeModel($model);
+        $endpoint = 'https://gen.pollinations.ai/v1/chat/completions';
+        $apiKey = $this->getPollinationsApiKey();
+        if (empty($apiKey) && !$isFreeModel) {
+            throw new \RuntimeException('No Pollinations API key found for seed model.');
+        }
+        $headers = ['Content-Type: application/json'];
+        if (!empty($apiKey)) {
+            $headers[] = 'Authorization: Bearer ' . $apiKey;
+        }
+        $defMax = self::getPollinationsMaxTokensForModel($model);
+        return $this->sendOpenAICompatibleWithTools($endpoint, $headers, 'Pollinations', $model, $messages, $tools, $options, $defMax);
+    }
+
+    private function sendOpenAICompatibleWithTools(
+        string $endpoint,
+        array $headers,
+        string $providerName,
+        string $model,
+        array $messages,
+        array $tools,
+        array $options,
+        int $defaultMaxTokens
+    ): array {
+        $payload = [
+            'model' => $model,
+            'messages' => $messages,
+            'max_tokens' => isset($options['max_tokens']) ? (int)$options['max_tokens'] : $defaultMaxTokens,
+        ];
+        if (isset($options['temperature'])) {
+            $payload['temperature'] = (float)$options['temperature'];
+        }
+        if (!empty($tools)) {
+            $payload['tools'] = array_values($tools);
+            $payload['tool_choice'] = $options['tool_choice'] ?? 'auto';
+        }
+
+        $jsonPayload = json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+        if ($jsonPayload === false) {
+            throw new \RuntimeException("Failed to JSON-encode {$providerName} payload: " . json_last_error_msg());
+        }
+
+        $curlMeta = [];
+        try {
+            $response = $this->executeCurlRequest($endpoint, $jsonPayload, $headers, $providerName, (int)($options['timeout'] ?? 330), $curlMeta);
+        } catch (\Throwable $ex) {
+            $this->recordTelemetryCall($providerName, $endpoint, $model, $jsonPayload, null, $curlMeta, 'error', $ex->getMessage());
+            throw $ex;
+        }
+        $data = json_decode($response, true);
+
+        if (isset($data['error'])) {
+            $errMsg = is_array($data['error']) ? ($data['error']['message'] ?? json_encode($data['error'])) : $data['error'];
+            $this->recordTelemetryCall($providerName, $endpoint, $model, $jsonPayload, $response, $curlMeta, 'error', "{$providerName} API Error: " . $errMsg);
+            throw new \RuntimeException("{$providerName} API Error: " . $errMsg);
+        }
+
+        if (!isset($data['choices'][0]['message'])) {
+            $this->recordTelemetryCall($providerName, $endpoint, $model, $jsonPayload, $response, $curlMeta, 'error', "{$providerName} returned no usable message.");
+            throw new \RuntimeException("{$providerName} returned no usable message.");
+        }
+        $this->recordTelemetryCall($providerName, $endpoint, $model, $jsonPayload, $response, $curlMeta, 'ok');
+
+        $choice = $data['choices'][0];
+        $msg = $choice['message'];
+
+        $rawContent = $msg['content'] ?? '';
+        if (is_array($rawContent)) {
+            $parts = [];
+            foreach ($rawContent as $block) {
+                if (is_array($block) && isset($block['text'])) {
+                    $parts[] = $block['text'];
+                } elseif (is_string($block)) {
+                    $parts[] = $block;
+                }
+            }
+            $content = implode("\n", $parts);
+        } else {
+            $content = (string)($rawContent ?? '');
+        }
+
+        $normalizedToolCalls = [];
+        if (!empty($msg['tool_calls']) && is_array($msg['tool_calls'])) {
+            foreach ($msg['tool_calls'] as $idx => $tc) {
+                if (!is_array($tc)) continue;
+                $fn = $tc['function'] ?? [];
+                $fnName = (string)($fn['name'] ?? '');
+                if ($fnName === '') continue;
+                $argsRaw = $fn['arguments'] ?? '{}';
+                if (is_array($argsRaw)) {
+                    $argsRaw = json_encode($argsRaw, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+                }
+
+                // Preserve provider-specific metadata on each tool_call item
+                // (e.g. Gemini / Vertex AI extra_content.google.thought_signature or thought_signature)
+                $tcNormalized = $tc;
+                $tcNormalized['id'] = !empty($tc['id']) ? (string)$tc['id'] : ('call_' . uniqid() . '_' . $idx);
+                $tcNormalized['type'] = 'function';
+                if (!isset($tcNormalized['function']) || !is_array($tcNormalized['function'])) {
+                    $tcNormalized['function'] = [];
+                }
+                $tcNormalized['function']['name'] = $fnName;
+                $tcNormalized['function']['arguments'] = (string)$argsRaw;
+
+                $normalizedToolCalls[] = $tcNormalized;
+            }
+        }
+
+        return [
+            'content' => $content,
+            'tool_calls' => $normalizedToolCalls,
+            'finish_reason' => $choice['finish_reason'] ?? null,
+            'usage' => is_array($data['usage'] ?? null) ? $data['usage'] : [],
+        ];
+    }
+
+    private function sendToGoogleApiWithTools(string $model, array $messages, array $tools, array $options): array
+    {
+        $lower = strtolower($model);
+        if ($lower === 'google' || $lower === 'gemini') {
+            $model = 'gemini-2.5-flash';
+        }
+
+        $endpointBase = getenv('GEMINI_ENDPOINT') ?: 'https://generativelanguage.googleapis.com/v1beta/models';
+        $endpoint = rtrim($endpointBase, '/') . '/' . $model . ':generateContent';
+
+        $apiKey = getenv('GEMINI_API_KEY') ?: $this->readTokenFromHome(['.gemini_api_key']);
+        if (empty($apiKey)) throw new \RuntimeException('GEMINI_API_KEY not found.');
+
+        $systemParts = [];
+        $contents = [];
+        foreach ($messages as $m) {
+            $role = $m['role'] ?? 'user';
+            $textContent = $m['content'] ?? '';
+            if (is_array($textContent)) {
+                $buf = [];
+                foreach ($textContent as $b) {
+                    if (is_array($b) && isset($b['text'])) $buf[] = $b['text'];
+                }
+                $textContent = implode("\n", $buf);
+            }
+
+            if ($role === 'system') {
+                if ((string)$textContent !== '') {
+                    $systemParts[] = ['text' => (string)$textContent];
+                }
+                continue;
+            }
+
+            if ($role === 'tool') {
+                $fnName = $m['name'] ?? 'tool';
+                $decodedResp = json_decode((string)$textContent, true);
+                if (!is_array($decodedResp)) {
+                    $decodedResp = ['output' => (string)$textContent];
+                }
+                $contents[] = [
+                    'role' => 'user',
+                    'parts' => [[
+                        'functionResponse' => [
+                            'name' => $fnName,
+                            'response' => $decodedResp,
+                        ]
+                    ]]
+                ];
+                continue;
+            }
+
+            if ($role === 'assistant') {
+                $parts = [];
+                if ((string)$textContent !== '') {
+                    $parts[] = ['text' => (string)$textContent];
+                }
+                if (!empty($m['tool_calls']) && is_array($m['tool_calls'])) {
+                    foreach ($m['tool_calls'] as $tc) {
+                        $fn = $tc['function'] ?? [];
+                        $args = json_decode((string)($fn['arguments'] ?? '{}'), true);
+                        if (!is_array($args)) $args = new \stdClass();
+                        $part = [
+                            'functionCall' => [
+                                'name' => (string)($fn['name'] ?? ''),
+                                'args' => $args,
+                            ]
+                        ];
+                        $sig = $tc['extra_content']['google']['thought_signature']
+                            ?? $tc['thought_signature']
+                            ?? $tc['function']['thought_signature']
+                            ?? null;
+                        if (!empty($sig)) {
+                            $part['thoughtSignature'] = $sig;
+                        }
+                        $parts[] = $part;
+                    }
+                }
+                if (!empty($parts)) {
+                    $contents[] = ['role' => 'model', 'parts' => $parts];
+                }
+                continue;
+            }
+
+            $contents[] = ['role' => 'user', 'parts' => [['text' => (string)$textContent]]];
+        }
+
+        $payload = ['contents' => $contents];
+        if (!empty($systemParts)) {
+            $payload['systemInstruction'] = ['parts' => $systemParts];
+        }
+
+        $generationConfig = [];
+        if (isset($options['temperature'])) $generationConfig['temperature'] = (float)$options['temperature'];
+        $generationConfig['maxOutputTokens'] = isset($options['max_tokens']) ? (int)$options['max_tokens'] : 131072;
+        if (!empty($generationConfig)) $payload['generationConfig'] = $generationConfig;
+
+        if (!empty($tools)) {
+            $decls = [];
+            foreach ($tools as $t) {
+                $fn = $t['function'] ?? $t;
+                $decls[] = [
+                    'name' => $fn['name'],
+                    'description' => $fn['description'] ?? '',
+                    'parameters' => $fn['parameters'] ?? ['type' => 'object', 'properties' => new \stdClass()],
+                ];
+            }
+            $payload['tools'] = [['functionDeclarations' => $decls]];
+        }
+
+        $jsonPayload = json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+        if ($jsonPayload === false) {
+            throw new \RuntimeException("Failed to JSON-encode GoogleGemini payload: " . json_last_error_msg());
+        }
+
+        $headers = ['Content-Type: application/json', 'x-goog-api-key: ' . $apiKey];
+        $response = $this->executeCurlRequest($endpoint, $jsonPayload, $headers, 'GoogleGemini', (int)($options['timeout'] ?? 330));
+        $data = json_decode($response, true);
+
+        $parts = $data['candidates'][0]['content']['parts'] ?? null;
+        if (!is_array($parts)) {
+            throw new \RuntimeException('No usable reply from Google Gemini.');
+        }
+
+        $textOut = [];
+        $toolCalls = [];
+        foreach ($parts as $idx => $p) {
+            if (isset($p['text'])) {
+                $textOut[] = $p['text'];
+            }
+            if (isset($p['functionCall']) && is_array($p['functionCall'])) {
+                $fc = $p['functionCall'];
+                $tc = [
+                    'id' => 'gemini_call_' . uniqid() . '_' . $idx,
+                    'type' => 'function',
+                    'function' => [
+                        'name' => (string)($fc['name'] ?? ''),
+                        'arguments' => json_encode($fc['args'] ?? new \stdClass(), JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE),
+                    ],
+                ];
+                $sig = $p['thoughtSignature'] ?? $p['thought_signature'] ?? null;
+                if (!empty($sig)) {
+                    $tc['extra_content'] = ['google' => ['thought_signature' => $sig]];
+                }
+                $toolCalls[] = $tc;
+            }
+        }
+
+        return [
+            'content' => implode("\n", $textOut),
+            'tool_calls' => $toolCalls,
+            'finish_reason' => $data['candidates'][0]['finishReason'] ?? null,
+            'usage' => is_array($data['usageMetadata'] ?? null) ? $data['usageMetadata'] : [],
+        ];
     }
 }

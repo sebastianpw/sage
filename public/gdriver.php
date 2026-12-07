@@ -1191,6 +1191,32 @@ body {
     overflow-x: hidden;
 }
 a { color: inherit; text-decoration: none; }
+/* ─── TOP BANNER ─────────────────────────────────────────────── */
+.top-banner-header {
+    width: 100%;
+    background: #000;
+    border-bottom: 1px solid var(--border-gold);
+    display: flex;
+    justify-content: center;
+    align-items: center;
+}
+.top-banner-link {
+    display: block;
+    width: 100%;
+    max-width: 1100px;
+    margin: 0 auto;
+    transition: opacity 0.3s ease, filter 0.3s ease;
+}
+.top-banner-link:hover {
+    opacity: 0.92;
+    filter: brightness(1.08);
+}
+.top-banner-img {
+    width: 100%;
+    height: auto;
+    display: block;
+}
+
 .hero { text-align: center; padding: 70px 24px 40px; position: relative; }
 .hero-eyebrow { font-family: var(--font-title); font-size: 0.55rem; letter-spacing: 0.35em; color: var(--gold); opacity: 0.7; text-transform: uppercase; margin-bottom: 22px; }
 .hero-title { font-family: var(--font-title); font-size: clamp(1.9rem, 6vw, 3.2rem); font-weight: 400; color: var(--gold); letter-spacing: 0.06em; line-height: 1.15; margin-bottom: 18px; }
@@ -1225,6 +1251,14 @@ a { color: inherit; text-decoration: none; }
 </style>
 </head>
 <body>
+
+<!-- ── SAGE TOP BANNER ──────────────────────────────────────── -->
+<header class="top-banner-header">
+    <a href="https://sage.pollinations.app" target="_blank" rel="noopener noreferrer" class="top-banner-link">
+        <img src="https://raw.githubusercontent.com/sebastianpw/sg_showcase_01/main/cinemagic_hub/cover-publishing/assets/frame0082279.jpg" alt="SAGE — AI tools for creatives" class="top-banner-img">
+    </a>
+</header>
+
 <div class="hero fade-up visible">
     <div class="hero-eyebrow">A SAGE Production</div>
     <h1 class="hero-title">${currentDoc.title}</h1>

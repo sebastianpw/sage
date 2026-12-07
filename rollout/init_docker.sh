@@ -263,9 +263,9 @@ EOF
 echo "Rollout complete. (Re)Starting servers. Fasten your seat belt."
 
 # ===============================
-# Cleanup to reduce image size
+# Cleanup to reduce image size (keep tracked rollout/*.sql for ShadowDB & clean git status)
 # ===============================
-echo "Cleaning pip cache and SQL files..."
+echo "Cleaning pip cache and temporary archives..."
 rm -rf "$HOME/.cache/pip" /root/.cache/pip 2>/dev/null || true
-rm -f "$SCRIPT_DIR"/*.sql
+rm -f "$PYAPI_DIR/zrok_1.1.10_linux_amd64.tar.gz" 2>/dev/null || true
 echo "Cleanup done."

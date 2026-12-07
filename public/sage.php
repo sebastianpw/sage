@@ -4,6 +4,7 @@
 // SAGE — Lean Configurable Dashboard
 // Fullscreen derivation of forge_tool UI with multi-profile support.
 // Integrated Native Scheduler Runner (Control Deck) with Drag-and-Drop Reordering
+// SAGE NT: Includes instant fullscreen Chatty switch and Landing Mode toggle.
 // ─────────────────────────────────────────────────────────────────────────────
 
 require_once __DIR__ . '/bootstrap.php';
@@ -41,6 +42,7 @@ $stmt = $pdo->query("SELECT COUNT(*) FROM sage_settings");
 if ($stmt->fetchColumn() == 0) {
     $defaultSettings = [
         "shortcuts" => [
+            ["icon" => "✨", "label" => "Studio", "url" => "/studio.php", "modal" => false, "fullscreen" => false, "visible" => true],
             ["icon" => "🪄", "label" => "Sketches", "url" => "/view_map_runs.php", "modal" => true, "fullscreen" => true, "visible" => true],
             ["icon" => "📁", "label" => "CRUZZ", "url" => "/cruzz.php", "modal" => true, "fullscreen" => true, "visible" => true],
             ["icon" => "✨", "label" => "Enhanimatics", "url" => "/enhanimaticism.php", "modal" => false, "fullscreen" => false, "visible" => true],
@@ -77,6 +79,7 @@ if ($stmt->fetchColumn() == 0) {
         "panel_height" => 81,
         "cb_area" => "global",
         "shortcut_cols" => 4,
+        "landing_mode" => "studio",
         "creatives_visibility" => [
             "vehicles" => false,
             "artifacts" => false,
@@ -135,6 +138,19 @@ if (isset($_GET['sage_api'])) {
             $json = json_encode($input['settings'] ?? [], JSON_UNESCAPED_UNICODE);
             $stmt = $pdo->prepare("INSERT INTO sage_settings (profile_name, settings_json) VALUES (?, ?) ON DUPLICATE KEY UPDATE settings_json = ?");
             $stmt->execute([$profile, $json, $json]);
+            if (!empty($input['settings']['landing_mode'])) {
+                $lm = strtolower(trim((string)$input['settings']['landing_mode']));
+                if (in_array($lm, ['studio', 'chatty', 'sage', 'legacy'], true)) {
+                    @setcookie('sage_landing_mode', $lm, time() + (86400 * 365), '/');
+                    $uid = $_SESSION['user_id'] ?? null;
+                    if ($uid) {
+                        try {
+                            $pdo->prepare("INSERT INTO chatty_settings (user_id, landing_mode) VALUES (?, ?) ON DUPLICATE KEY UPDATE landing_mode = VALUES(landing_mode)")
+                                ->execute([(int)$uid, $lm]);
+                        } catch (\Throwable $e) {}
+                    }
+                }
+            }
             echo json_encode(['ok' => true]);
         } catch (\Throwable $e) { echo json_encode(['ok' => false, 'error' => $e->getMessage()]); }
         exit;
@@ -224,7 +240,6 @@ if (isset($_GET['sage_api'])) {
             exit;
         }
         try {
-            // Fetch source profile shortcuts
             $stmt = $pdo->prepare("SELECT settings_json FROM sage_settings WHERE profile_name = ?");
             $stmt->execute([$src]);
             $srcRow = $stmt->fetch(PDO::FETCH_ASSOC);
@@ -232,13 +247,11 @@ if (isset($_GET['sage_api'])) {
             $srcSettings = json_decode($srcRow['settings_json'], true) ?? [];
             $srcShortcuts = $srcSettings['shortcuts'] ?? [];
 
-            // Fetch destination profile settings
             $stmt->execute([$dst]);
             $dstRow = $stmt->fetch(PDO::FETCH_ASSOC);
             if (!$dstRow) throw new Exception("Destination profile not found");
             $dstSettings = json_decode($dstRow['settings_json'], true) ?? [];
 
-            // Overwrite shortcuts and shortcut columns in destination profile
             $dstSettings['shortcuts'] = $srcShortcuts;
             if (isset($srcSettings['shortcut_cols'])) {
                 $dstSettings['shortcut_cols'] = $srcSettings['shortcut_cols'];
@@ -317,6 +330,12 @@ $allTasks = $pdo->query("SELECT id, name, args FROM scheduled_tasks ORDER BY nam
     <script>
         (function() {
             try {
+                if (window.location.search.includes('no_header=1') || window.location.search.includes('overlay=1')) {
+                    document.documentElement.setAttribute('data-no-header', '1');
+                }
+                if (window.location.search.includes('embed_tabs=1')) {
+                    document.documentElement.setAttribute('data-embed-tabs', '1');
+                }
                 var theme = localStorage.getItem('spw_theme');
                 if (theme === 'dark') document.documentElement.setAttribute('data-theme', 'dark');
                 else if (theme === 'light') document.documentElement.setAttribute('data-theme', 'light');
@@ -329,6 +348,9 @@ $allTasks = $pdo->query("SELECT id, name, args FROM scheduled_tasks ORDER BY nam
     <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.2/Sortable.min.js"></script>
 
     <style>
+    [data-no-header="1"] .dashboard-header-image { display: none !important; }
+    [data-no-header="1"] .ft-tab[data-tab="chatty"] { display: none !important; }
+    [data-embed-tabs="1"] .ft-tab-bar { display: none !important; }
     /* ── CSS VARIABLES ─────────────────────────────────────────────────── */
     :root {
         --ft-bg:          #080c12;
@@ -384,6 +406,7 @@ $allTasks = $pdo->query("SELECT id, name, args FROM scheduled_tasks ORDER BY nam
     html, body { 
         margin: 0; padding: 0; width: 100vw; height: 100vh; height: 100dvh; overflow: hidden; 
         background: var(--ft-bg); color: var(--ft-text); font-family: var(--ft-sans);
+        touch-action: manipulation;
     }
 
     /* ── HEADER IMAGE ── */
@@ -778,14 +801,16 @@ $allTasks = $pdo->query("SELECT id, name, args FROM scheduled_tasks ORDER BY nam
 
 <div class="sage-layout">
 
+    <?php if (!isset($_GET['no_header']) && !isset($_GET['overlay'])): ?>
     <!-- ── THEATRICAL HEADER ── -->
     <div class="dashboard-header-image">
         <img src="theatrical.jpg" alt="Starlight Guardians Theatrical Poster">
         <div style="position:absolute; top:12px; right:16px; display:flex; gap:8px; align-items:center;">
-            <a href="dashdocs.php" title="Documentation Mode" style="background: none; border: none; font-size:22px; cursor:pointer; text-decoration: none; display: flex; align-items: center; justify-content: center; height: 36px; width: 36px;">✨</a>
-            <button id="themeToggle" aria-pressed="false" title="Toggle theme" style="background: none; border: none; font-size:24px; cursor:pointer;">🌙</button>
+            <a href="/chatty.php" title="Fullscreen Chatty (Agent UI)" style="background: none; border: none; font-size:22px; text-decoration: none; display: flex; align-items: center; justify-content: center; height: 36px; width: 36px;">💬</a>
+            <button id="themeToggle" title="Toggle theme" style="background: none; border: none; font-size:24px; cursor:pointer;"><span id="themeIcon">🌙</span></button>
         </div>
     </div>
+    <?php endif; ?>
 
     <!-- ── TAB BAR ── -->
     <div class="ft-tab-bar" id="ft-tab-bar" role="tablist">
@@ -795,31 +820,21 @@ $allTasks = $pdo->query("SELECT id, name, args FROM scheduled_tasks ORDER BY nam
         <button class="ft-tab" data-tab="logs" role="tab" title="Logs"><span class="ft-tab-icon">📒</span></button>
         <button class="ft-tab" data-tab="chatty" role="tab" title="Chatty"><span class="ft-tab-icon">💬</span></button>
         <button class="ft-tab" data-tab="polli" role="tab" title="Polly"><span class="ft-tab-icon">🌱</span></button>
-
         <button class="ft-tab" data-tab="clipboard" role="tab" title="Clipboard"><span class="ft-tab-icon">📋</span></button>
-        
-        <!-- Creatives & Entities Tab -->
         <button class="ft-tab" data-tab="creatives" role="tab" title="Creatives & Entities"><span class="ft-tab-icon">💡</span></button>
-        
         <button class="ft-tab" data-tab="legacy" role="tab" title="Legacy Dashboard"><span class="ft-tab-icon">🧭</span></button>
         <button class="ft-tab" data-tab="settings" role="tab" title="Settings"><span class="ft-tab-icon">⚙</span></button>
-        <!-- Dynamic tabs injected here by JS -->
     </div>
 
     <div class="sage-main">
         
         <!-- ── SHORTCUTS TAB ── -->
         <div class="ft-tab-content active" id="ft-tab-shortcuts" role="tabpanel">
-            
-            <!-- AI SEARCH INJECTION -->
             <div class="sage-shortcuts-search" style="padding: 12px 20px; border-bottom: 1px solid var(--ft-border); background: var(--ft-surface); flex-shrink: 0;">
                 <?php require 'ai_search.php'; ?>
             </div>
-
             <div class="ft-shortcuts-grid-wrap">
-                <div class="ft-shortcuts-grid" id="ft-shortcuts-grid">
-                    <!-- Populated via JS -->
-                </div>
+                <div class="ft-shortcuts-grid" id="ft-shortcuts-grid"></div>
             </div>
         </div>
 
@@ -855,28 +870,26 @@ $allTasks = $pdo->query("SELECT id, name, args FROM scheduled_tasks ORDER BY nam
                 <button class="ft-add-btn" onclick="SageApp.scheduler.openModal()" style="margin-bottom:12px; align-self:flex-start;">+ Add Preset</button>
 
                 <!-- Wrapper List with Drag and Drop -->
-                <div class="ft-shortcut-list" id="sageWrapperContainer" style="padding-bottom:40px;">
-                    <!-- JS injected rows -->
-                </div>
+                <div class="ft-shortcut-list" id="sageWrapperContainer" style="padding-bottom:40px;"></div>
             </div>
         </div>
 
-        <!-- ── QUEUE TAB (Iframe logic) ── -->
+        <!-- ── QUEUE TAB ── -->
         <div class="ft-tab-content ft-iframe-content" id="ft-tab-queue" role="tabpanel">
             <iframe data-src="view_queue.php" allowfullscreen></iframe>
         </div>
 
-        <!-- ── LOG TAB (Iframe logic) ── -->
+        <!-- ── LOG TAB ── -->
         <div class="ft-tab-content ft-iframe-content" id="ft-tab-logs" role="tabpanel">
             <iframe data-src="view_scheduler_log.php" allowfullscreen></iframe>
         </div>
         
-        <!-- ── CHATTY TAB (Iframe logic) ── -->
+        <!-- ── CHATTY TAB ── -->
         <div class="ft-tab-content ft-iframe-content" id="ft-tab-chatty" role="tabpanel">
             <iframe data-src="chatty.php" allowfullscreen></iframe>
         </div>
         
-        <!-- ── POLLY TAB (Iframe logic) ── -->
+        <!-- ── POLLY TAB ── -->
         <div class="ft-tab-content ft-iframe-content" id="ft-tab-polli" role="tabpanel">
             <iframe data-src="view_polli.php" allowfullscreen></iframe>
         </div>
@@ -906,148 +919,127 @@ $allTasks = $pdo->query("SELECT id, name, args FROM scheduled_tasks ORDER BY nam
                 
                 <div class="ft-settings-section-title" id="sec-title-creatives" style="margin-bottom:14px;">💡 Creatives</div>
                 <div class="link-grid" style="margin-bottom:30px;">
-                    
                     <div class="multi-button-group" data-item-key="sketches">
                         <a href="view_map_runs_sketches.php" class="multi-button-main">🪄 Sketches</a>
                         <a href="cruzz.php?entity=sketches" class="multi-button-action">CRUD</a>
                         <a href="enhanimaticism.php?entity_type=sketches&map_run_dis=1" class="multi-button-action">NHX</a>
                         <button class="multi-button-action run-btn runBtn" data-id="15" title="Run">🌀</button>
                     </div>
-                    
                     <div class="multi-button-group" data-item-key="animatics">
                         <a href="view_video_admin.php" class="multi-button-main">🎥 Animatics</a>
                         <a href="cruzz.php?entity=animatics" class="multi-button-action">CRUD</a>
                         <a href="enhanimaticism.php?entity_type=animatics&map_run_dis=1" class="multi-button-action">NHX</a>
                         <button class="multi-button-action run-btn runBtn" data-id="42" title="Run">🌀</button>
                     </div>
-                    
                     <div class="multi-button-group" data-item-key="generatives">
                         <a href="view_map_runs_generatives.php" class="multi-button-main">⚡ Generatives</a>
                         <a href="cruzz.php?entity=generatives" class="multi-button-action">CRUD</a>
                         <a href="enhanimaticism.php?entity_type=generatives&map_run_dis=1" class="multi-button-action">NHX</a>
                         <button class="multi-button-action run-btn runBtn" data-id="10" title="Run">🌀</button>
                     </div>
-                    
                     <div class="multi-button-group" data-item-key="composites">
                         <a href="gallery_composites_nu.php" class="multi-button-main">🧩 Composites</a>
                         <a href="cruzz.php?entity=composites" class="multi-button-action">CRUD</a>
                         <a href="enhanimaticism.php?entity_type=composites&map_run_dis=1" class="multi-button-action">NHX</a>
                         <button class="multi-button-action run-btn runBtn" data-id="24" title="Run">🌀</button>
                     </div>
-                    
                     <div class="multi-button-group" data-item-key="meshes">
                         <a href="meshes.php" class="multi-button-main">📦 Meshes</a>
                     </div>
-                    
                     <div class="multi-button-group" data-item-key="dimensionals">
                         <a href="view_map_runs_dimensionals.php" class="multi-button-main">📦 Dimensionals</a>
                         <a href="cruzz.php?entity=dimensionals" class="multi-button-action">CRUD</a>
                         <a href="enhanimaticism.php?entity_type=dimensionals&map_run_dis=1" class="multi-button-action">NHX</a>
                         <button class="multi-button-action run-btn runBtn" data-id="87" title="Run">🌀</button>
                     </div>
-                    
                     <div class="multi-button-group" data-item-key="spawns">
                         <a href="upload_spawns.php" class="multi-button-main">🌱 Spawns</a>
                         <a href="#" class="multi-button-action" style="opacity:0.3; cursor:not-allowed; pointer-events:none;">CRUD</a>
                         <a href="#" class="multi-button-action" style="opacity:0.3; cursor:not-allowed; pointer-events:none;">NHX</a>
                         <a href="upload_spawns.php#uploader" class="multi-button-action run-btn">📤</a>
                     </div>
-                    
                     <div class="multi-button-group" data-item-key="blueprints">
                         <a href="gallery_prompt_matrix_blueprints_nu.php" class="multi-button-main">🌌 Blueprints</a>
                         <a href="cruzz.php?entity=prompt_matrix_blueprints" class="multi-button-action">CRUD</a>
                         <a href="enhanimaticism.php?entity_type=prompt_matrix_blueprints&map_run_dis=1" class="multi-button-action">NHX</a>
                         <button class="multi-button-action run-btn runBtn" data-id="23" title="Run">🌀</button>
                     </div>
-                    
                     <div class="multi-button-group" data-item-key="controlnet">
                         <a href="gallery_controlnet_maps_nu.php" class="multi-button-main">☠️ Controlnet</a>
                         <a href="cruzz.php?entity=controlnet_maps" class="multi-button-action">CRUD</a>
                         <a href="enhanimaticism.php?entity_type=controlnet_maps&map_run_dis=1" class="multi-button-action">NHX</a>
                         <button class="multi-button-action run-btn runBtn" data-id="20" title="Run">🌀</button>
                     </div>
-
                 </div>
 
                 <div class="ft-settings-section-title" id="sec-title-entities" style="margin-bottom:14px;">🧬 Entities</div>
                 <div class="link-grid" style="padding-bottom:40px;">
-                    
                     <div class="multi-button-group" data-item-key="characters">
                         <a href="view_map_runs_characters.php" class="multi-button-main">🦸 Characters</a>
                         <a href="cruzz.php?entity=characters" class="multi-button-action">CRUD</a>
                         <a href="enhanimaticism.php?entity_type=characters&map_run_dis=1" class="multi-button-action">NHX</a>
                         <button class="multi-button-action run-btn runBtn" data-id="11" title="Run">🌀</button>
                     </div>
-                    
                     <div class="multi-button-group" data-item-key="factions">
                         <a href="view_map_runs_factions.php" class="multi-button-main">🎌 Factions</a>
                         <a href="cruzz.php?entity=factions" class="multi-button-action">CRUD</a>
                         <a href="enhanimaticism.php?entity_type=factions&map_run_dis=1" class="multi-button-action">NHX</a>
                         <button class="multi-button-action run-btn runBtn" data-id="76" title="Run">🌀</button>
                     </div>
-                    
                     <div class="multi-button-group" data-item-key="character_poses">
                         <a href="view_map_runs_character_poses.php" class="multi-button-main">🤸 Poses</a>
                         <a href="cruzz.php?entity=character_poses" class="multi-button-action">CRUD</a>
                         <a href="enhanimaticism.php?entity_type=character_poses&map_run_dis=1" class="multi-button-action">NHX</a>
                         <button class="multi-button-action run-btn runBtn" data-id="19" title="Run">🌀</button>
                     </div>
-                    
                     <div class="multi-button-group" data-item-key="character_anima_poses">
                         <a href="view_map_runs_character_anima_poses.php" class="multi-button-main">🤹 Anima Poses</a>
                         <a href="cruzz.php?entity=character_anima_poses" class="multi-button-action">CRUD</a>
                         <a href="enhanimaticism.php?entity_type=character_anima_poses&map_run_dis=1" class="multi-button-action">NHX</a>
                         <button class="multi-button-action run-btn runBtn" data-id="52" title="Run">🌀</button>
                     </div>
-                    
                     <div class="multi-button-group" data-item-key="character_expressions">
                         <a href="view_map_runs_character_expressions.php" class="multi-button-main">🧑‍🎤 Expressions</a>
                         <a href="cruzz.php?entity=character_expressions" class="multi-button-action">CRUD</a>
                         <a href="enhanimaticism.php?entity_type=character_expressions&map_run_dis=1" class="multi-button-action">NHX</a>
                         <button class="multi-button-action run-btn runBtn" data-id="46" title="Run">🌀</button>
                     </div>
-                    
                     <div class="multi-button-group" data-item-key="animas">
                         <a href="view_map_runs_animas.php" class="multi-button-main">🐾 Animas</a>
                         <a href="cruzz.php?entity=animas" class="multi-button-action">CRUD</a>
                         <a href="enhanimaticism.php?entity_type=animas&map_run_dis=1" class="multi-button-action">NHX</a>
                         <button class="multi-button-action run-btn runBtn" data-id="12" title="Run">🌀</button>
                     </div>
-                    
                     <div class="multi-button-group" data-item-key="locations">
                         <a href="view_map_runs_locations.php" class="multi-button-main">🗺️ Locations</a>
                         <a href="cruzz.php?entity=locations" class="multi-button-action">CRUD</a>
                         <a href="enhanimaticism.php?entity_type=locations&map_run_dis=1" class="multi-button-action">NHX</a>
                         <button class="multi-button-action run-btn runBtn" data-id="13" title="Run">🌀</button>
                     </div>
-                    
                     <div class="multi-button-group" data-item-key="backgrounds">
                         <a href="view_map_runs_backgrounds.php" class="multi-button-main">🏞️ Backgrounds</a>
                         <a href="cruzz.php?entity=backgrounds" class="multi-button-action">CRUD</a>
                         <a href="enhanimaticism.php?entity_type=backgrounds&map_run_dis=1" class="multi-button-action">NHX</a>
                         <button class="multi-button-action run-btn runBtn" data-id="16" title="Run">🌀</button>
                     </div>
-                    
                     <div class="multi-button-group" data-item-key="artifacts">
                         <a href="view_map_runs_artifacts.php" class="multi-button-main">🏺 Artifacts</a>
                         <a href="cruzz.php?entity=artifacts" class="multi-button-action">CRUD</a>
                         <a href="enhanimaticism.php?entity_type=artifacts&map_run_dis=1" class="multi-button-action">NHX</a>
                         <button class="multi-button-action run-btn runBtn" data-id="18" title="Run">🌀</button>
                     </div>
-                    
                     <div class="multi-button-group" data-item-key="vehicles">
                         <a href="view_map_runs_vehicles.php" class="multi-button-main">🛸 Vehicles</a>
                         <a href="cruzz.php?entity=vehicles" class="multi-button-action">CRUD</a>
                         <a href="enhanimaticism.php?entity_type=vehicles&map_run_dis=1" class="multi-button-action">NHX</a>
                         <button class="multi-button-action run-btn runBtn" data-id="17" title="Run">🌀</button>
                     </div>
-
                 </div>
 
             </div>
         </div>
 
-        <!-- ── LEGACY DASHBOARD TAB (Iframe logic) ── -->
+        <!-- ── LEGACY DASHBOARD TAB ── -->
         <div class="ft-tab-content ft-iframe-content" id="ft-tab-legacy" role="tabpanel">
             <iframe data-src="dashboard.php?tab_mode=1" allowfullscreen></iframe>
         </div>
@@ -1056,6 +1048,7 @@ $allTasks = $pdo->query("SELECT id, name, args FROM scheduled_tasks ORDER BY nam
         <div class="ft-tab-content" id="ft-tab-settings" role="tabpanel">
             <div class="ft-settings-layout">
                 <div class="ft-settings-scroll" id="ft-settings-scroll">
+
 
                     <!-- Section: Dashboard Profiles -->
                     <div class="ft-settings-section">
@@ -1074,6 +1067,23 @@ $allTasks = $pdo->query("SELECT id, name, args FROM scheduled_tasks ORDER BY nam
                         </div>
                     </div>
                     
+                    <!-- Section: Home Screen (Landing Mode) -->
+                    <div class="ft-settings-section">
+                        <div class="ft-settings-section-title">🏠 Home Screen (Landing Mode)</div>
+                        <div class="ft-setting-row">
+                            <div class="ft-setting-label">
+                                Default View After Login / Home
+                                <div class="ft-setting-sub">Choose where / and login land by default</div>
+                            </div>
+                            <select id="sage-landing-mode-select" class="ft-add-input" style="max-width:190px; flex:none;" onchange="SageApp.onLandingModeChange(this.value)">
+                                <option value="studio">✨ SAGE Studio</option>
+                                <option value="chatty">💬 Chatty (Pro)</option>
+                                <option value="sage">⚡ SAGE Dashboard</option>
+                                <option value="legacy">🧭 Legacy Dashboard</option>
+                            </select>
+                        </div>
+                    </div>
+
                     <!-- Section: Copy Shortcuts -->
                     <div class="ft-settings-section">
                         <div class="ft-settings-section-title">🔄 Copy All Shortcuts</div>
@@ -1141,10 +1151,13 @@ $allTasks = $pdo->query("SELECT id, name, args FROM scheduled_tasks ORDER BY nam
                             </div>
                             <div class="ft-add-form-row" style="gap:10px; align-items:center; flex-wrap:wrap; margin-top:4px;">
                                 <label style="font-family:var(--ft-mono);font-size:0.75rem;color:var(--ft-text-dim);display:flex;align-items:center;gap:6px;">
-                                    <input type="checkbox" id="ft-sc-new-modal" style="accent-color:var(--ft-teal); transform:scale(1.2);"> Open in Modal
+                                    <input type="checkbox" id="ft-sc-new-modal" onchange="if(this.checked){document.getElementById('ft-sc-new-newtab').checked=false;}else{document.getElementById('ft-sc-new-fullscreen').checked=false;}" style="accent-color:var(--ft-teal); transform:scale(1.2);"> Open in Modal
                                 </label>
                                 <label style="font-family:var(--ft-mono);font-size:0.75rem;color:var(--ft-text-dim);display:flex;align-items:center;gap:6px;">
-                                    <input type="checkbox" id="ft-sc-new-fullscreen" style="accent-color:var(--ft-amber); transform:scale(1.2);"> Fullscreen
+                                    <input type="checkbox" id="ft-sc-new-fullscreen" onchange="if(this.checked){document.getElementById('ft-sc-new-modal').checked=true;document.getElementById('ft-sc-new-newtab').checked=false;}" style="accent-color:var(--ft-amber); transform:scale(1.2);"> Fullscreen
+                                </label>
+                                <label style="font-family:var(--ft-mono);font-size:0.75rem;color:var(--ft-text-dim);display:flex;align-items:center;gap:6px;">
+                                    <input type="checkbox" id="ft-sc-new-newtab" onchange="if(this.checked){document.getElementById('ft-sc-new-modal').checked=false;document.getElementById('ft-sc-new-fullscreen').checked=false;}" style="accent-color:var(--ft-purple); transform:scale(1.2);"> Open in New Tab
                                 </label>
                             </div>
                         </div>
@@ -1192,9 +1205,7 @@ $allTasks = $pdo->query("SELECT id, name, args FROM scheduled_tasks ORDER BY nam
                         <p style="font-size:0.7rem; color:var(--ft-text-dim); font-family:var(--ft-mono); margin-bottom:12px;">
                             Toggle items to show or hide inside the Creatives & Entities (💡) tab for this profile.
                         </p>
-                        <div class="ft-shortcut-list" id="ft-creatives-settings-list">
-                            <!-- Populated dynamically by JS -->
-                        </div>
+                        <div class="ft-shortcut-list" id="ft-creatives-settings-list"></div>
                     </div>
 
                     <!-- Lower Save Settings Button -->
@@ -1301,6 +1312,7 @@ $allTasks = $pdo->query("SELECT id, name, args FROM scheduled_tasks ORDER BY nam
 
 const API_URL = '?sage_api=';
 const CB_URL = '/clipboard_manager.php';
+const _onlyTab = new URLSearchParams(window.location.search).get('only_tab') || '';
 let _cbArea = 'global';
 let _cbItems = [];
 let _settings = {}; 
@@ -1309,7 +1321,6 @@ let _scSortable = null;
 let _cbSortable = null;
 let _toastTimer;
 
-// Master Definition List of Creatives & Entities
 const CREATIVES_ENTITIES_DEFS = [
     { id: 'sketches', label: 'Sketches', icon: '🪄', section: 'Creatives' },
     { id: 'animatics', label: 'Animatics', icon: '🎥', section: 'Creatives' },
@@ -1401,9 +1412,14 @@ window.SageApp = {
                 if (iframe && iframe.contentWindow) {
                     iframe.contentWindow.postMessage({ type: isChattyActive ? 'SAGE_TAB_VISIBLE' : 'SAGE_TAB_HIDDEN' }, '*');
                 }
-            }
-            else if (e.data.type === 'CHATTY_UNREAD') {
+            } else if (e.data.type === 'CHATTY_UNREAD') {
                 this.updateChattyBadge(e.data.count);
+            } else if (e.data.type === 'SAGE_SWITCH_TAB' && e.data.tab) {
+                this.switchTab(e.data.tab);
+            } else if (e.data.type === 'SAGE_RELOAD_SETTINGS') {
+                _currentProfile = localStorage.getItem('sage_profile') || _currentProfile || 'Default';
+                this.loadProfilesList();
+                this.loadSettings(_currentProfile, false);
             }
         });
 
@@ -1417,18 +1433,42 @@ window.SageApp = {
             }
         });
 
-        let savedTab = localStorage.getItem('sage_active_tab') || 'shortcuts';
-        this.switchTab(savedTab);
+        window.addEventListener('hashchange', () => {
+            if (!_onlyTab && window.location.hash.startsWith('#tab=')) {
+                const ht = decodeURIComponent(window.location.hash.slice(5));
+                if (ht) this.switchTab(ht);
+            }
+        });
+
+        const hashTab = window.location.hash.startsWith('#tab=') ? decodeURIComponent(window.location.hash.slice(5)) : '';
+        let initialTab = _onlyTab || hashTab || localStorage.getItem('sage_active_tab') || 'shortcuts';
+        this.switchTab(initialTab, !!_onlyTab);
         
         // Init the new Scheduler UI
         this.scheduler.init();
 
-        // ── DASHBOARD-NATIVE CHATTY POLLING ──
+        // Direct Entity-Viewer Style Theme Toggle
+        const themeIcon = document.getElementById('themeIcon');
+        if (themeIcon) {
+            themeIcon.textContent = document.documentElement.getAttribute('data-theme') === 'dark' ? '☀️' : '🌙';
+        }
+        const themeToggleBtn = document.getElementById('themeToggle');
+        if (themeToggleBtn) {
+            themeToggleBtn.addEventListener('click', () => {
+                const cur = document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
+                const next = (cur === 'dark') ? 'light' : 'dark';
+                document.documentElement.setAttribute('data-theme', next);
+                localStorage.setItem('spw_theme', next);
+                if (themeIcon) themeIcon.textContent = next === 'dark' ? '☀️' : '🌙';
+            });
+        }
+
+        // Dashboard-native Chatty polling
         this.checkChattyUnread();
         setInterval(() => this.checkChattyUnread(), 10000);
+        
     },
 
-    // ── CHATTY NOTIFICATION BADGE LOGIC ──
     async checkChattyUnread() {
         try {
             const r = await fetch('/chatty_api.php?action=check_unread');
@@ -1444,9 +1484,7 @@ window.SageApp = {
         if (!tabBtn) return;
         let badge = tabBtn.querySelector('.chatty-badge');
         
-        // Don't show badge if they are currently actively looking at the Chatty tab
         const isChattyActive = tabBtn.classList.contains('active');
-        
         if (count > 0 && !isChattyActive) {
             if (!badge) {
                 badge = document.createElement('span');
@@ -1459,8 +1497,13 @@ window.SageApp = {
         }
     },
 
-    switchTab(tab) {
-        localStorage.setItem('sage_active_tab', tab);
+    switchTab(tab, skipSave = false) {
+        if (!skipSave && !_onlyTab) {
+            localStorage.setItem('sage_active_tab', tab);
+            if (window.parent && window.parent !== window) {
+                window.parent.postMessage({ type: 'SAGE_ACTIVE_TAB', tab }, '*');
+            }
+        }
         
         document.querySelectorAll('#ft-tab-bar .ft-tab').forEach(btn => {
             btn.classList.toggle('active', btn.dataset.tab === tab);
@@ -1470,7 +1513,6 @@ window.SageApp = {
             const isActive = (el.id === 'ft-tab-' + tab);
             el.classList.toggle('active', isActive);
             
-            // Lazy load iframe (for anything strictly using ft-iframe-content)
             if (el.classList.contains('ft-iframe-content')) {
                 const iframe = el.querySelector('iframe');
                 if (iframe) {
@@ -1485,7 +1527,7 @@ window.SageApp = {
         });
 
         if (tab === 'chatty') {
-            this.updateChattyBadge(0); // Instantly clear badge when opening tab
+            this.updateChattyBadge(0);
         }
         if (tab === 'clipboard') this.cb.load();
     },
@@ -1506,6 +1548,11 @@ window.SageApp = {
             document.getElementById('sage-copy-sc-dst').innerHTML = copyOptions;
             document.getElementById('sage-copy-sc-src').value = _currentProfile;
         }
+    },
+
+    onLandingModeChange(val) {
+        _settings.landing_mode = val || 'studio';
+        toast(`Home set to ${val} (Save Profile to persist)`);
     },
 
     onShortcutColsChange(val) {
@@ -1540,6 +1587,9 @@ window.SageApp = {
             if (!_settings.custom_tabs) _settings.custom_tabs = [];
             if (!_settings.creatives_visibility) _settings.creatives_visibility = {};
             if (!_settings.shortcut_cols) _settings.shortcut_cols = 4;
+            if (!_settings.landing_mode) _settings.landing_mode = 'studio';
+            const lmSel = document.getElementById('sage-landing-mode-select');
+            if (lmSel) lmSel.value = _settings.landing_mode;
             
             _cbArea = _settings.cb_area || 'global';
             document.getElementById('ft-cb-area-input').value = _cbArea;
@@ -1555,7 +1605,10 @@ window.SageApp = {
             
             if (document.querySelector('.ft-tab.active').dataset.tab === 'clipboard') this.cb.load();
             if (this.scheduler) this.scheduler.loadWrappers();
-            
+
+            if (_onlyTab && window.parent && window.parent !== window) {
+                window.parent.postMessage({ type: 'SAGE_SETTINGS_SAVED', profile: _currentProfile }, '*');
+            }
             if (isUserAction) {
                 toast('Loaded: ' + profile);
             }
@@ -1576,7 +1629,9 @@ window.SageApp = {
 
         const colsSelect = document.getElementById('sage-sc-cols-select');
         if (colsSelect) _settings.shortcut_cols = parseInt(colsSelect.value, 10) || 4;
-        
+        const lmSelect = document.getElementById('sage-landing-mode-select');
+        if (lmSelect) _settings.landing_mode = lmSelect.value || 'studio';
+
         const r = await fetch(API_URL + 'save_settings', {
             method: 'POST',
             headers: {'Content-Type': 'application/json'},
@@ -1596,6 +1651,9 @@ window.SageApp = {
             this.renderShortcutsGrid();
             this.renderCustomTabs();
             this.applyCreativesVisibility();
+            if (_onlyTab && window.parent && window.parent !== window) {
+                window.parent.postMessage({ type: 'SAGE_SETTINGS_SAVED', profile: _currentProfile }, '*');
+            }
         } else {
             toast('Save failed', true);
         }
@@ -1628,6 +1686,9 @@ window.SageApp = {
             toast('Presets copied! ✓');
             if (dst === _currentProfile) {
                 this.scheduler.loadWrappers();
+                if (_onlyTab && window.parent && window.parent !== window) {
+                    window.parent.postMessage({ type: 'SAGE_SETTINGS_SAVED', profile: _currentProfile }, '*');
+                }
             }
         } else {
             toast('Copy failed: ' + (d.error || ''), true);
@@ -1679,15 +1740,36 @@ window.SageApp = {
             return;
         }
         visible.forEach(sc => {
-            const btn = document.createElement('div');
+            const isNewTab = !!(sc.new_tab === true || sc.new_tab === 1 || sc.new_tab === '1' || sc.new_tab === 'true');
+            const btn = document.createElement(isNewTab ? 'a' : 'div');
             btn.className = 'ft-shortcut-btn';
             btn.innerHTML = `<div class="ft-shortcut-icon">${sc.icon || '⚗'}</div><div class="ft-shortcut-label">${esc(sc.label)}</div>`;
-            btn.title = sc.url || sc.label;
-            btn.addEventListener('click', () => {
-                if (!sc.url) return;
-                if (sc.fullscreen || sc.modal) this.shortcutModal.open(sc);
-                else window.location.href = sc.url;
-            });
+            btn.title = (isNewTab ? '[New Tab] ' : '') + (sc.url || sc.label);
+            
+            if (isNewTab) {
+                btn.href = sc.url || '#';
+                btn.target = '_blank';
+                btn.rel = 'noopener noreferrer';
+                btn.addEventListener('click', (e) => {
+                    if (!sc.url) return;
+                    // Escape iframe barrier via top window when embedded in Chatty
+                    try {
+                        if (window.top && window.top !== window && window.top.open) {
+                            const w = window.top.open(sc.url, '_blank');
+                            if (w) {
+                                e.preventDefault();
+                                return;
+                            }
+                        }
+                    } catch (err) {}
+                });
+            } else {
+                btn.addEventListener('click', () => {
+                    if (!sc.url) return;
+                    if (sc.fullscreen || sc.modal) this.shortcutModal.open(sc);
+                    else window.location.href = sc.url;
+                });
+            }
             grid.appendChild(btn);
         });
     },
@@ -1702,7 +1784,6 @@ window.SageApp = {
         (_settings.custom_tabs || []).forEach((tab, i) => {
             const tabKey = 'custom_' + i;
             
-            // Generate Tab button
             const btn = document.createElement('button');
             btn.className = 'ft-tab';
             btn.dataset.tab = tabKey;
@@ -1711,7 +1792,6 @@ window.SageApp = {
             btn.addEventListener('click', () => this.switchTab(tabKey));
             tabBar.appendChild(btn);
 
-            // Generate Tab Content (iframe)
             const content = document.createElement('div');
             content.className = 'ft-iframe-content ft-tab-content';
             content.id = 'ft-tab-' + tabKey;
@@ -1720,6 +1800,17 @@ window.SageApp = {
             content.innerHTML = `<iframe data-src="${esc(tab.url)}" allowfullscreen allow="clipboard-read; clipboard-write"></iframe>`;
             main.appendChild(content);
         });
+
+        if (!_onlyTab && window.parent && window.parent !== window) {
+            window.parent.postMessage({
+                type: 'SAGE_CUSTOM_TABS',
+                tabs: (_settings.custom_tabs || []).map((t, i) => ({
+                    tab: 'custom_' + i,
+                    icon: t.icon || '🗂',
+                    label: t.label || 'Tab'
+                }))
+            }, '*');
+        }
     },
 
     removeCustomTab(i) {
@@ -2210,9 +2301,9 @@ window.SageApp = {
                 row.innerHTML = `
                     <div class="ft-drag-handle">⣿</div>
                     <div class="ft-shortcut-row-icon">${sc.icon || '⚗'}</div>
-                    <div style="flex:1;min-width:0;">
+                    <div style="flex:1;min-width:0;cursor:pointer;" onclick="SageApp.settings.editShortcut(${i})">
                         <div class="ft-shortcut-row-label">${esc(sc.label)}</div>
-                        <div class="ft-shortcut-row-url">${esc(sc.url || '')}</div>
+                        <div class="ft-shortcut-row-url">${esc(sc.url || '')}${sc.new_tab ? ' <span style="font-size:0.6rem;padding:1px 5px;border-radius:3px;border:1px solid var(--ft-purple);color:var(--ft-purple);background:var(--ft-purple-dim);">NEW TAB</span>' : ((sc.modal || sc.fullscreen) ? ' <span style="font-size:0.6rem;padding:1px 5px;border-radius:3px;border:1px solid var(--ft-teal);color:var(--ft-teal);background:var(--ft-teal-dim);">' + (sc.fullscreen ? 'FULLSCREEN' : 'MODAL') + '</span>' : '')}</div>
                     </div>
                     <button class="ft-shortcut-row-visible${sc.visible !== false ? ' on' : ''}" title="${sc.visible !== false ? 'Visible' : 'Hidden'}" onclick="SageApp.settings.toggleVisible(${i})">${sc.visible !== false ? '☑️' : '⬛'}</button>
                     <button class="ft-shortcut-row-edit" title="Edit" onclick="SageApp.settings.editShortcut(${i})">✏️</button>
@@ -2246,29 +2337,43 @@ window.SageApp = {
             document.getElementById('ft-sc-new-url').value = sc.url || '';
             document.getElementById('ft-sc-new-modal').checked = !!sc.modal;
             document.getElementById('ft-sc-new-fullscreen').checked = !!sc.fullscreen;
+            const newTabEl = document.getElementById('ft-sc-new-newtab');
+            if (newTabEl) newTabEl.checked = !!(sc.new_tab === true || sc.new_tab === 1 || sc.new_tab === '1' || sc.new_tab === 'true');
             
             const btn = document.getElementById('ft-sc-add-btn');
             btn.textContent = '✓ Save';
             btn.dataset.editIdx = i;
+            const form = document.getElementById('ft-add-shortcut-form');
+            if (form) form.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
         },
         addShortcut() {
-            const icon  = document.getElementById('ft-sc-new-icon').value.trim() || '⚗';
-            const label = document.getElementById('ft-sc-new-label').value.trim();
-            const url   = document.getElementById('ft-sc-new-url').value.trim();
-            const modal = document.getElementById('ft-sc-new-modal').checked;
-            const full  = document.getElementById('ft-sc-new-fullscreen').checked;
+            const icon   = document.getElementById('ft-sc-new-icon').value.trim() || '⚗';
+            const label  = document.getElementById('ft-sc-new-label').value.trim();
+            const url    = document.getElementById('ft-sc-new-url').value.trim();
+            const modal  = document.getElementById('ft-sc-new-modal').checked;
+            const full   = document.getElementById('ft-sc-new-fullscreen').checked;
+            const newTab = !!(document.getElementById('ft-sc-new-newtab')?.checked);
             if (!label) { toast('Label required', true); return; }
             
             const btn = document.getElementById('ft-sc-add-btn');
             const editIdx = btn.dataset.editIdx;
+
+            const scData = {
+                icon,
+                label,
+                url,
+                modal: newTab ? false : (modal || full),
+                fullscreen: newTab ? false : full,
+                new_tab: newTab
+            };
             
             if (editIdx !== undefined && editIdx !== "") {
-                _settings.shortcuts[editIdx] = { ..._settings.shortcuts[editIdx], icon, label, url, modal: modal || full, fullscreen: full };
+                _settings.shortcuts[editIdx] = { ..._settings.shortcuts[editIdx], ...scData };
                 btn.textContent = '+ Add';
                 btn.dataset.editIdx = "";
                 toast('Shortcut updated ✓');
             } else {
-                _settings.shortcuts.push({ icon, label, url, modal: modal || full, fullscreen: full, visible: true });
+                _settings.shortcuts.push({ ...scData, visible: true });
                 toast('Shortcut added ✓');
             }
             document.getElementById('ft-sc-new-icon').value  = '';
@@ -2276,6 +2381,8 @@ window.SageApp = {
             document.getElementById('ft-sc-new-url').value   = '';
             document.getElementById('ft-sc-new-modal').checked = false;
             document.getElementById('ft-sc-new-fullscreen').checked = false;
+            const newTabEl = document.getElementById('ft-sc-new-newtab');
+            if (newTabEl) newTabEl.checked = false;
             this.renderShortcutList();
         },
         renderCustomTabsList() {
@@ -2379,6 +2486,5 @@ document.addEventListener('DOMContentLoaded', () => {
 
 })();
 </script>
-<script src="/js/theme-manager.js"></script>
 </body>
 </html>

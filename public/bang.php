@@ -80,6 +80,7 @@ if (!$composite) {
         <div class="picker-tabs">
             <button class="picker-tab active" onclick="switchTab('composites')">Composites</button>
             <button class="picker-tab" onclick="switchTab('sequences')">Narrative Sequences</button>
+            <a href="bang_page_plans.php" class="picker-tab" style="text-decoration:none; display:inline-flex; align-items:center; gap:6px;">📐 Page Plans</a>
         </div>
 
         <!-- Composites Tab -->

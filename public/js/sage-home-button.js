@@ -8,6 +8,11 @@
 (function () {
   'use strict';
 
+
+  const ENABLE_HOME_BUTTON = false;
+  if (!ENABLE_HOME_BUTTON) return;
+
+
   const ROOT_ID = 'sage-home-button-root-v1';
 
   // --- Configuration ---

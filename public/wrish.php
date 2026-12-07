@@ -18,7 +18,7 @@ if (!$userId) { header('Location: /login.php'); exit; }
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=0.8, viewport-fit=cover">
 <title>Wrish — Writers Wish</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -238,6 +238,7 @@ html, body {
   background-repeat: no-repeat; background-position: right 10px center; padding-right: 28px;
 }
 .ctx-select:focus { outline: none; border-color: var(--violet); }
+.ctx-select:disabled { opacity: 0.5; cursor: not-allowed; }
 
 .item-delete-btn {
   position: absolute; right: 6px; top: 6px; width: 20px; height: 20px;
@@ -323,6 +324,34 @@ html, body {
 .typing-dots span:nth-child(2) { animation-delay: 0.2s; }
 .typing-dots span:nth-child(3) { animation-delay: 0.4s; }
 @keyframes typing { 0%,80%,100% { transform: translateY(0); opacity: 0.4; } 40% { transform: translateY(-6px); opacity: 1; } }
+
+/* CODE BLOCKS & FILES */
+.code-block-wrapper { position: relative; margin: 12px 0; }
+.code-copy-btn {
+  position: absolute; top: 6px; right: 6px;
+  background: var(--surface); border: 1px solid var(--border);
+  color: var(--text-dim); border-radius: 4px; padding: 4px 8px;
+  font-family: var(--mono); font-size: 0.65rem; cursor: pointer;
+  display: flex; align-items: center; gap: 6px; transition: all 0.15s;
+}
+.code-copy-btn:hover { color: var(--violet); border-color: var(--violet); }
+.code-block-wrapper pre {
+  background: var(--bg); padding: 12px; padding-top: 38px;
+  border-radius: var(--radius); overflow-x: auto; margin: 0;
+  border: 1px solid var(--border);
+}
+.code-block-wrapper code { font-family: var(--mono); font-size: 0.8rem; }
+.file-chip {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 4px 8px; border-radius: var(--radius);
+    background: var(--card); border: 1px solid var(--border);
+    font-family: var(--mono); font-size: 0.75rem; color: var(--text);
+}
+.file-chip button {
+    background: none; border: none; color: var(--text-dim);
+    cursor: pointer; padding: 0; font-size: 0.9rem; margin-left: 2px;
+}
+.file-chip button:hover { color: var(--red); }
 
 /* ── INPUT BAR ──────────────────────────────────────────────────────────── */
 .wi-input-bar { padding: 12px 16px; border-top: 1px solid var(--border); background: var(--surface); flex-shrink: 0; }
@@ -526,6 +555,19 @@ html, body {
       <!-- SETTINGS TAB -->
       <div class="left-tab-content" id="ltab-settings">
         <div class="ctx-group">
+          <label class="ctx-label">Generator Config (Showrunner)</label>
+          <select class="ctx-select" id="setGeneratorConfig"></select>
+          <div class="hint">Changing updates this session; "Save Settings" sets global default for new sessions.</div>
+        </div>
+        <div class="ctx-group">
+          <label class="ctx-label">AI Model Override (Overrides Config Model)</label>
+          <select class="ctx-select" id="setModelOverride"></select>
+        </div>
+        <div class="ctx-group">
+          <label class="ctx-label">Fallback Model (3 Retries if Main Fails)</label>
+          <select class="ctx-select" id="setFallbackModel"></select>
+        </div>
+        <div class="ctx-group">
           <label class="ctx-label">Response Depth</label>
           <select class="ctx-select" id="setDepth">
             <option value="brief">Brief — key beats only</option>
@@ -564,6 +606,16 @@ html, body {
           <label class="ctx-label">Additional Context / Notes</label>
           <textarea class="ctx-textarea tall" id="setContextExtra"
             placeholder="Canon facts, prior season summary, constraints…"></textarea>
+        </div>
+        <div class="sep"></div>
+        <div class="ctx-group" style="display:flex; align-items:center; gap:8px;">
+          <input type="checkbox" id="setMuteNotifs" style="accent-color:var(--violet);">
+          <label class="ctx-label" style="margin:0; cursor:pointer;" for="setMuteNotifs">Mute Dashboard Notifications</label>
+        </div>
+        <div class="ctx-group" style="margin-bottom:16px;">
+          <button class="btn-secondary" style="width:100%;font-size:0.72rem;" onclick="WI.manualMarkAllAsRead()">
+            <i class="bi bi-check2-all"></i> Mark All as Read
+          </button>
         </div>
         <div class="sep"></div>
         <button class="btn-primary" style="width:100%;font-size:0.72rem;" onclick="WI.saveSettings()">
@@ -625,8 +677,15 @@ html, body {
         </button>
       </div>
     </div>
+    
+    <div class="attached-files-container" id="attachedFilesContainer" style="display:none; gap:8px; flex-wrap:wrap; margin-bottom:8px;"></div>
 
     <div class="input-bar-bottom">
+      <button class="btn-icon" onclick="document.getElementById('fileInput').click()" title="Attach Text Files" style="width:44px;height:44px;border-radius:var(--radius);background:var(--surface);color:var(--text-dim);border:1px solid var(--border);display:flex;align-items:center;justify-content:center;font-size:18px;margin-right:8px;">
+        <i class="bi bi-paperclip"></i>
+      </button>
+      <input type="file" id="fileInput" multiple accept=".txt,.json,.md,.sql,.csv,.log,.xml,text/*" style="display:none;">
+
       <textarea class="wi-textarea" id="msgInput"
         placeholder="Optional — add anything you want considered for the NEXT step, then click Next Step"
         rows="1"></textarea>
@@ -645,9 +704,7 @@ html, body {
 
 </div><!-- /wi-layout -->
 
-<!-- EXPORT MODE: correct the most recent pasted response, if it was
-     wrong. Only ever touches the tip of the conversation — nothing that
-     has already advanced plan/step state can be edited this way. -->
+<!-- EXPORT MODE: replace response -->
 <div class="wi-modal-overlay" id="replaceLastModal">
   <div class="wi-modal">
     <div class="wi-modal-header">
@@ -664,6 +721,28 @@ html, body {
     <div class="wi-modal-footer">
       <button class="btn-secondary" onclick="WI.closeModal('replaceLastModal')">Cancel</button>
       <button class="btn-primary" onclick="WI.confirmReplaceLast()">Replace</button>
+    </div>
+  </div>
+</div>
+
+<!-- RETRY / EDIT TURN MODAL -->
+<div class="wi-modal-overlay" id="retryTurnModal">
+  <div class="wi-modal">
+    <div class="wi-modal-header">
+      <div class="wi-modal-title">Edit Prompt & Retry</div>
+      <button class="wi-modal-close" onclick="WI.closeModal('retryTurnModal')"><i class="bi bi-x-lg"></i></button>
+    </div>
+    <div class="wi-modal-body">
+      <div id="retryWarningBanner" style="display:none; padding:8px 10px; margin-bottom:10px; border-radius:var(--radius); border:1px solid var(--amber); background:var(--amber-dim); color:var(--amber); font-family:var(--mono); font-size:0.71rem; line-height:1.45;"></div>
+      <div class="ctx-group">
+        <label class="ctx-label">Adjust your prompt to bypass the cache &amp; guide the AI:</label>
+        <textarea class="ctx-textarea tall" id="retryTurnInput" style="min-height:160px;"></textarea>
+      </div>
+      <div class="hint" id="retryModelHint">Rewinds to this step and appends a cache-buster tag before regenerating.</div>
+    </div>
+    <div class="wi-modal-footer">
+      <button class="btn-secondary" onclick="WI.closeModal('retryTurnModal')">Cancel</button>
+      <button class="btn-primary" onclick="WI.confirmRetryTurn()"><i class="bi bi-arrow-clockwise"></i> Rewind & Retry</button>
     </div>
   </div>
 </div>
@@ -702,29 +781,122 @@ window.WI = (function() {
     });
   }
 
+  // ── Pollinations API Integration ─────────────────────────────────────────
+  const PollinationsAPI = (() => {
+      let _models = [];
+      async function getModels() {
+          if (_models.length > 0) return _models;
+          try {
+              const r = await fetch('https://gen.pollinations.ai/text/models');
+              const d = await r.json();
+              const arr = Array.isArray(d) ? d : (Array.isArray(d.data) ? d.data : []);
+              _models = arr.map(x => x.name || x.id).filter(Boolean);
+          } catch(e) {
+              console.error('Model fetch failed', e);
+              _models = ['openai', 'claude', 'llama'];
+          }
+          return _models;
+      }
+      return { getModels };
+  })();
+
+  function ensureModelOption(modelId, selectId = 'setModelOverride') {
+      const sel = document.getElementById(selectId);
+      if (!sel) return;
+      const val = (modelId || '').trim();
+      if (val && !Array.from(sel.options).some(o => o.value === val)) {
+          const opt = document.createElement('option');
+          opt.value = val;
+          opt.textContent = val + ' (saved)';
+          sel.appendChild(opt);
+      }
+      sel.value = val;
+  }
+
+  function ensureGeneratorOption(configId) {
+      const sel = document.getElementById('setGeneratorConfig');
+      if (!sel) return;
+      const val = (configId || '').trim() || 'wrish_showrunner_v1';
+      if (!Array.from(sel.options).some(o => o.value === val)) {
+          const opt = document.createElement('option');
+          opt.value = val;
+          opt.textContent = val + ' (saved)';
+          sel.appendChild(opt);
+      }
+      sel.value = val;
+  }
+
+  async function populateGeneratorSelect() {
+      const sel = document.getElementById('setGeneratorConfig');
+      if (!sel) return;
+      try {
+          const d = await api({ action: 'list_generator_configs' }, 'GET');
+          const cfgs = d.configs || [];
+          sel.innerHTML = '';
+          cfgs.forEach(c => {
+              const opt = document.createElement('option');
+              opt.value = c.config_id;
+              opt.textContent = `${c.title} (${c.config_id} · ${c.model})`;
+              sel.appendChild(opt);
+          });
+      } catch (e) {}
+      ensureGeneratorOption(_settings.generatorConfigId || _globalGeneratorConfigId || 'wrish_showrunner_v1');
+  }
+
+  async function populateModelSelect() {
+      const sel = document.getElementById('setModelOverride');
+      const fbSel = document.getElementById('setFallbackModel');
+      if (!sel) return;
+      let models = await PollinationsAPI.getModels();
+      sel.innerHTML = '<option value="">-- Use Generator Config Default --</option>';
+      if (fbSel) fbSel.innerHTML = '<option value="">-- No Fallback --</option>';
+      models.forEach(m => {
+          const opt = document.createElement('option');
+          opt.value = m; opt.textContent = m;
+          sel.appendChild(opt);
+          if (fbSel) fbSel.appendChild(opt.cloneNode(true));
+      });
+      ensureModelOption(_settings.modelOverride || '', 'setModelOverride');
+      ensureModelOption(_settings.fallbackModel || '', 'setFallbackModel');
+  }
+
   // ── State ─────────────────────────────────────────────────────────────
-  // Note: no more "protocol" selector state — turn kind (plan vs. step) is
-  // fully deterministic now, decided server-side by WrishEngine from
-  // conversation/plan position, never chosen by the human or inferred from
-  // AI prose. See WrishEngine::determineNextTurn().
   let _pools            = [];
-  let _plan              = null;   // { id, title, premise, status, steps: [...] }
-  let _conversation      = [];
-  let _chatSessions      = [];
-  let _chatSessionId     = generateUUID();
-  let _chatSessionTitle  = 'New Session';
-  let _activeRunId       = null;
+  let _plan             = null;
+  let _conversation     = [];
+  let _chatSessions     = [];
+  let _chatSessionId    = generateUUID();
+  let _chatSessionTitle = 'New Session';
+  let _activeRunId      = null;
+  let _globalGeneratorConfigId = 'wrish_showrunner_v1';
   let _settings = {
+    generatorConfigId: 'wrish_showrunner_v1',
+    modelOverride: '',
+    fallbackModel: '',
     depth: 'standard',
     frictionIntensity: 'medium',
-    autoAdvance: false, // off by default, always — must be explicitly enabled
+    autoAdvance: false,
     sessionTopic: '',
     contextExtra: '',
     offlineMode: false,
-    overwriteDone: false
+    overwriteDone: false,
+    muteNotifications: false
   };
   let _isLoading = false;
-  let _nextTurnKind = 'plan'; // 'plan' | 'step' | 'done' — kept in sync with server via next_turn_info
+  let _nextTurnKind = 'plan'; 
+  
+  let attachedFiles = [];
+  let _lastSubmittedText = '';
+  
+  // Polling state
+  let _isPolling = false;
+  let _isObservingExternal = false;
+  let _lastLiveSig = '';
+  let _pollTimer = null;
+  let _pollStartTime = 0;
+  
+  let _muteNotifs = false;
+  let _isChattyVisible = (window.self === window.top);
 
   // Pagination state for the Chats list.
   let _chatSessionsPg = { page: 1, limit: 12, total_pages: 1 };
@@ -745,10 +917,39 @@ window.WI = (function() {
     return data;
   }
 
+  // ── Unread Badge Notifications ──────────────────────────────────────────
+  async function markAllAsRead() {
+    if (_muteNotifs) return;
+    try {
+        await api({ action: 'mark_read' }, 'GET');
+        if (window.self !== window.top) {
+            window.parent.postMessage({ type: 'WRISH_UNREAD', count: 0 }, '*');
+        }
+    } catch(e) {}
+  }
+
+  async function manualMarkAllAsRead() {
+      await markAllAsRead();
+      toast('All messages marked as read', 'success');
+  }
+
+  async function checkUnreadGlobal() {
+      if (_muteNotifs) return;
+      try {
+          const res = await api({ action: 'check_unread' }, 'GET');
+          if (res.unread > 0) {
+              if (_isChattyVisible) {
+                  markAllAsRead();
+              } else {
+                  if (window.self !== window.top) {
+                      window.parent.postMessage({ type: 'WRISH_UNREAD', count: res.unread }, '*');
+                  }
+              }
+          }
+      } catch(e) {}
+  }
+
   // ── Shared pagination bar wiring ──────────────────────────────────────
-  // Wires up the prev/next buttons + editable page-index input for a given
-  // list id (e.g. "chatSessionsList"), calling `loader(page)` whenever the
-  // page should change.
   function bindPager(listId, loader) {
     const prevBtn = document.getElementById(listId + 'PagerPrev');
     const nextBtn = document.getElementById(listId + 'PagerNext');
@@ -787,10 +988,18 @@ window.WI = (function() {
     nextBtn.disabled = state.page >= state.total_pages;
   }
 
+  function restoreSubmittedText() {
+    if (_lastSubmittedText) {
+      const input = document.getElementById('msgInput');
+      if (input && !input.value) {
+        input.value = _lastSubmittedText;
+        autoResizeTextarea(input);
+      }
+      _lastSubmittedText = '';
+    }
+  }
+
   // ── Determine + reflect next-turn state ─────────────────────────────
-  // Called after every commit and on load, so both the flyout button and
-  // the main-input-area button always agree with the server's
-  // deterministic view of what's next — never guessed client-side.
   async function refreshNextTurnState() {
     try {
       const data = await api({ action: 'next_turn_info', chat_session_id: _chatSessionId }, 'GET');
@@ -802,32 +1011,115 @@ window.WI = (function() {
   }
 
   function updateNextStepButtons() {
+    const flyoutBtn = document.getElementById('btnNextStepFlyout');
+    const flyoutLabel = document.getElementById('nextStepFlyoutLabel');
+    const mainBtn = document.getElementById('btnNextStepMain');
+    const dlBtn = document.getElementById('btnDownloadResult');
+
+    if (_isObservingExternal) {
+      if (flyoutLabel) flyoutLabel.textContent = 'Running via WTF / BG';
+      if (flyoutBtn) {
+        flyoutBtn.disabled = true;
+        const icon = flyoutBtn.querySelector('i');
+        if (icon) icon.className = 'bi bi-activity';
+      }
+      if (mainBtn) {
+        mainBtn.title = 'Active background/WTF run in progress (use Chats / + to switch sessions)';
+        mainBtn.disabled = true;
+      }
+      if (dlBtn) dlBtn.style.display = 'none';
+      return;
+    }
+
+    if (_isLoading || _isPolling) {
+      if (flyoutLabel) flyoutLabel.textContent = 'Stop Generation';
+      if (flyoutBtn) {
+        flyoutBtn.disabled = false;
+        const icon = flyoutBtn.querySelector('i');
+        if (icon) icon.className = 'bi bi-stop-fill';
+      }
+      if (mainBtn) {
+        mainBtn.title = 'Stop Generation';
+        mainBtn.disabled = false;
+      }
+      return;
+    }
+
+    if (flyoutBtn) {
+      const icon = flyoutBtn.querySelector('i');
+      if (icon) icon.className = 'bi bi-play-fill';
+    }
+
     const labels = { plan: 'Plan a Season', step: 'Next Step', done: 'Plan Complete' };
     const label = labels[_nextTurnKind] || 'Next Step';
 
-    const flyoutLabel = document.getElementById('nextStepFlyoutLabel');
     if (flyoutLabel) flyoutLabel.textContent = label;
-    const flyoutBtn = document.getElementById('btnNextStepFlyout');
     if (flyoutBtn) flyoutBtn.disabled = (_nextTurnKind === 'done');
 
-    const mainBtn = document.getElementById('btnNextStepMain');
     if (mainBtn) {
       mainBtn.title = label;
       mainBtn.disabled = (_nextTurnKind === 'done');
     }
     
-    const dlBtn = document.getElementById('btnDownloadResult');
     if (dlBtn) dlBtn.style.display = (_nextTurnKind === 'done') ? 'inline-flex' : 'none';
+  }
+  
+  // ── Polling & Async Core ────────────────────────────────────────────────
+  function startPolling(sessionId, isExternal = false) {
+    if (_pollTimer) clearInterval(_pollTimer);
+    _isPolling = true;
+    _isObservingExternal = !!isExternal;
+    _pollStartTime = Date.now();
+    _pollTimer = setInterval(async () => {
+        if (_chatSessionId !== sessionId) {
+            stopWaitingLocal();
+            return;
+        }
+
+        if (Date.now() - _pollStartTime > 60 * 60 * 1000) {
+            if (_isObservingExternal) {
+                stopWaitingLocal();
+                toast('Stopped observing external run after 60m.', 'info');
+            } else {
+                await stopWaiting();
+                toast('Generation reached safety timeout', 'error');
+            }
+            return;
+        }
+
+        await loadChat(sessionId, true);
+    }, 3000);
+  }
+
+  function stopWaitingLocal() {
+    if (_pollTimer) {
+      clearInterval(_pollTimer);
+      _pollTimer = null;
+    }
+    _isPolling = false;
+    _isObservingExternal = false;
+    _isLoading = false;
+    setMainButtonLoading(false);
+    const bubble = document.querySelector('.msg-loading');
+    if (bubble) bubble.remove();
+  }
+
+  async function stopWaiting() {
+    stopWaitingLocal();
+    restoreSubmittedText();
+    try {
+      await api({ action: 'stop_waiting', chat_session_id: _chatSessionId });
+    } catch(e) {}
+    toast('Generation stopped. Prompt restored.', 'info');
+    await loadChat(_chatSessionId, true);
   }
 
   // ── The single entry point for advancing the deterministic flow ─────
-  // Used by BOTH the flyout's Next Step button and the main input area's
-  // Next Step button — same action, two places, per explicit request. In
-  // API Mode this makes the live call; in Export Mode this builds and
-  // downloads the next prompt instead (the human pastes the result back
-  // via the robot/inject button).
-  async function nextStep() {
-    if (_isLoading) return;
+  async function nextStep(injectedText = null) {
+    if (_isLoading || _isPolling) {
+      await stopWaiting();
+      return;
+    }
     document.getElementById('welcomeState').style.display = 'none';
 
     if (_settings.offlineMode) {
@@ -835,86 +1127,142 @@ window.WI = (function() {
       return;
     }
 
-    const input = document.getElementById('msgInput');
-    const userInput = input.value.trim();
-    input.value = '';
-    autoResizeTextarea(input);
+    let text = injectedText;
+    if (text === null) {
+        const input = document.getElementById('msgInput');
+        text = input.value.trim();
+        _lastSubmittedText = text;
+        
+        if (attachedFiles.length > 0) {
+            text += (text ? "\n\n" : "") + attachedFiles.map(f => `=== FILE: ${f.name} ===\n${f.content}\n====================`).join("\n\n");
+        }
+
+        input.value = '';
+        autoResizeTextarea(input);
+        attachedFiles = [];
+        renderAttachedFiles();
+    } else {
+        _lastSubmittedText = '';
+    }
 
     _isLoading = true;
     setMainButtonLoading(true);
 
-    const loadingEl = addLoadingBubble();
+    const ts = Date.now();
+    if (text) {
+        renderUserMsg({ role: 'user', display_content: text, ts: ts }, true);
+    } else if (_conversation.length === 0) {
+        // Fallback fake prompt so something shows up if user clicks "Plan a season" blank
+        renderUserMsg({ role: 'user', display_content: "Plan a full season battle plan, then begin.", ts: ts }, true);
+    }
+    addLoadingBubble();
 
     try {
       const data = await api({
         action: 'run_step',
         chat_session_id: _chatSessionId,
-        message: userInput || null,
+        message: text || null,
         settings: _settings,
         run_id: _activeRunId || null
       });
-      loadingEl.remove();
-      applyTurnResult(data, userInput);
+      startPolling(_chatSessionId);
     } catch (e) {
-      loadingEl.remove();
       toast('Error: ' + e.message, 'error');
-    } finally {
-      _isLoading = false;
-      setMainButtonLoading(false);
-      await refreshNextTurnState();
-
-      // auto_advance: if enabled and there's still a pending step, chain
-      // automatically. Off by default always — this only ever runs when
-      // the human has explicitly turned it on in Settings.
-      if (_settings.autoAdvance && !_settings.offlineMode && _nextTurnKind === 'step' && !_isLoading) {
-        nextStep();
-      }
+      stopWaitingLocal();
+      restoreSubmittedText();
+      await loadChat(_chatSessionId, true);
     }
   }
 
   function setMainButtonLoading(loading) {
     const btn = document.getElementById('btnNextStepMain');
-    if (!btn) return;
-    btn.classList.toggle('loading', loading);
-    btn.disabled = loading;
+    const icon = document.getElementById('nextStepIcon');
+    if (!btn || !icon) return;
+    if (loading) {
+        btn.classList.add('loading');
+        icon.className = "bi bi-stop-fill";
+        btn.title = "Stop Generation";
+        btn.disabled = false;
+        updateNextStepButtons();
+    } else {
+        btn.classList.remove('loading');
+        icon.className = _settings.offlineMode ? "bi bi-download" : "bi bi-play-fill";
+        btn.disabled = false;
+        updateNextStepButtons();
+    }
   }
 
-  function applyTurnResult(data, userDisplayText) {
-    if (userDisplayText) {
-      renderUserMsg({ role: 'user', display_content: userDisplayText, ts: Date.now() });
-    }
-    const aiMsg = { role: 'assistant', content: data.ai_text || '', ts: Date.now() };
-    _conversation.push(aiMsg);
-    renderAiMsg(aiMsg);
+  // ── Rewind / Retry / Multi-Step Rollback (Splashu-style) ──────────────────
+  let _pendingRollbackStep = null;
 
-    if (data.plan) {
-      _plan = data.plan;
-      renderPlan();
-    }
-    if (data.turn_type === 'plan_created') {
-      toast('Battle plan created and loaded into stepper', 'success');
-    } else if (data.turn_type === 'done') {
-      toast('Battle plan complete — no more steps.', 'success');
-    }
-    if (data.run) {
-      _activeRunId = data.run.id;
-      renderRunStatus(data.run);
-    }
-    renderChatSessionsList();
+  function promptRetryLastTurn() {
+      const lastDoneStep = (_plan?.steps || []).filter(s => s.status === 'done').pop();
+      openRollbackModal(lastDoneStep ? parseInt(lastDoneStep.step_order, 10) : 0);
+  }
 
-    if (_conversation.length === 1 || (_conversation.length === 2 && userDisplayText)) {
-      _chatSessionTitle = (userDisplayText || 'Wrish Session').substring(0, 40);
-      if (!_chatSessions.find(c => c.id === _chatSessionId)) {
-        _chatSessions.unshift({ id: _chatSessionId, title: _chatSessionTitle, updated_at: new Date().toISOString() });
+  function openRollbackModal(stepOrder) {
+      if (_isLoading || _isPolling) {
+          toast('Cannot rollback while AI is generating.', 'error');
+          return;
       }
-    }
+      _pendingRollbackStep = stepOrder;
+
+      const step = (_plan?.steps || []).find(s => parseInt(s.step_order, 10) === stepOrder);
+      const title = stepOrder === 0 ? 'Initial Battle Plan' : (step ? `Step ${stepOrder}: ${step.title}` : `Step ${stepOrder}`);
+      const doneLater = (_plan?.steps || []).filter(s => parseInt(s.step_order, 10) >= stepOrder && s.status === 'done');
+      const warnEl = document.getElementById('retryWarningBanner');
+      if (warnEl) {
+          if (stepOrder === 0) {
+              warnEl.style.display = 'block';
+              warnEl.textContent = '⚠️ Rolling back to Turn 1 will discard the entire Battle Plan and all generated steps before restarting.';
+          } else if (doneLater.length > 1) {
+              warnEl.style.display = 'block';
+              warnEl.textContent = `⚠️ Rolling back to Step ${stepOrder} will permanently discard ${doneLater.length} completed steps (Steps ${stepOrder}–${doneLater[doneLater.length - 1].step_order}) before re-running Step ${stepOrder}.`;
+          } else {
+              warnEl.style.display = 'none';
+          }
+      }
+
+      const modelLabel = _settings.modelOverride ? _settings.modelOverride : 'Generator Config Default';
+      const hintEl = document.getElementById('retryModelHint');
+      if (hintEl) {
+          hintEl.textContent = `Active model for rerun: ${modelLabel}. A cache-buster tag [t:XXXX] is added automatically to bypass provider caching.`;
+      }
+
+      const userMsgs = _conversation.filter(m => m.role === 'user');
+      const targetUserMsg = userMsgs[stepOrder]; // index 0 = Turn 1 Battle Plan, index N = Step N
+      const defaultText = targetUserMsg ? (targetUserMsg.display_content || targetUserMsg.content || '') : '';
+      const cleanText = defaultText.replace(/=== FILE:.*?===[\s\S]*?====================/g, '').replace(/\[t:\d+\]/g, '').trim();
+
+      document.getElementById('retryTurnInput').value = cleanText;
+      document.querySelector('#retryTurnModal .wi-modal-title').textContent = `Rollback & Rerun: ${title}`;
+      closeFlyouts();
+      document.getElementById('retryTurnModal').classList.add('open');
+  }
+
+  async function confirmRetryTurn() {
+      const newText = document.getElementById('retryTurnInput').value.trim();
+      closeModal('retryTurnModal');
+
+      try {
+          if (_pendingRollbackStep !== null) {
+              await api({ action: 'rollback_to_step', chat_session_id: _chatSessionId, step_order: _pendingRollbackStep });
+              _pendingRollbackStep = null;
+          } else {
+              await api({ action: 'rewind_turn', chat_session_id: _chatSessionId });
+          }
+
+          await loadChat(_chatSessionId, true);
+
+          const cacheBuster = ` [t:${Date.now().toString().slice(-4)}]`;
+          const finalPrompt = newText + (newText.includes('[t:') ? '' : cacheBuster);
+          nextStep(finalPrompt);
+      } catch(e) {
+          toast('Error rewinding: ' + e.message, 'error');
+      }
   }
 
   // ── Export Mode ──────────────────────────────────────────────────────
-  // Building and downloading the next step's prompt is now the SAME
-  // "Next Step" action as API Mode — no separate button, no separate
-  // mental model. The difference is purely: API Mode calls the AI live;
-  // Export Mode hands you a file to run externally.
   async function exportCurrentStepPrompt() {
     const input = document.getElementById('msgInput');
     const userInput = input.value.trim();
@@ -935,7 +1283,7 @@ window.WI = (function() {
       a.click();
       URL.revokeObjectURL(url);
 
-      toast('Full package downloaded (context + thread + next prompt). Paste the response back in with the robot icon when ready.', 'info', 5000);
+      toast('Full package downloaded. Paste the response back in with the robot icon when ready.', 'info', 5000);
     } catch (e) {
       toast('Error: ' + e.message, 'error');
     }
@@ -957,10 +1305,6 @@ window.WI = (function() {
     }
   }
 
-  // Pastes a response for the CURRENT deterministic step (whichever one
-  // determineNextTurn() says is next) — zero API calls. The pasted content
-  // stays fully editable in place (via Replace Last Response) until the
-  // human clicks Next Step again, which commits it and advances.
   function injectAiResponse() {
     const input = document.getElementById('msgInput');
     const text = input.value.trim();
@@ -978,8 +1322,8 @@ window.WI = (function() {
           settings: _settings,
           run_id: _activeRunId || null
         });
-        applyTurnResult(data, null);
-        await refreshNextTurnState();
+        
+        await loadChat(_chatSessionId);
         toast('Response recorded for this step. Click Next Step when ready to continue.', 'success', 4500);
       } catch (e) {
         toast('Error: ' + e.message, 'error');
@@ -987,7 +1331,7 @@ window.WI = (function() {
     })();
   }
 
-  // ── Replace Last Response (Export Mode correction) ──────────────────
+  // ── Replace Last Response ──────────────────
   function openReplaceLastModal() {
     const lastAiMsg = [..._conversation].reverse().find(m => m.role === 'assistant');
     document.getElementById('replaceLastInput').value = lastAiMsg ? lastAiMsg.content : '';
@@ -1002,7 +1346,6 @@ window.WI = (function() {
       await api({ action: 'replace_last_response', chat_session_id: _chatSessionId, new_text: newText });
       closeModal('replaceLastModal');
 
-      // Update in-memory + re-render the last assistant bubble in place.
       const lastAiMsg = [..._conversation].reverse().find(m => m.role === 'assistant');
       if (lastAiMsg) {
         lastAiMsg.content = newText;
@@ -1022,36 +1365,122 @@ window.WI = (function() {
       toast('Error: ' + e.message, 'error');
     }
   }
+  
+  // ── File Attachments ──────────────────────────────────────────────────
+  function attachFile(file) {
+      if (file.size > 5 * 1024 * 1024) { 
+          toast(`File ${file.name} is too large. Max 5MB.`, 'error');
+          return;
+      }
+      const reader = new FileReader();
+      reader.onload = (e) => {
+          attachedFiles.push({ name: file.name, content: e.target.result });
+          renderAttachedFiles();
+      };
+      reader.onerror = () => toast(`Failed to read ${file.name}`, 'error');
+      reader.readAsText(file);
+  }
+
+  function renderAttachedFiles() {
+      const container = document.getElementById('attachedFilesContainer');
+      if (attachedFiles.length === 0) {
+          container.style.display = 'none';
+          return;
+      }
+      container.style.display = 'flex';
+      container.innerHTML = attachedFiles.map((f, i) => `
+          <div class="file-chip">
+              <i class="bi bi-file-text"></i> ${escHtml(f.name)}
+              <button onclick="WI.removeFile(${i})"><i class="bi bi-x"></i></button>
+          </div>
+      `).join('');
+  }
+
+  function removeFile(i) {
+      attachedFiles.splice(i, 1);
+      renderAttachedFiles();
+  }
 
   // ── Rendering ────────────────────────────────────────────────────────────
-  function renderUserMsg(msg) {
+  function getActionHtml(msg, isLast) {
+    let rollbackBtn = '';
+    if (msg.role === 'assistant') {
+      const matchedStep = (_plan?.steps || []).find(s => s.result_summary && s.result_summary.trim() === (msg.content || '').trim());
+      let stepOrder = matchedStep ? parseInt(matchedStep.step_order, 10) : null;
+      if (stepOrder === null) {
+        const astIdx = _conversation.filter(m => m.role === 'assistant').findIndex(m => (m.id && msg.id && m.id === msg.id) || m.ts === msg.ts);
+        stepOrder = astIdx >= 0 ? astIdx : 0;
+      }
+      rollbackBtn = `<button onclick="WI.openRollbackModal(${stepOrder})" style="background:none; border:none; color:var(--text-dim); cursor:pointer; font-size:11px; padding:0 4px;" title="Rollback &amp; Rerun from here"><i class="bi bi-arrow-counterclockwise"></i></button>`;
+    } else if (msg.role === 'user') {
+      const usrIdx = _conversation.filter(m => m.role === 'user').findIndex(m => (m.id && msg.id && m.id === msg.id) || m.ts === msg.ts);
+      if (usrIdx >= 0) {
+        rollbackBtn = `<button onclick="WI.openRollbackModal(${usrIdx})" style="background:none; border:none; color:var(--text-dim); cursor:pointer; font-size:11px; padding:0 4px;" title="Edit &amp; Rerun from here"><i class="bi bi-pencil-square"></i></button>`;
+      }
+    }
+
+    return `
+      <span style="margin-left:auto; display:flex; align-items:center; gap: 4px;">
+        <button onclick="WI.copyMsg(this)" data-content="${escAttr(msg.content || msg.display_content)}" style="background:none; border:none; color:var(--text-dim); cursor:pointer; font-size:11px; padding:0 4px;" title="Copy">
+          <i class="bi bi-clipboard"></i>
+        </button>
+        ${rollbackBtn}
+        ${isLast && msg.role === 'assistant' && _settings.offlineMode ? `<button onclick="WI.openReplaceLastModal()" style="background:none; border:none; color:var(--amber); cursor:pointer; font-size:11px; padding:0 4px;" title="Replace this response (Export Mode correction)"><i class="bi bi-pencil-square"></i></button>` : ''}
+      </span>
+    `;
+  }
+
+  function renderUserContent(text) {
+    let html = escHtml(text);
+    html = html.replace(/=== FILE: (.*?) ===[\s\S]*?====================/g, '<div class="file-chip" style="margin: 4px 0;"><i class="bi bi-file-text"></i> $1 (attached)</div>');
+    const codeBlocks = [];
+    html = html.replace(/```([\s\S]*?)```/g, function(m, p1) {
+        const placeholder = `__USER_CODEBLOCK_${codeBlocks.length}__`;
+        codeBlocks.push(p1);
+        return placeholder;
+    });
+    html = html.replace(/`([^`\n]+)`/g, '<code style="background:var(--bg);padding:2px 4px;border-radius:4px;">$1</code>');
+    html = html.replace(/\*\*([^*]+)\*\*/g, '<strong style="color:var(--text-bright)">$1</strong>');
+    html = html.replace(/\n/g, '<br>');
+    html = html.replace(/__USER_CODEBLOCK_(\d+)__/g, function(m, idx) {
+        return '<div class="code-block-wrapper">' +
+               '<button class="code-copy-btn" onclick="WI.copyCode(this)" title="Copy Code"><i class="bi bi-clipboard"></i> Copy</button>' +
+               '<pre><code>' + codeBlocks[idx] + '</code></pre>' +
+               '</div>';
+    });
+    return html;
+  }
+
+  function renderUserMsg(msg, isOptimisticLast = false) {
     const conv = document.getElementById('conversation');
     const displayText = msg.display_content || msg.content || '';
-    if (!displayText) return; // no user-facing text to show (e.g. auto-advance with no input box text)
+    if (!displayText) return; 
+
+    const rendered = renderUserContent(displayText);
+    const isLast = isOptimisticLast || msg.id === _conversation[_conversation.length - 1]?.id;
 
     const msgNode = document.createElement('div');
     msgNode.className = 'msg msg-user';
     msgNode.innerHTML = `
       <div class="msg-avatar user-av">✎</div>
       <div class="msg-bubble">
-        <div class="msg-bubble-meta"><span class="msg-timestamp">${formatTime(msg.ts)}</span></div>
-        ${escHtml(displayText).replace(/\n/g,'<br>')}
+        <div class="msg-bubble-meta">
+           <span class="msg-timestamp">${formatTime(msg.ts)}</span>
+           ${getActionHtml(msg, isLast)}
+        </div>
+        ${rendered}
       </div>
     `;
     conv.appendChild(msgNode);
     conv.scrollTop = conv.scrollHeight;
   }
 
-  function renderAiMsg(msg) {
+  function renderAiMsg(msg, isLast = false) {
     const conv = document.getElementById('conversation');
     const msgNode = document.createElement('div');
     msgNode.className = 'msg msg-ai';
     msgNode.dataset.msgId = msg.id || '';
     const rendered = renderAiContent(msg.content);
-
-    const replaceBtn = _settings.offlineMode
-      ? `<button onclick="WI.openReplaceLastModal()" style="background:none; border:none; color:var(--amber); cursor:pointer; font-size:11px; padding:0 4px;" title="Replace this response (Export Mode correction)"><i class="bi bi-pencil-square"></i></button>`
-      : '';
 
     msgNode.innerHTML = `
       <div class="msg-avatar ai-av">✦</div>
@@ -1059,13 +1488,7 @@ window.WI = (function() {
         <div class="msg-bubble-meta">
           <span class="msg-protocol-badge">Wrish</span>
           <span class="msg-timestamp">${formatTime(msg.ts)}</span>
-          <span style="margin-left:auto; display:flex; align-items:center;">
-            ${replaceBtn}
-            <button onclick="WI.copyMsg(this)" data-content="${escAttr(msg.content)}"
-              style="background:none; border:none; color:var(--text-dim); cursor:pointer; font-size:11px; padding:0 4px;" title="Copy response">
-              <i class="bi bi-clipboard"></i>
-            </button>
-          </span>
+          ${getActionHtml(msg, isLast)}
         </div>
         ${rendered}
       </div>
@@ -1080,19 +1503,48 @@ window.WI = (function() {
     });
     const withBold    = withHeaders.replace(/\*\*(.+?)\*\*/g, '<strong style="color:var(--text-bright)">$1</strong>');
     const withBullets = withBold.replace(/^[•\-]\s+(.+)$/gm, '<span class="ai-tension">$1</span>');
-    const final       = withBullets.replace(/\n/g, '<br>');
-    return `<div class="ai-section-body">${final}</div>`;
+    
+    // Extract code blocks safely for AI output
+    const codeBlocks = [];
+    let html = withBullets.replace(/```([\s\S]*?)```/g, function(m, p1) {
+        const placeholder = `__CODEBLOCK_${codeBlocks.length}__`;
+        codeBlocks.push(p1);
+        return placeholder;
+    });
+    
+    html = html.replace(/\n/g, '<br>');
+    
+    html = html.replace(/__CODEBLOCK_(\d+)__/g, function(m, idx) {
+        return '<div class="code-block-wrapper">' +
+               '<button class="code-copy-btn" onclick="WI.copyCode(this)" title="Copy Code"><i class="bi bi-clipboard"></i> Copy</button>' +
+               '<pre><code>' + codeBlocks[idx] + '</code></pre>' +
+               '</div>';
+    });
+
+    return `<div class="ai-section-body">${html}</div>`;
   }
 
-  function addLoadingBubble() {
+  function addLoadingBubble(isExternal = false) {
+    let msgNode = document.querySelector('.msg-loading');
+    if (msgNode) {
+      const lbl = msgNode.querySelector('.loading-label-txt');
+      const stopBtn = msgNode.querySelector('.bubble-stop-btn');
+      if (lbl) lbl.textContent = isExternal ? 'Running externally via WTF / Background (live)…' : 'Inventing…';
+      if (stopBtn) stopBtn.style.display = isExternal ? 'none' : 'inline-flex';
+      return msgNode;
+    }
+
     const conv = document.getElementById('conversation');
-    const msgNode = document.createElement('div');
+    msgNode = document.createElement('div');
     msgNode.className = 'msg msg-ai msg-loading';
     msgNode.innerHTML = `
       <div class="msg-avatar ai-av">✦</div>
       <div class="msg-bubble">
         <div class="typing-dots"><span></span><span></span><span></span></div>
-        <span style="font-family:var(--mono); font-size:0.68rem; color:var(--text-dim);">Inventing…</span>
+        <span class="loading-label-txt" style="font-family:var(--mono); font-size:0.68rem; color:var(--text-dim);">${isExternal ? 'Running externally via WTF / Background (live)…' : 'Inventing…'}</span>
+        <button class="bubble-stop-btn" onclick="WI.stopWaiting()" title="Cancel generation" style="display:${isExternal ? 'none' : 'inline-flex'}; margin-left: 10px; background: transparent; border: 1px solid var(--border); color: var(--text-dim); border-radius: var(--radius); font-family: var(--mono); font-size: 0.68rem; padding: 3px 8px; cursor: pointer; transition: all 0.15s;">
+          <i class="bi bi-x-circle"></i> Stop
+        </button>
       </div>`;
     conv.appendChild(msgNode);
     conv.scrollTop = conv.scrollHeight;
@@ -1123,13 +1575,21 @@ window.WI = (function() {
 
     const icons = { pending: 'bi-circle', active: 'bi-play-circle-fill', done: 'bi-check-circle-fill', skipped: 'bi-slash-circle' };
 
-    stepList.innerHTML = _plan.steps.map(s => `
+    stepList.innerHTML = _plan.steps.map(s => {
+      const rollbackBtn = (s.status === 'done')
+        ? `<button class="btn-icon-sm" style="width:22px;height:22px;font-size:11px;margin-left:auto;border:none;background:transparent;" title="Rollback &amp; Rerun from Step ${s.step_order}" onclick="event.stopPropagation(); WI.openRollbackModal(${s.step_order})"><i class="bi bi-skip-backward-fill"></i></button>`
+        : '';
+      return `
       <div class="step-item status-${s.status}" ${s.status === 'done' ? `onclick="WI.scrollToStep(${s.step_order})"` : ''}>
-        <span class="step-num">${s.step_order}.</span>
-        <i class="bi ${icons[s.status] || 'bi-circle'} step-status-icon ${s.status}"></i>
-        <span class="step-title">${escHtml(s.title)}</span>
+        <div style="display:flex; align-items:center;">
+          <span class="step-num">${s.step_order}.</span>
+          <i class="bi ${icons[s.status] || 'bi-circle'} step-status-icon ${s.status}"></i>
+          <span class="step-title">${escHtml(s.title)}</span>
+          ${rollbackBtn}
+        </div>
         ${s.result_summary ? `<div class="step-result">${escHtml(s.result_summary.substring(0, 240))}${s.result_summary.length > 240 ? '…' : ''}</div>` : ''}
-      </div>`).join('');
+      </div>`;
+    }).join('');
 
     actions.style.display = 'flex';
     const activeStep = _plan.steps.find(s => s.status === 'active');
@@ -1141,11 +1601,11 @@ window.WI = (function() {
     if (!run) return;
     const phaseEl = document.getElementById('headerPhase');
     if (!phaseEl) return;
-    const base = phaseEl.textContent || '';
-    const suffix = ` · Run: ${run.steps_completed}/${run.max_steps}${run.status !== 'running' ? ' (' + run.status + ')' : ''}`;
-    if (!base.includes('· Run:')) {
-      phaseEl.textContent = base + suffix;
-    }
+    const base = (phaseEl.textContent || '').split(' · ')[0];
+    const hasPlan = (run.plan_steps_total || 0) > 0;
+    const stepText = hasPlan ? `Step ${run.plan_steps_done}/${run.plan_steps_total}` : `Run #${run.id}`;
+    const stateTag = run.status === 'running' ? 'LIVE' : run.status;
+    phaseEl.textContent = `${base} · ${stepText} (${stateTag})`;
   }
 
   // ── Step Navigation ──────────────────────────────────────────────────
@@ -1155,18 +1615,15 @@ window.WI = (function() {
     if (!step || step.status !== 'done' || !step.result_summary) return;
     
     const convNode = document.getElementById('conversation');
-    const aiNodes = convNode.querySelectorAll('.msg-ai');
+    const aiNodes = convNode.querySelectorAll('.msg-ai:not(.msg-loading)');
     const aiMessages = _conversation.filter(m => m.role === 'assistant');
     
-    // Strategy 1: Safest path — match the exact stored response content
     let msgIndex = aiMessages.findIndex(m => m.content === step.result_summary);
     
-    // Strategy 2: If modified by human replacement, fallback to linear assumption
     if (msgIndex === -1 && stepOrder < aiMessages.length) {
       msgIndex = stepOrder;
     }
     
-    // Strategy 3: Single-step unparsed-plan fallback case (Step 1 is the Battle Plan message itself)
     if (msgIndex === -1 && stepOrder === 1 && aiMessages.length > 0) {
       msgIndex = 0;
     }
@@ -1187,8 +1644,6 @@ window.WI = (function() {
         }, 1500);
       }
       
-      // Essential for mobile devices: the flyout's dark overlay completely
-      // blocks visibility of the scrolled main window, so we must close it.
       if (window.innerWidth <= 768) {
         closeFlyouts();
       }
@@ -1215,9 +1670,14 @@ window.WI = (function() {
       renderPager('chatSessionsList', _chatSessionsPg);
       return;
     }
-    list.innerHTML = _chatSessions.map(c => `
+    list.innerHTML = _chatSessions.map(c => {
+      const isLive = (parseInt(c.is_generating || 0, 10) === 1) || (parseInt(c.has_active_run || 0, 10) > 0);
+      return `
       <div class="delta-item ${c.id === _chatSessionId ? 'active-chat' : ''}" onclick="WI.loadChat('${c.id}')">
-        <div class="delta-date">${new Date(c.updated_at).toLocaleDateString()}</div>
+        <div class="delta-date" style="display:flex;align-items:center;gap:6px;">
+          <span>${new Date(c.updated_at).toLocaleDateString()}</span>
+          ${isLive ? '<span style="font-size:0.55rem;padding:1px 5px;border-radius:8px;border:1px solid var(--violet);background:var(--violet-dim);color:var(--violet);font-weight:700;">LIVE</span>' : ''}
+        </div>
         <div class="delta-topic">${escHtml(c.title || 'Session')}</div>
         <button class="item-delete-btn" style="right: 30px;" onclick="WI.openRenameChatModal(event, '${c.id}', '${escAttr(c.title || '')}')" title="Rename Session">
           <i class="bi bi-pencil"></i>
@@ -1225,7 +1685,8 @@ window.WI = (function() {
         <button class="item-delete-btn" onclick="WI.deleteChat(event, '${c.id}')" title="Delete Session">
           <i class="bi bi-trash"></i>
         </button>
-      </div>`).join('');
+      </div>`;
+    }).join('');
     renderPager('chatSessionsList', _chatSessionsPg);
   }
 
@@ -1253,13 +1714,61 @@ window.WI = (function() {
     }
   }
 
-  async function loadChat(id) {
-    if (id === _chatSessionId) return;
+  async function loadChat(id, silent = false) {
+    if (!silent && id === _chatSessionId && _conversation.length > 0) return;
     try {
       const data = await api({ action: 'load_chat', session_id: id }, 'GET');
+      
+      const hasExternalRun = !!(data.active_run && data.active_run.status === 'running');
+      const liveNow = !!data.is_generating || hasExternalRun;
+      const nextSig = [
+        id,
+        (data.conversation || []).length,
+        data.plan ? (data.plan.steps || []).map(s => s.status + ':' + (s.result_summary || '').length).join(',') : '',
+        data.is_generating ? 1 : 0,
+        data.active_run ? `${data.active_run.status}:${data.active_run.steps_completed}:${data.active_run.plan_steps_done || 0}` : ''
+      ].join('#');
+
+      if (silent && _chatSessionId === id && nextSig === _lastLiveSig) {
+          return;
+      }
+      _lastLiveSig = nextSig;
+
+      const wasPolling = _isPolling;
+      const wasExternal = _isObservingExternal;
+      const prevConvLen = _conversation.length;
+
       _chatSessionId = id;
       const sess = _chatSessions.find(c => c.id === id);
       _chatSessionTitle = sess ? sess.title : 'Loaded Session';
+
+      const newConv = data.conversation || [];
+      const hadNewResponse = newConv.length > prevConvLen && newConv[newConv.length - 1]?.role === 'assistant';
+
+      if (wasPolling && !wasExternal && !liveNow && !hadNewResponse) {
+          stopWaitingLocal();
+          restoreSubmittedText();
+          toast('Generation stopped or timed out on backend. Prompt restored.', 'error', 5000);
+          const conv = document.getElementById('conversation');
+          [...conv.children].forEach(el => { if (!el.classList.contains('wi-welcome')) el.remove(); });
+          if (_conversation.length === 0) {
+              document.getElementById('welcomeState').style.display = 'flex';
+          } else {
+              document.getElementById('welcomeState').style.display = 'none';
+              _conversation.forEach((msg, idx) => {
+                  const isLast = (idx === _conversation.length - 1);
+                  if (msg.role === 'user') renderUserMsg(msg, isLast);
+                  else renderAiMsg(msg, isLast);
+              });
+          }
+          await refreshNextTurnState();
+          return;
+      }
+
+      if (hadNewResponse) {
+          _lastSubmittedText = '';
+      }
+
       _conversation = data.conversation || [];
       _plan = data.plan || null;
       _activeRunId = data.active_run ? data.active_run.id : null;
@@ -1267,12 +1776,21 @@ window.WI = (function() {
       if (data.settings) {
         _settings = Object.assign(_settings, data.settings);
         setOfflineMode(!!_settings.offlineMode);
-        document.getElementById('setDepth').value = _settings.depth;
-        document.getElementById('setFriction').value = _settings.frictionIntensity;
+        document.getElementById('setDepth').value = _settings.depth || 'standard';
+        document.getElementById('setFriction').value = _settings.frictionIntensity || 'medium';
         document.getElementById('setAutoAdvance').value = _settings.autoAdvance ? '1' : '0';
         document.getElementById('setSessionTopic').value = _settings.sessionTopic || '';
         document.getElementById('setContextExtra').value = _settings.contextExtra || '';
         document.getElementById('setOverwriteDone').value = _settings.overwriteDone ? '1' : '0';
+        
+        if (data.settings.globalGeneratorConfigId) _globalGeneratorConfigId = data.settings.globalGeneratorConfigId;
+        ensureGeneratorOption(_settings.generatorConfigId || _globalGeneratorConfigId);
+        ensureModelOption(_settings.modelOverride || '', 'setModelOverride');
+        ensureModelOption(_settings.fallbackModel || '', 'setFallbackModel');
+        
+        const muteChk = document.getElementById('setMuteNotifs');
+        if (muteChk) muteChk.checked = !!_settings.muteNotifications;
+        _muteNotifs = !!_settings.muteNotifications;
       }
 
       const conv = document.getElementById('conversation');
@@ -1282,19 +1800,46 @@ window.WI = (function() {
         document.getElementById('welcomeState').style.display = 'flex';
       } else {
         document.getElementById('welcomeState').style.display = 'none';
-        _conversation.forEach(msg => {
-          if (msg.role === 'user') renderUserMsg(msg);
-          else renderAiMsg(msg);
+        _conversation.forEach((msg, idx) => {
+          const isLast = (idx === _conversation.length - 1);
+          if (msg.role === 'user') renderUserMsg(msg, isLast);
+          else renderAiMsg(msg, isLast);
         });
       }
       renderPlan();
       if (data.active_run) renderRunStatus(data.active_run);
       renderChatSessionsList();
-      closeFlyouts();
+      
+      if (!silent) closeFlyouts();
       await refreshNextTurnState();
-      toast('Session loaded', 'info');
+
+      if (_isChattyVisible) {
+          markAllAsRead();
+      } else {
+          checkUnreadGlobal();
+      }
+
+      if (data.is_generating) {
+          _isObservingExternal = false;
+          _isLoading = true;
+          setMainButtonLoading(true);
+          addLoadingBubble(false);
+          if (!_isPolling) startPolling(_chatSessionId, false);
+      } else if (hasExternalRun) {
+          _isObservingExternal = true;
+          _isLoading = false;
+          setMainButtonLoading(false);
+          updateNextStepButtons();
+          addLoadingBubble(true);
+          if (!_isPolling) startPolling(_chatSessionId, true);
+      } else {
+          if (wasExternal) toast('Background Wrish run finished.', 'success');
+          stopWaitingLocal();
+      }
+
+      if (!silent) toast('Session loaded', 'info');
     } catch (e) {
-      toast('Error: ' + e.message, 'error');
+      if (!silent) toast('Error: ' + e.message, 'error');
     }
   }
 
@@ -1333,13 +1878,13 @@ window.WI = (function() {
       btnInject.style.display = 'none';
       msgInput.placeholder = "Optional — add anything you want considered for the NEXT step, then click Next Step";
     }
-    // Re-render existing AI messages so the Replace button appears/disappears
-    // consistently with the current mode.
+    
     const conv = document.getElementById('conversation');
     [...conv.children].forEach(el => { if (!el.classList.contains('wi-welcome')) el.remove(); });
-    _conversation.forEach(msg => {
-      if (msg.role === 'user') renderUserMsg(msg);
-      else renderAiMsg(msg);
+    _conversation.forEach((msg, idx) => {
+      const isLast = (idx === _conversation.length - 1);
+      if (msg.role === 'user') renderUserMsg(msg, isLast);
+      else renderAiMsg(msg, isLast);
     });
   }
 
@@ -1352,10 +1897,22 @@ window.WI = (function() {
     _settings.overwriteDone     = document.getElementById('setOverwriteDone').value === '1';
     _settings.sessionTopic      = document.getElementById('setSessionTopic').value.trim();
     _settings.contextExtra      = document.getElementById('setContextExtra').value.trim();
+    _settings.generatorConfigId = document.getElementById('setGeneratorConfig').value || 'wrish_showrunner_v1';
+    _globalGeneratorConfigId    = _settings.generatorConfigId;
+    _settings.generatorConfigId = document.getElementById('setGeneratorConfig').value || 'wrish_showrunner_v1';
+    _settings.modelOverride     = document.getElementById('setModelOverride').value;
+    _settings.fallbackModel     = document.getElementById('setFallbackModel').value;
+    _settings.muteNotifications = document.getElementById('setMuteNotifs').checked;
+    
+    _muteNotifs = _settings.muteNotifications;
+    
     await persistSettings();
     toast('Settings saved', 'success');
     
-    // Reload silently to capture cleanup of dangling continuation steps
+    if (_muteNotifs && window.self !== window.top) {
+        window.parent.postMessage({ type: 'WRISH_UNREAD', count: 0 }, '*');
+    }
+    
     try {
       const data = await api({ action: 'load_chat', session_id: _chatSessionId }, 'GET');
       _plan = data.plan || null;
@@ -1378,6 +1935,13 @@ window.WI = (function() {
     _activeRunId = null;
     _chatSessionId = generateUUID();
     _chatSessionTitle = 'New Session';
+    _settings.generatorConfigId = _globalGeneratorConfigId;
+    ensureGeneratorOption(_globalGeneratorConfigId);
+    _lastSubmittedText = '';
+    _lastLiveSig = '';
+
+    stopWaitingLocal();
+    loadChatSessions(1);
 
     const conv = document.getElementById('conversation');
     [...conv.children].forEach(el => { if (!el.classList.contains('wi-welcome')) el.remove(); });
@@ -1432,6 +1996,23 @@ window.WI = (function() {
     navigator.clipboard?.writeText(text).then(() => toast('Copied', 'success', 1500)).catch(() => {});
   }
 
+  function copyCode(btn) {
+    const codeEl = btn.parentElement.querySelector('code');
+    if (!codeEl) return;
+    const text = codeEl.textContent;
+    navigator.clipboard?.writeText(text).then(() => {
+        const oldHtml = btn.innerHTML;
+        btn.innerHTML = '<i class="bi bi-check2"></i> Copied';
+        btn.style.color = 'var(--green)';
+        btn.style.borderColor = 'var(--green)';
+        setTimeout(() => {
+            btn.innerHTML = oldHtml;
+            btn.style.color = '';
+            btn.style.borderColor = '';
+        }, 2000);
+    }).catch(() => toast('Copy failed', 'error'));
+  }
+
   function toggleTheme() {
     const html = document.documentElement;
     const curr = html.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
@@ -1460,12 +2041,33 @@ window.WI = (function() {
   function autoResizeTextarea(el) { el.style.height = 'auto'; el.style.height = Math.min(el.scrollHeight, 200) + 'px'; }
 
   // ── Settings persistence ─────────────────────────────────────────────
-  async function persistSettings() {
+  function readSettingsFromDom() {
+    _settings.depth             = document.getElementById('setDepth').value;
+    _settings.frictionIntensity = document.getElementById('setFriction').value;
+    _settings.autoAdvance       = document.getElementById('setAutoAdvance').value === '1';
+    _settings.overwriteDone     = document.getElementById('setOverwriteDone').value === '1';
+    _settings.sessionTopic      = document.getElementById('setSessionTopic').value.trim();
+    _settings.contextExtra      = document.getElementById('setContextExtra').value.trim();
+    _settings.generatorConfigId = document.getElementById('setGeneratorConfig').value || 'wrish_showrunner_v1';
+    _globalGeneratorConfigId    = _settings.generatorConfigId;
+    _settings.generatorConfigId = document.getElementById('setGeneratorConfig').value || 'wrish_showrunner_v1';
+    _settings.modelOverride     = document.getElementById('setModelOverride').value;
+    _settings.fallbackModel     = document.getElementById('setFallbackModel').value;
+    _settings.muteNotifications = document.getElementById('setMuteNotifs').checked;
+    _muteNotifs = _settings.muteNotifications;
+  }
+
+  async function persistSettings(sessionOnly = false) {
     try {
-      await api({ action: 'save_settings', chat_session_id: _chatSessionId, settings: _settings });
+      await api({ action: 'save_settings', chat_session_id: _chatSessionId, settings: _settings, session_only: !!sessionOnly });
     } catch (e) {
       console.error('Wrish Settings Persist Error:', e);
     }
+  }
+
+  function onSettingLiveChange() {
+    readSettingsFromDom();
+    persistSettings(true);
   }
 
   async function loadPersisted() {
@@ -1484,12 +2086,23 @@ window.WI = (function() {
         if (data.state.settings) {
           _settings = Object.assign(_settings, data.state.settings);
           setOfflineMode(!!_settings.offlineMode);
-          document.getElementById('setDepth').value = _settings.depth;
-          document.getElementById('setFriction').value = _settings.frictionIntensity;
+          document.getElementById('setDepth').value = _settings.depth || 'standard';
+          document.getElementById('setFriction').value = _settings.frictionIntensity || 'medium';
           document.getElementById('setAutoAdvance').value = _settings.autoAdvance ? '1' : '0';
           document.getElementById('setSessionTopic').value = _settings.sessionTopic || '';
           document.getElementById('setContextExtra').value = _settings.contextExtra || '';
           document.getElementById('setOverwriteDone').value = _settings.overwriteDone ? '1' : '0';
+          
+          if (data.state.settings && data.state.settings.globalGeneratorConfigId) {
+            _globalGeneratorConfigId = data.state.settings.globalGeneratorConfigId;
+          }
+          ensureGeneratorOption(_settings.generatorConfigId || _globalGeneratorConfigId);
+        ensureModelOption(_settings.modelOverride || '', 'setModelOverride');
+        ensureModelOption(_settings.fallbackModel || '', 'setFallbackModel');
+          
+          const muteChk = document.getElementById('setMuteNotifs');
+          if (muteChk) muteChk.checked = !!_settings.muteNotifications;
+          _muteNotifs = !!_settings.muteNotifications;
         }
 
         if (data.state.plan) _plan = data.state.plan;
@@ -1500,9 +2113,10 @@ window.WI = (function() {
           const conv = document.getElementById('conversation');
           [...conv.children].forEach(el => { if (!el.classList.contains('wi-welcome')) el.remove(); });
           document.getElementById('welcomeState').style.display = 'none';
-          _conversation.forEach(msg => {
-            if (msg.role === 'user') renderUserMsg(msg);
-            else renderAiMsg(msg);
+          _conversation.forEach((msg, idx) => {
+            const isLast = (idx === _conversation.length - 1);
+            if (msg.role === 'user') renderUserMsg(msg, isLast);
+            else renderAiMsg(msg, isLast);
           });
           conv.scrollTop = conv.scrollHeight;
         }
@@ -1510,28 +2124,62 @@ window.WI = (function() {
         renderChatSessionsList();
         renderPlan();
         if (data.state.active_run) renderRunStatus(data.state.active_run);
+        
+        const hasExternalInit = !!(data.state.active_run && data.state.active_run.status === 'running');
+        if (data.state.is_generating) {
+            _isObservingExternal = false;
+            _isLoading = true;
+            setMainButtonLoading(true);
+            addLoadingBubble(false);
+            startPolling(_chatSessionId, false);
+        } else if (hasExternalInit) {
+            _isObservingExternal = true;
+            _isLoading = false;
+            setMainButtonLoading(false);
+            updateNextStepButtons();
+            addLoadingBubble(true);
+            startPolling(_chatSessionId, true);
+        } else {
+            stopWaitingLocal();
+        }
       }
       await refreshNextTurnState();
-      // Refresh the chats list from the paginated endpoint so pager state
-      // (page/limit/total_pages) is correctly established on first load,
-      // rather than relying solely on load_state's unpaginated snapshot.
       await loadChatSessions(1);
     } catch(e) { console.error('Wrish Load Persisted Error:', e); }
   }
 
   // ── Init ─────────────────────────────────────────────────────────────
-  function init() {
-    loadPersisted();
+  async function init() {
+    await Promise.all([populateGeneratorSelect(), populateModelSelect()]);
+    await loadPersisted();
     bindPager('chatSessionsList', p => loadChatSessions(p));
 
     document.querySelectorAll('.left-tab').forEach(btn => {
       btn.addEventListener('click', () => setLeftTab(btn.dataset.ltab));
     });
 
+    ['setGeneratorConfig', 'setModelOverride', 'setFallbackModel', 'setDepth', 'setFriction', 'setAutoAdvance', 'setOverwriteDone', 'setMuteNotifs'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) el.addEventListener('change', onSettingLiveChange);
+    });
+    ['setSessionTopic', 'setContextExtra'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) el.addEventListener('change', onSettingLiveChange);
+    });
+
     const msgInput = document.getElementById('msgInput');
     msgInput.addEventListener('input', () => autoResizeTextarea(msgInput));
     msgInput.addEventListener('keydown', e => {
-      if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); nextStep(); }
+      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { 
+          e.preventDefault(); 
+          if (_isLoading || _isPolling) stopWaiting();
+          else nextStep(); 
+      }
+    });
+    
+    document.getElementById('fileInput').addEventListener('change', (e) => {
+        for (let f of e.target.files) attachFile(f);
+        e.target.value = '';
     });
 
     document.querySelectorAll('.wi-modal-overlay').forEach(overlay => {
@@ -1544,20 +2192,36 @@ window.WI = (function() {
         document.querySelectorAll('.wi-modal-overlay.open').forEach(m => m.classList.remove('open'));
       }
     });
+    
+    window.addEventListener('message', e => {
+        if (!e.data) return;
+        if (e.data.type === 'SAGE_TAB_VISIBLE') {
+            _isChattyVisible = true;
+            markAllAsRead();
+        } else if (e.data.type === 'SAGE_TAB_HIDDEN') {
+            _isChattyVisible = false;
+        }
+    });
+
+    if (window.self !== window.top) {
+        window.parent.postMessage({ type: 'WRISH_READY' }, '*');
+    }
+    
+    setInterval(() => checkUnreadGlobal(), 10000);
 
     const theme = document.documentElement.getAttribute('data-theme');
     document.getElementById('themeBtn').querySelector('i').className = theme === 'light' ? 'bi bi-sun' : 'bi bi-moon-stars';
   }
 
   return {
-    init, nextStep, toggleFlyout, closeFlyouts,
+    init, nextStep, toggleFlyout, closeFlyouts, stopWaiting,
     saveSettings, clearConversation,
-    loadChat, deleteChat, renderChatSessionsList,
-    copyMsg, toggleTheme, closeModal, toast,
+    loadChat, deleteChat, renderChatSessionsList, copyCode, removeFile,
+    copyMsg, toggleTheme, closeModal, toast, manualMarkAllAsRead,
     toggleOfflineMode, injectAiResponse,
     openReplaceLastModal, confirmReplaceLast,
     openRenameChatModal, saveRenameChat, downloadResult,
-    scrollToStep
+    scrollToStep, promptRetryLastTurn, confirmRetryTurn, openRollbackModal
   };
 })();
 
@@ -1569,6 +2233,9 @@ document.addEventListener('DOMContentLoaded', function() {
   }
 });
 </script>
+
+
+
 <?php if (file_exists(__DIR__ . '/js/sage-home-button.js')): ?>
 <!--
 <script src="/js/sage-home-button.js" data-home="/dashboard.php"></script>

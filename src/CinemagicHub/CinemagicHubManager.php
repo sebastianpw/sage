@@ -67,7 +67,8 @@ class CinemagicHubManager
                 ADD COLUMN IF NOT EXISTS `pdf_page_size` VARCHAR(50) NOT NULL DEFAULT 'A4',
                 ADD COLUMN IF NOT EXISTS `web_disable_texts` TINYINT(1) NOT NULL DEFAULT 0,
                 ADD COLUMN IF NOT EXISTS `web_disable_fuki` TINYINT(1) NOT NULL DEFAULT 0,
-                ADD COLUMN IF NOT EXISTS `is_adult_18_plus` TINYINT(1) NOT NULL DEFAULT 0;
+                ADD COLUMN IF NOT EXISTS `is_adult_18_plus` TINYINT(1) NOT NULL DEFAULT 0,
+                ADD COLUMN IF NOT EXISTS `is_paused` TINYINT(1) NOT NULL DEFAULT 0;
             ");
             $this->pdo->exec("
                 ALTER TABLE `cinemagics_2_sequences`
@@ -152,7 +153,7 @@ class CinemagicHubManager
 
     public function getPublishedMagazines(): array
     {
-        $stmt = $this->pdo->query("SELECT id, title, cover_image_url, asset_url_prefix FROM cinemagic_series WHERE status = 'published' ORDER BY sort_order DESC, id DESC");
+        $stmt = $this->pdo->query("SELECT id, title, cover_image_url, asset_url_prefix FROM cinemagic_series WHERE status = 'published' AND is_paused = 0 ORDER BY sort_order DESC, id DESC");
         $series = $stmt->fetchAll(\PDO::FETCH_ASSOC);
 
         foreach ($series as &$s) {
@@ -173,13 +174,22 @@ class CinemagicHubManager
     
     public function getPublishedMagazinesForLocal(): array
     {
-        $stmt = $this->pdo->query("SELECT id, title, cover_image_url FROM cinemagic_series WHERE status = 'published' ORDER BY sort_order DESC, id DESC");
+        return $this->getMagazinesByStatusForLocal('published');
+    }
+
+    public function getMagazinesByStatusForLocal(string $status = 'published'): array
+    {
+        if (!in_array($status, ['published', 'draft', 'archived'], true)) {
+            $status = 'published';
+        }
+        $stmt = $this->pdo->prepare("SELECT id, title, cover_image_url, is_paused FROM cinemagic_series WHERE status = ? ORDER BY sort_order DESC, id DESC");
+        $stmt->execute([$status]);
         $series = $stmt->fetchAll(\PDO::FETCH_ASSOC);
 
         foreach ($series as &$s) {
             $cover = $s['cover_image_url'] ?? '';
-            if ($cover) {
-                    $cover = str_starts_with($cover, '/') ? $cover : '/' . $cover;
+            if ($cover && !preg_match('/^https?:\/\//i', $cover)) {
+                $cover = str_starts_with($cover, '/') ? $cover : '/' . $cover;
             }
             $s['resolved_cover'] = $cover;
         }
@@ -189,7 +199,7 @@ class CinemagicHubManager
 
     public function getSeriesList(): array
     {
-        $stmt = $this->pdo->query("SELECT id, title, status FROM cinemagic_series ORDER BY sort_order DESC, id DESC");
+        $stmt = $this->pdo->query("SELECT id, title, status, sort_order, is_paused FROM cinemagic_series ORDER BY sort_order DESC, id DESC");
         return ['success' => true, 'series' => $stmt->fetchAll(\PDO::FETCH_ASSOC)];
     }
 
@@ -292,8 +302,8 @@ class CinemagicHubManager
         $pdfFullLandscape= isset($data['pdf_full_landscape']) ? (int)$data['pdf_full_landscape'] : 0;
         $pdfDisableTexts = isset($data['pdf_disable_texts']) ? (int)$data['pdf_disable_texts'] : 0;
         $pdfDisableFuki  = isset($data['pdf_disable_fuki']) ? (int)$data['pdf_disable_fuki'] : 0;
-        $pdfLayout       = $data['pdf_layout'] ?? 'sgtac';
-        $pdfPageSize     = $data['pdf_page_size'] ?? 'A4';
+        $pdfLayout       = $data['pdf_layout'] ?? 'anime_bleed';
+        $pdfPageSize     = $data['pdf_page_size'] ?? 'A4_auto';
         
         $webDisableTexts = isset($data['web_disable_texts']) ? (int)$data['web_disable_texts'] : 0;
         $webDisableFuki  = isset($data['web_disable_fuki']) ? (int)$data['web_disable_fuki'] : 0;
@@ -322,6 +332,60 @@ class CinemagicHubManager
         $stmt2 = $this->pdo->prepare("DELETE FROM cinemagic_series_seasons WHERE series_id = ?");
         $stmt2->execute([$id]);
         return ['success' => true];
+    }
+
+    public function setSeriesStatus(int $id, string $status): array
+    {
+        if (!in_array($status, ['draft', 'published', 'archived'], true)) {
+            return ['success' => false, 'error' => 'Invalid status'];
+        }
+        $chk = $this->pdo->prepare("SELECT id FROM cinemagic_series WHERE id = ?");
+        $chk->execute([$id]);
+        if (!$chk->fetchColumn()) {
+            return ['success' => false, 'error' => 'Series not found'];
+        }
+        $stmt = $this->pdo->prepare("UPDATE cinemagic_series SET status = ?, updated_at = NOW() WHERE id = ?");
+        $stmt->execute([$status, $id]);
+        return ['success' => true];
+    }
+
+    public function setSeriesPaused(int $id, int $isPaused): array
+    {
+        $chk = $this->pdo->prepare("SELECT id FROM cinemagic_series WHERE id = ?");
+        $chk->execute([$id]);
+        if (!$chk->fetchColumn()) {
+            return ['success' => false, 'error' => 'Series not found'];
+        }
+        $stmt = $this->pdo->prepare("UPDATE cinemagic_series SET is_paused = ?, updated_at = NOW() WHERE id = ?");
+        $stmt->execute([$isPaused ? 1 : 0, $id]);
+        return ['success' => true, 'is_paused' => $isPaused ? 1 : 0];
+    }
+
+    public function reorderSeries(array $orderedIds): array
+    {
+        $cleanIds = array_values(array_unique(array_filter(array_map('intval', $orderedIds), fn($v) => $v > 0)));
+        if (empty($cleanIds)) {
+            return ['success' => false, 'error' => 'No series IDs provided'];
+        }
+
+        $this->pdo->beginTransaction();
+        try {
+            $total  = count($cleanIds);
+            $orders = [];
+            $stmt   = $this->pdo->prepare("UPDATE cinemagic_series SET sort_order = ?, updated_at = NOW() WHERE id = ?");
+            foreach ($cleanIds as $idx => $id) {
+                $sortOrder = ($total - $idx) * 10;
+                $stmt->execute([$sortOrder, $id]);
+                $orders[$id] = $sortOrder;
+            }
+            $this->pdo->commit();
+            return ['success' => true, 'orders' => $orders];
+        } catch (\Throwable $e) {
+            if ($this->pdo->inTransaction()) {
+                $this->pdo->rollBack();
+            }
+            return ['success' => false, 'error' => $e->getMessage()];
+        }
     }
 
     public function assignSeason(int $seriesId, int $cinemagicId): array
@@ -533,14 +597,28 @@ class CinemagicHubManager
     {
         $baseUrl = rtrim($baseUrl, '/');
         $urls = [];
-        
-        // 1. Content Hub Index
-        $urls[] = $baseUrl . '/index.html';
 
-        // 2. Published Series & Episodes
-        $seriesList = $this->pdo->query("SELECT * FROM cinemagic_series WHERE status = 'published'")->fetchAll(\PDO::FETCH_ASSOC);
-        
+        // 1. Root Index (Content Hub Grid)
+        $urls[] = $baseUrl . '/';
+
+        // 2. Published Content Hub Posts
+        try {
+            $postStmt = $this->pdo->query("SELECT slug, post_type FROM content_hub_posts WHERE status = 'published'");
+            foreach ($postStmt->fetchAll(\PDO::FETCH_ASSOC) as $post) {
+                if (in_array($post['post_type'], ['magazine_highlight', 'url_reference'], true)) {
+                    continue;
+                }
+                if (!empty($post['slug'])) {
+                    $urls[] = $baseUrl . '/content_hub/posts/' . $post['slug'] . '.html';
+                }
+            }
+        } catch (\Throwable $e) {}
+
+        // 3. Published Series & Episodes (under /cinemagic_hub/{seriesSlug}/)
+        $seriesList = $this->pdo->query("SELECT * FROM cinemagic_series WHERE status = 'published' AND is_paused = 0")->fetchAll(\PDO::FETCH_ASSOC);
+
         foreach ($seriesList as $series) {
+            $seriesSlug = $this->seriesSlug((int)$series['id'], $series['title']);
             $script = $this->getSeriesLandingScriptName($series);
             $langsRaw = $series['supported_languages'] ?? 'en';
             $langs = array_filter(array_map('trim', explode(',', $langsRaw)));
@@ -560,10 +638,10 @@ class CinemagicHubManager
 
             foreach ($langs as $lang) {
                 $suffix = $lang === 'en' ? '' : '_' . $lang;
-                $urls[] = $baseUrl . '/' . $script . $suffix . '.html';
-                
+                $urls[] = $baseUrl . '/cinemagic_hub/' . $seriesSlug . '/' . $script . $suffix . '.html';
+
                 foreach ($epIds as $epId) {
-                    $urls[] = $baseUrl . '/ep_' . $epId . $suffix . '.html';
+                    $urls[] = $baseUrl . '/cinemagic_hub/' . $seriesSlug . '/ep_' . $epId . $suffix . '.html';
                 }
             }
         }
@@ -698,6 +776,7 @@ class CinemagicHubManager
         string $repoAssetPath = ''
     ): string {
         if ($filename === '') return '';
+        if (preg_match('/^https?:\/\//i', $filename)) return $filename;
 
         if ($repoAssetPath !== '' && $urlPrefix !== '') {
             return rtrim($urlPrefix, '/') . '/' . trim($repoAssetPath, '/') . '/' . basename($filename);
@@ -1012,7 +1091,7 @@ class CinemagicHubManager
             
         } elseif ($series) {
             // Fetch ALL other published series for client-side randomization
-            $randStmt = $this->pdo->prepare("SELECT * FROM cinemagic_series WHERE status = 'published' AND id != ?");
+            $randStmt = $this->pdo->prepare("SELECT * FROM cinemagic_series WHERE status = 'published' AND is_paused = 0 AND id != ?");
             $randStmt->execute([$seriesId]);
             $otherSeriesList = $randStmt->fetchAll(\PDO::FETCH_ASSOC);
 
@@ -1022,23 +1101,25 @@ class CinemagicHubManager
                 $rsPrefix = $rs['asset_url_prefix'] ?? '';
                 $rsSlug   = $this->seriesSlug((int)$rs['id'], $rs['title']);
                 $rsScript = $this->getSeriesLandingScriptName($rs);
-                $suffix   = $langCode === 'en' ? '' : '_' . $langCode;
-                
+                $rsLangs  = array_filter(array_map('trim', explode(',', $rs['supported_languages'] ?? 'en')));
+                if (!in_array('en', $rsLangs)) array_unshift($rsLangs, 'en');
+                $rsSuffix = ($langCode !== 'en' && in_array($langCode, $rsLangs)) ? '_' . $langCode : '';
+
                 $isPreview = strpos($linkFormat, 'api.php') !== false;
 
                 if ($isPreview) {
                     $rsUrl = "api.php?action=preview_series&id={$rs['id']}&lang={$langCode}";
-                    $rsCovUrl = $rsCover ? (str_starts_with($rsCover, '/') ? $rsCover : '/' . $rsCover) : '';
+                    $rsCovUrl = $rsCover ? (preg_match('/^https?:\/\//i', $rsCover) ? $rsCover : (str_starts_with($rsCover, '/') ? $rsCover : '/' . $rsCover)) : '';
                 } else {
-                    $rsUrl = "../{$rsScript}{$suffix}.html";
-                    
+                    $rsUrl = "../{$rsSlug}/{$rsScript}{$rsSuffix}.html";
+
                     if ($rsCover) {
-                        if ($rsPrefix !== '') {
+                        if (preg_match('/^https?:\/\//i', $rsCover)) {
+                            $rsCovUrl = $rsCover;
+                        } elseif ($rsPrefix !== '') {
                             $rsCovUrl = rtrim($rsPrefix, '/') . "/cinemagic_hub/{$rsSlug}/assets/" . basename($rsCover);
-                        } elseif ($makeLocalRelative) {
-                            $rsCovUrl = "../{$rsSlug}/assets/" . basename($rsCover);
                         } else {
-                            $rsCovUrl = str_starts_with($rsCover, '/') ? $rsCover : '/' . $rsCover;
+                            $rsCovUrl = "../{$rsSlug}/assets/" . basename($rsCover);
                         }
                     } else {
                         $rsCovUrl = '';
@@ -1572,7 +1653,7 @@ HTML;
         </div>
         <div style="display:flex;gap:12px;justify-content:center;flex-wrap:wrap;">
             <button id="adult-gate-enter" style="background:#f59e0b;color:#000;border:none;padding:10px 18px;font-family:'Space Mono',monospace;font-size:0.8rem;font-weight:700;text-transform:uppercase;cursor:pointer;border-radius:4px;transition:all 0.2s;" onmouseover="this.style.filter='brightness(1.1)'" onmouseout="this.style.filter='brightness(1)'">I am 18 or older - Enter</button>
-            <button onclick="window.location.href='/index.html';" style="background:#131318;color:#b0b0be;border:1px solid rgba(255,255,255,0.1);padding:10px 18px;font-family:'Space Mono',monospace;font-size:0.8rem;text-transform:uppercase;cursor:pointer;border-radius:4px;transition:all 0.2s;" onmouseover="this.style.background='#1f1f28';this.style.color='#f0f0f4'" onmouseout="this.style.background='#131318';this.style.color='#b0b0be'">Go Back</button>
+            <button onclick="window.location.href='../../index.html';" style="background:#131318;color:#b0b0be;border:1px solid rgba(255,255,255,0.1);padding:10px 18px;font-family:'Space Mono',monospace;font-size:0.8rem;text-transform:uppercase;cursor:pointer;border-radius:4px;transition:all 0.2s;" onmouseover="this.style.background='#1f1f28';this.style.color='#f0f0f4'" onmouseout="this.style.background='#131318';this.style.color='#b0b0be'">Go Back</button>
         </div>
     </div>
 </div>
@@ -2026,7 +2107,7 @@ HTML;
         return $zipName;
     }
 
-    public function rolloutSeries(int $seriesId, string $publicPathAbs): array
+    public function rolloutSeries(int $seriesId, string $publicPathAbs, ?callable $onLog = null, bool $purgeAfterPush = false): array
     {
         $seriesStmt = $this->pdo->prepare("SELECT * FROM cinemagic_series WHERE id = ?");
         $seriesStmt->execute([$seriesId]);
@@ -2036,11 +2117,115 @@ HTML;
         $targetRepo = getenv('GITPAGES_REPO_PATH') ?: '/data/data/com.termux/files/home/www/gitpages/sg_showcase_01';
         if (!is_dir($targetRepo)) return ['success' => false, 'error' => 'Git repo not found: ' . $targetRepo];
 
+        $this->writeSeriesToRepo($series, $publicPathAbs, $targetRepo, $onLog);
+
+        if ($onLog) $onLog('▸ Enqueuing github_sync job in forge_jobs…', 'header');
+        $this->enqueueSeriesSyncJob(
+            $targetRepo,
+            'Magazine Rollout: ' . $series['title'],
+            'Cinemagic Series Rollout: ' . $series['title'],
+            $purgeAfterPush
+        );
+
+        return ['success' => true];
+    }
+
+    public function rolloutAllPublishedSeries(string $publicPathAbs, ?callable $onLog = null, bool $purgeAfterPush = false): array
+    {
+        $targetRepo = getenv('GITPAGES_REPO_PATH') ?: '/data/data/com.termux/files/home/www/gitpages/sg_showcase_01';
+        if (!is_dir($targetRepo)) return ['success' => false, 'error' => 'Git repo not found: ' . $targetRepo];
+
+        $seriesList = $this->pdo->query("SELECT * FROM cinemagic_series WHERE status = 'published' AND is_paused = 0 ORDER BY sort_order DESC, id DESC")
+            ->fetchAll(\PDO::FETCH_ASSOC);
+
+        if (empty($seriesList)) {
+            return ['success' => false, 'error' => 'No published series found'];
+        }
+
+        $count = count($seriesList);
+        if ($onLog) $onLog("▸ Starting batch rollout for {$count} published series…", 'header');
+
+        foreach ($seriesList as $series) {
+            $this->writeSeriesToRepo($series, $publicPathAbs, $targetRepo, $onLog);
+        }
+
+        if ($onLog) $onLog('▸ Enqueuing single github_sync job in forge_jobs…', 'header');
+        $this->enqueueSeriesSyncJob(
+            $targetRepo,
+            "Magazine Rollout All Published ({$count} series)",
+            "Cinemagic Rollout All Published ({$count} series)",
+            $purgeAfterPush
+        );
+
+        return ['success' => true, 'count' => $count];
+    }
+
+    private function isSparseCheckoutActive(string $repoPath): bool
+    {
+        $cmd = 'git -C ' . escapeshellarg($repoPath) . ' config --bool --get core.sparseCheckout 2>/dev/null';
+        return trim((string)@shell_exec($cmd)) === 'true';
+    }
+
+    private function ensureSparsePathIncluded(string $repoPath, string $relPath, ?callable $onLog = null): void
+    {
+        if (!$this->isSparseCheckoutActive($repoPath)) {
+            return;
+        }
+        $relPath = trim($relPath, '/');
+        if ($relPath === '') return;
+
+        $listCmd  = 'git -C ' . escapeshellarg($repoPath) . ' sparse-checkout list 2>/dev/null';
+        $existing = array_filter(array_map('trim', explode("\n", (string)@shell_exec($listCmd))));
+        foreach ($existing as $entry) {
+            $entry = trim($entry, '/');
+            if ($entry === $relPath || str_starts_with($relPath, $entry . '/')) {
+                return;
+            }
+        }
+
+        if ($onLog) {
+            $onLog("  ↳ sparse-checkout add {$relPath}…", 'info');
+        }
+        $cmd  = 'GIT_TERMINAL_PROMPT=0 git -C ' . escapeshellarg($repoPath) . ' sparse-checkout add ' . escapeshellarg($relPath) . ' 2>&1';
+        $out  = [];
+        $code = 0;
+        @exec($cmd, $out, $code);
+        if ($code !== 0 && $onLog) {
+            $onLog("  ⚠ sparse-checkout add: " . implode(' ', $out), 'error');
+        }
+    }
+
+    private function copyIfChanged(string $src, string $dst): bool
+    {
+        if (!file_exists($src)) return false;
+        if (file_exists($dst) && filesize($dst) === filesize($src) && filemtime($dst) >= filemtime($src)) {
+            return false;
+        }
+        return @copy($src, $dst);
+    }
+
+    private function writeIfChanged(string $dst, string $data): bool
+    {
+        if (file_exists($dst) && filesize($dst) === strlen($data)) {
+            $existing = @file_get_contents($dst);
+            if ($existing === $data) {
+                return false;
+            }
+        }
+        return file_put_contents($dst, $data) !== false;
+    }
+
+    private function writeSeriesToRepo(array $series, string $publicPathAbs, string $targetRepo, ?callable $onLog = null): void
+    {
+        $seriesId       = (int)$series['id'];
         $seriesSlug     = $this->seriesSlug($seriesId, $series['title']);
         $repoAssetsPath = $this->repoAssetsPath($seriesId, $series['title']);
         $outDir         = rtrim($targetRepo, '/') . '/cinemagic_hub/' . $seriesSlug;
         $urlPrefix      = $series['asset_url_prefix'] ?? '';
         $scriptName     = $this->getSeriesLandingScriptName($series);
+
+        if ($onLog) $onLog("▸ Series #{$seriesId}: {$series['title']} → cinemagic_hub/{$seriesSlug}/", 'header');
+        $this->ensureSparsePathIncluded($targetRepo, 'cinemagic_hub/' . $seriesSlug, $onLog);
 
         $langsRaw = $series['supported_languages'] ?? 'en';
         $langs    = array_filter(array_map('trim', explode(',', $langsRaw)));
@@ -2065,6 +2250,7 @@ HTML;
         $episodes = $epStmt->fetchAll(\PDO::FETCH_ASSOC);
 
         $copiedAssets = [];
+        $skipped = 0;
 
         $cover = $series['cover_image_url'] ?? '';
         if ($cover) {
@@ -2072,29 +2258,38 @@ HTML;
             if (!str_starts_with($fn, 'http')) {
                 $abs = rtrim($publicPathAbs, '/') . '/' . $fn;
                 if (file_exists($abs) && !in_array($fn, $copiedAssets)) {
-                    @copy($abs, $outDir . '/assets/' . basename($fn));
                     $copiedAssets[] = $fn;
+                    if ($this->copyIfChanged($abs, $outDir . '/assets/' . basename($fn))) {
+                        if ($onLog) $onLog("  + series cover: assets/" . basename($fn), 'info');
+                    } else {
+                        $skipped++;
+                    }
                 }
             }
         }
 
         $makeRel = empty($urlPrefix);
+        $epCount = count($episodes);
 
         foreach ($langs as $lang) {
             $suffix = $lang === 'en' ? '' : '_' . $lang;
             $epLinkFormat = "ep_%d{$suffix}.html";
+            if ($onLog) $onLog("  • Language [{$lang}] ({$epCount} episode" . ($epCount === 1 ? '' : 's') . ")", 'info');
 
             foreach ($episodes as $ep) {
                 $seqId = $ep['id'];
 
-                // Package the cinemagic cover asset if it exists
                 if (!empty($ep['cm_cover_image_url'])) {
                     $cmCovFn = ltrim($ep['cm_cover_image_url'], '/');
                     if (!str_starts_with($cmCovFn, 'http')) {
                         $cmCovAbs = rtrim($publicPathAbs, '/') . '/' . $cmCovFn;
                         if (file_exists($cmCovAbs) && !in_array($cmCovFn, $copiedAssets)) {
-                            if (isset($outDir)) { @copy($cmCovAbs, $outDir . '/assets/' . basename($cmCovFn)); }
                             $copiedAssets[] = $cmCovFn;
+                            if ($this->copyIfChanged($cmCovAbs, $outDir . '/assets/' . basename($cmCovFn))) {
+                                if ($onLog) $onLog("    + cm cover: assets/" . basename($cmCovFn), 'info');
+                            } else {
+                                $skipped++;
+                            }
                         }
                     }
                 }
@@ -2103,18 +2298,31 @@ HTML;
                 $epDataForHtml['available_langs'] = $langs;
                 $epDataForHtml['current_lang']    = $lang;
 
-                file_put_contents($outDir . "/ep_{$seqId}{$suffix}.html", $this->renderEpisodeHtml($epDataForHtml));
-
+                $htmlChanged = $this->writeIfChanged($outDir . "/ep_{$seqId}{$suffix}.html", $this->renderEpisodeHtml($epDataForHtml));
                 $sidecarJson = json_encode($epDataForHtml, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT);
-                file_put_contents($outDir . "/data/ep_{$seqId}{$suffix}.js", "const episodeData = " . $sidecarJson . ";");
+                $jsChanged   = $this->writeIfChanged($outDir . "/data/ep_{$seqId}{$suffix}.js", "const episodeData = " . $sidecarJson . ";");
+                if ($htmlChanged || $jsChanged) {
+                    $parts = [];
+                    if ($htmlChanged) $parts[] = "ep_{$seqId}{$suffix}.html";
+                    if ($jsChanged)   $parts[] = "data/ep_{$seqId}{$suffix}.js";
+                    if ($onLog) $onLog("    ✓ " . implode(' + ', $parts), 'info');
+                    if (!$htmlChanged) $skipped++;
+                    if (!$jsChanged)   $skipped++;
+                } else {
+                    $skipped += 2;
+                }
 
                 if (!empty($epDataForHtml['episode_cover_raw'])) {
                     $covFn = ltrim($epDataForHtml['episode_cover_raw'], '/');
                     if (!str_starts_with($covFn, 'http')) {
                         $covAbs = rtrim($publicPathAbs, '/') . '/' . $covFn;
                         if (file_exists($covAbs) && !in_array($covFn, $copiedAssets)) {
-                            @copy($covAbs, $outDir . '/assets/' . basename($covFn));
                             $copiedAssets[] = $covFn;
+                            if ($this->copyIfChanged($covAbs, $outDir . '/assets/' . basename($covFn))) {
+                                if ($onLog) $onLog("    + ep cover: assets/" . basename($covFn), 'info');
+                            } else {
+                                $skipped++;
+                            }
                         }
                     }
                 }
@@ -2122,8 +2330,12 @@ HTML;
                 $pdfLocalRel = "media/magazines/series_{$seriesId}/magazine_seq{$seqId}_{$lang}.pdf";
                 $absPdf = rtrim($publicPathAbs, '/') . '/' . $pdfLocalRel;
                 if (file_exists($absPdf) && !in_array($pdfLocalRel, $copiedAssets)) {
-                    @copy($absPdf, $outDir . '/assets/' . basename($absPdf));
                     $copiedAssets[] = $pdfLocalRel;
+                    if ($this->copyIfChanged($absPdf, $outDir . '/assets/' . basename($absPdf))) {
+                        if ($onLog) $onLog("    + pdf: assets/" . basename($absPdf), 'info');
+                    } else {
+                        $skipped++;
+                    }
                 }
 
                 if ($lang === 'en') {
@@ -2132,31 +2344,49 @@ HTML;
                         if ($fn && !str_starts_with($fn, 'http') && !in_array($fn, $copiedAssets)) {
                             $abs = rtrim($publicPathAbs, '/') . '/' . $fn;
                             if (file_exists($abs)) {
-                                @copy($abs, $outDir . '/assets/' . basename($fn));
                                 $copiedAssets[] = $fn;
+                                if ($this->copyIfChanged($abs, $outDir . '/assets/' . basename($fn))) {
+                                    if ($onLog) $onLog("    + asset: assets/" . basename($fn), 'info');
+                                } else {
+                                    $skipped++;
+                                }
                             }
                         }
                     }
                 }
             }
 
-            file_put_contents($outDir . "/{$scriptName}{$suffix}.html", $this->renderSeriesIndexHtml(
+            if ($this->writeIfChanged($outDir . "/{$scriptName}{$suffix}.html", $this->renderSeriesIndexHtml(
                 $seriesId, false, $urlPrefix, $makeRel, $repoAssetsPath, $lang, $langs
-            ));
+            ))) {
+                if ($onLog) $onLog("  ✓ {$scriptName}{$suffix}.html", 'info');
+            } else {
+                $skipped++;
+            }
 
-            // Generate Static Coverflow Files for GitHub
             $cmIds = array_unique(array_column($episodes, 'cinemagic_id'));
             foreach ($cmIds as $cmId) {
                 $cfHtml = $this->renderCoverflowHtml($seriesId, $cmId, $lang, false, $urlPrefix, $makeRel, $repoAssetsPath);
-                file_put_contents($outDir . "/coverflow_{$cmId}{$suffix}.html", $cfHtml);
+                if ($this->writeIfChanged($outDir . "/coverflow_{$cmId}{$suffix}.html", $cfHtml)) {
+                    if ($onLog) $onLog("  ✓ coverflow_{$cmId}{$suffix}.html", 'info');
+                } else {
+                    $skipped++;
+                }
             }
         }
 
+        if ($skipped > 0 && $onLog) {
+            $onLog("  = skipped {$skipped} unchanged file" . ($skipped === 1 ? '' : 's'), 'info');
+        }
+    }
+
+    private function enqueueSeriesSyncJob(string $targetRepo, string $commitMessage, string $label, bool $purgeAfterPush = false): void
+    {
         $payload = [
             'repo_path'      => $targetRepo,
             'branch_name'    => 'main',
             'remote_name'    => 'origin',
-            'commit_message' => 'Magazine Rollout: ' . $series['title'],
+            'commit_message' => $commitMessage,
             'add_all'        => true,
             'commit'         => true,
             'push'           => true,
@@ -2167,16 +2397,16 @@ HTML;
             'force_push'     => false,
             'git_user_name'  => getenv('GIT_BOT_NAME')  ?: 'Post Bot',
             'git_user_email' => getenv('GIT_BOT_EMAIL') ?: 'post-bot@example.invalid',
+            'purge_after_push' => $purgeAfterPush,
+            'sparse_keep'      => ['content_hub'],
         ];
         $this->pdo->prepare(
             "INSERT INTO forge_jobs (job_type, label, status, priority, payload, created_at, updated_at)
              VALUES ('github_sync', ?, 'pending', 50, ?, NOW(), NOW())"
         )->execute([
-            'Cinemagic Series Rollout: ' . $series['title'],
+            $label,
             json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
         ]);
-
-        return ['success' => true];
     }
 
     public function getPdfExportData(int $seriesId, int $sequenceId): array
@@ -2329,7 +2559,6 @@ HTML;
             if (!$frameRow) continue;
 
             $frameId = (int)$frameRow['id'];
-            if ($coverFrameId === null) $coverFrameId = $frameId;
 
             $filename = $frameRow['filename'] ?? '';
             $imageUrl = $this->resolveImageUrl($filename, $urlPrefix);
@@ -2547,32 +2776,15 @@ HTML;
      */
     public function fetchAndStorePdfJob(int $jobDbId, string $pyJobId, string $pyapiUrl, string $publicPathAbs): void
     {
-        $stmt = $this->pdo->prepare("SELECT series_id, sequence_id FROM magazine_pdf_jobs WHERE id = ?");
+        $stmt = $this->pdo->prepare("SELECT series_id, sequence_id, languages FROM magazine_pdf_jobs WHERE id = ?");
         $stmt->execute([$jobDbId]);
         $job = $stmt->fetch(\PDO::FETCH_ASSOC);
         if (!$job) return;
 
         $seriesId = (int)$job['series_id'];
         $seqId    = (int)$job['sequence_id'];
-
-        $zipUrl = rtrim($pyapiUrl, '/') . "/magazine-pdf/download/{$pyJobId}";
-        
-        $ch = curl_init($zipUrl);
-        curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-        curl_setopt($ch, CURLOPT_FOLLOWLOCATION, true);
-        curl_setopt($ch, CURLOPT_TIMEOUT, 60);
-        $zipData = curl_exec($ch);
-        $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        $curlErr  = curl_error($ch);
-        curl_close($ch);
-
-        if (!$zipData || $httpCode >= 400) {
-            $errDetail = "Failed to download PDF zip from PyAPI (HTTP {$httpCode}: {$curlErr})";
-            error_log("fetchAndStorePdfJob: " . $errDetail);
-            $this->pdo->prepare("UPDATE magazine_pdf_jobs SET error_message = ? WHERE id = ?")
-                ->execute([$errDetail, $jobDbId]);
-            return;
-        }
+        $langs    = array_filter(array_map('trim', explode(',', $job['languages'] ?? 'en')));
+        if (empty($langs)) $langs = ['en'];
 
         $magBaseDir = rtrim($publicPathAbs, '/') . "/media/magazines";
         if (!is_dir($magBaseDir)) {
@@ -2586,39 +2798,399 @@ HTML;
             @chmod($targetDir, 0777);
         }
 
-        $tempZip = sys_get_temp_dir() . "/mag_tmp_{$pyJobId}.zip";
-        file_put_contents($tempZip, $zipData);
+        // Remove any legacy duplicate bundle ZIP for this sequence to reclaim disk space
+        $legacyZip = $targetDir . "/magazine_seq{$seqId}_bundle.zip";
+        if (file_exists($legacyZip)) {
+            @unlink($legacyZip);
+        }
 
-        $zip = new \ZipArchive();
-        if ($zip->open($tempZip) === true) {
-            $zip->extractTo($targetDir);
-            $zip->close();
+        $errors = [];
+        $cleanPyUrl = rtrim($pyapiUrl, '/');
+        if (str_contains($cleanPyUrl, 'localhost') || str_contains($cleanPyUrl, '127.0.0.1')) {
+            $cleanPyUrl = preg_replace('#^https?://(localhost|127\.0\.0\.1)(:\d+)?#i', 'http://127.0.0.1$2', $cleanPyUrl);
+        }
 
-            foreach (glob($targetDir . '/*.pdf') ?: [] as $pdfFile) {
-                @chmod($pdfFile, 0666);
+        foreach ($langs as $lang) {
+            $pdfUrl = $cleanPyUrl . "/magazine-pdf/download/{$pyJobId}/" . rawurlencode($lang);
+
+            $ch = curl_init($pdfUrl);
+            curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+            curl_setopt($ch, CURLOPT_FOLLOWLOCATION, true);
+            curl_setopt($ch, CURLOPT_TIMEOUT, 60);
+            $pdfData  = curl_exec($ch);
+            $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+            $curlErr  = curl_error($ch);
+            curl_close($ch);
+
+            if (!$pdfData || $httpCode >= 400) {
+                $errors[] = "Failed to download {$lang} PDF from PyAPI (HTTP {$httpCode}: {$curlErr})";
+                continue;
             }
 
-            $finalZipRel = "media/magazines/series_{$seriesId}/magazine_seq{$seqId}_bundle.zip";
-            @copy($tempZip, rtrim($publicPathAbs, '/') . '/' . $finalZipRel);
-            @chmod(rtrim($publicPathAbs, '/') . '/' . $finalZipRel, 0666);
+            $destPath = $targetDir . "/magazine_seq{$seqId}_{$lang}.pdf";
+            file_put_contents($destPath, $pdfData);
+            @chmod($destPath, 0666);
+        }
 
-            $stmtUp = $this->pdo->prepare("UPDATE magazine_pdf_jobs SET result_zip = ?, status = 'done', error_message = NULL WHERE id = ?");
-            $stmtUp->execute([$finalZipRel, $jobDbId]);
+        if (!empty($errors)) {
+            $errDetail = implode('; ', $errors);
+            error_log("fetchAndStorePdfJob: " . $errDetail);
+            $this->pdo->prepare("UPDATE magazine_pdf_jobs SET status = 'error', result_zip = NULL, error_message = ? WHERE id = ?")
+                ->execute([$errDetail, $jobDbId]);
         } else {
-            error_log("fetchAndStorePdfJob: Failed to extract zip for job {$jobDbId}");
-            $this->pdo->prepare("UPDATE magazine_pdf_jobs SET error_message = 'Failed to extract PDF ZIP archive' WHERE id = ?")
+            $this->pdo->prepare("UPDATE magazine_pdf_jobs SET result_zip = NULL, status = 'done', error_message = NULL WHERE id = ?")
                 ->execute([$jobDbId]);
         }
-        @unlink($tempZip);
 
-        // Tell PyAPI to cleanup and free disk space
-        $cleanupUrl = rtrim($pyapiUrl, '/') . "/magazine-pdf/cleanup/{$pyJobId}";
+        // Tell PyAPI to cleanup and free temp disk space
+        $cleanupUrl = $cleanPyUrl . "/magazine-pdf/cleanup/{$pyJobId}";
         $ch = curl_init($cleanupUrl);
         curl_setopt($ch, CURLOPT_CUSTOMREQUEST, "DELETE");
         curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
         curl_setopt($ch, CURLOPT_TIMEOUT, 10);
         curl_exec($ch);
         curl_close($ch);
+    }
+
+    /**
+     * Checks all pending/processing PDF jobs in DB against PyAPI, downloads any finished PDFs,
+     * cleans PyAPI temp storage, and marks expired/timed-out jobs as error.
+     */
+    public function syncPendingPdfJobs(string $publicPathAbs): array
+    {
+        $stmt = $this->pdo->query("
+            SELECT id, series_id, sequence_id, languages, status, pyapi_job_id, pyapi_url, created_at
+            FROM magazine_pdf_jobs
+            WHERE status IN ('pending', 'processing')
+            ORDER BY created_at DESC
+            LIMIT 25
+        ");
+        $jobs = $stmt->fetchAll(\PDO::FETCH_ASSOC);
+
+        $collected = [];
+        $active    = 0;
+        $errors    = 0;
+        $unreachableHosts = [];
+
+        foreach ($jobs as $job) {
+            $jobDbId  = (int)$job['id'];
+            $pyJobId  = trim((string)($job['pyapi_job_id'] ?? ''));
+            $pyapiUrl = trim((string)($job['pyapi_url'] ?? ''));
+            $ageSec   = time() - (strtotime((string)$job['created_at']) ?: time());
+
+            if ($pyJobId === '' || $pyapiUrl === '') {
+                $this->pdo->prepare("UPDATE magazine_pdf_jobs SET status = 'error', error_message = ? WHERE id = ?")
+                    ->execute(['Missing PyAPI job reference', $jobDbId]);
+                $errors++;
+                continue;
+            }
+
+            // Expire very old DB rows (> 2.5 hours) so stale jobs never linger forever
+            if ($ageSec > 9000) {
+                $this->pdo->prepare("UPDATE magazine_pdf_jobs SET status = 'error', error_message = ? WHERE id = ?")
+                    ->execute(['Job timed out (exceeded retention window)', $jobDbId]);
+                $errors++;
+                continue;
+            }
+
+            $cleanPyUrl = rtrim($pyapiUrl, '/');
+            if (str_contains($cleanPyUrl, 'localhost') || str_contains($cleanPyUrl, '127.0.0.1')) {
+                $cleanPyUrl = preg_replace('#^https?://(localhost|127\.0\.0\.1)(:\d+)?#i', 'http://127.0.0.1$2', $cleanPyUrl);
+            }
+
+            if (isset($unreachableHosts[$cleanPyUrl])) {
+                $active++;
+                continue;
+            }
+
+            $statusUrl = $cleanPyUrl . '/magazine-pdf/status/' . rawurlencode($pyJobId);
+            $ch = curl_init($statusUrl);
+            curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+            curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 2);
+            curl_setopt($ch, CURLOPT_TIMEOUT, 5);
+            $response = curl_exec($ch);
+            $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+            $curlErrNo = curl_errno($ch);
+            curl_close($ch);
+
+            // PyAPI temporarily offline/not running: keep pending and retry next load
+            if ($httpCode === 0 || $curlErrNo === CURLE_COULDNT_CONNECT || $curlErrNo === CURLE_OPERATION_TIMEDOUT) {
+                $unreachableHosts[$cleanPyUrl] = true;
+                $active++;
+                continue;
+            }
+
+            // PyAPI is reachable but job expired or no longer exists there
+            if ($httpCode === 404 || $httpCode === 410) {
+                $this->pdo->prepare("UPDATE magazine_pdf_jobs SET status = 'error', error_message = ? WHERE id = ?")
+                    ->execute(["Job expired or missing on PyAPI (HTTP {$httpCode})", $jobDbId]);
+                $errors++;
+                continue;
+            }
+
+            if ($httpCode >= 400 || !$response) {
+                $active++;
+                continue;
+            }
+
+            $data = json_decode($response, true);
+            if (!is_array($data)) {
+                $active++;
+                continue;
+            }
+
+            $status = $data['status'] ?? 'pending';
+            $errMsg = $data['error_message'] ?? null;
+
+            if ($status === 'done') {
+                $this->fetchAndStorePdfJob($jobDbId, $pyJobId, $pyapiUrl, $publicPathAbs);
+                $chk = $this->pdo->prepare("SELECT status FROM magazine_pdf_jobs WHERE id = ?");
+                $chk->execute([$jobDbId]);
+                if ($chk->fetchColumn() === 'done') {
+                    $collected[] = [
+                        'job_db_id'   => $jobDbId,
+                        'series_id'   => (int)$job['series_id'],
+                        'sequence_id' => (int)$job['sequence_id'],
+                        'languages'   => $job['languages'],
+                    ];
+                } else {
+                    $errors++;
+                }
+            } elseif ($status === 'error') {
+                $this->pdo->prepare("UPDATE magazine_pdf_jobs SET status = 'error', error_message = ? WHERE id = ?")
+                    ->execute([$errMsg ?: 'PyAPI reported error', $jobDbId]);
+                $errors++;
+            } else {
+                $this->pdo->prepare("UPDATE magazine_pdf_jobs SET status = ?, error_message = NULL WHERE id = ?")
+                    ->execute([$status, $jobDbId]);
+                $active++;
+            }
+        }
+
+        return [
+            'success'   => true,
+            'collected' => $collected,
+            'active'    => $active,
+            'errors'    => $errors,
+        ];
+    }
+
+    public function deleteMp4File(int $jobId): array
+    {
+        $stmt = $this->pdo->prepare("SELECT result_mp4 FROM magazine_mp4_jobs WHERE id = ?");
+        $stmt->execute([$jobId]);
+        $relPath = $stmt->fetchColumn();
+        
+        if ($relPath) {
+            $pubRoot = rtrim(\App\Core\SpwBase::getInstance()->getPublicPath(), '/');
+            $absPath = $pubRoot . '/' . ltrim($relPath, '/');
+            
+            if (file_exists($absPath)) {
+                @unlink($absPath);
+            }
+            
+            // Clear the result from DB so the UI updates
+            $this->pdo->prepare("UPDATE magazine_mp4_jobs SET result_mp4 = NULL WHERE id = ?")
+                ->execute([$jobId]);
+                
+            return ['success' => true];
+        }
+        
+        return ['success' => false, 'error' => 'File not found or already deleted.'];
+    }
+    
+    
+    
+   public function fetchAndStoreMp4Job(int $jobDbId, string $pyJobId, string $pyapiUrl, string $publicPathAbs): bool
+    {
+        $stmt = $this->pdo->prepare("SELECT series_id, sequence_id FROM magazine_mp4_jobs WHERE id = ?");
+        $stmt->execute([$jobDbId]);
+        $job = $stmt->fetch(\PDO::FETCH_ASSOC);
+        if (!$job) return false;
+
+        $seriesId = (int)$job['series_id'];
+        $seqId    = (int)$job['sequence_id'];
+
+        $cleanPyUrl = rtrim($pyapiUrl, '/');
+        if (str_contains($cleanPyUrl, 'localhost') || str_contains($cleanPyUrl, '127.0.0.1')) {
+            $cleanPyUrl = 'http://127.0.0.1:8009';
+        }
+
+        $mp4Url = $cleanPyUrl . "/magazine-mp4/download/{$pyJobId}";
+        
+        $ch = curl_init($mp4Url);
+        curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+        curl_setopt($ch, CURLOPT_FOLLOWLOCATION, true);
+        curl_setopt($ch, CURLOPT_TIMEOUT, 600); // MP4 could take longer to download
+        $mp4Data = curl_exec($ch);
+        $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $curlErr  = curl_error($ch);
+        curl_close($ch);
+
+        if (!$mp4Data || $httpCode >= 400) {
+            $errDetail = "Failed to download MP4 from PyAPI ($mp4Url) - HTTP $httpCode: $curlErr";
+            error_log("fetchAndStoreMp4Job: " . $errDetail);
+            $this->pdo->prepare("UPDATE magazine_mp4_jobs SET status = 'error', error_message = ? WHERE id = ?")
+                ->execute([$errDetail, $jobDbId]);
+            return false;
+        }
+
+        $pubRoot = rtrim($publicPathAbs, '/');
+        $mediaDir = $pubRoot . "/media";
+        $magBaseDir = $mediaDir . "/magazines";
+        $targetDir = $magBaseDir . "/series_{$seriesId}";
+
+        foreach ([$mediaDir, $magBaseDir, $targetDir] as $dir) {
+            if (!is_dir($dir)) {
+                if (!@mkdir($dir, 0777, true) && !is_dir($dir)) {
+                    @shell_exec("sudo mkdir -p " . escapeshellarg($dir) . " && sudo chmod 777 " . escapeshellarg($dir));
+                }
+            }
+            if (is_dir($dir)) @chmod($dir, 0777);
+        }
+
+        if (!is_dir($targetDir) || !is_writable($targetDir)) {
+            $errDetail = "Target directory is not writable by web server: $targetDir (User: " . get_current_user() . ")";
+            error_log("fetchAndStoreMp4Job: " . $errDetail);
+            $this->pdo->prepare("UPDATE magazine_mp4_jobs SET status = 'error', error_message = ? WHERE id = ?")
+                ->execute([$errDetail, $jobDbId]);
+            return false;
+        }
+
+        $finalMp4Rel = "media/magazines/series_{$seriesId}/magazine_seq{$seqId}.mp4";
+        $absMp4 = $pubRoot . '/' . $finalMp4Rel;
+
+        if (file_exists($absMp4)) @unlink($absMp4); // Wipe old to save space
+
+        file_put_contents($absMp4, $mp4Data);
+
+        if (!file_exists($absMp4) || filesize($absMp4) === 0) {
+            $errDetail = "Downloaded MP4 is empty or cannot be saved to $absMp4";
+            $this->pdo->prepare("UPDATE magazine_mp4_jobs SET status = 'error', error_message = ? WHERE id = ?")
+                ->execute([$errDetail, $jobDbId]);
+            return false;
+        }
+
+        @chmod($absMp4, 0666);
+
+        $stmtUp = $this->pdo->prepare("UPDATE magazine_mp4_jobs SET result_mp4 = ?, status = 'done', error_message = NULL WHERE id = ?");
+        $stmtUp->execute([$finalMp4Rel, $jobDbId]);
+
+        // PyAPI cleanup
+        $cleanupUrl = $cleanPyUrl . "/magazine-mp4/cleanup/{$pyJobId}";
+        $ch = curl_init($cleanupUrl);
+        curl_setopt($ch, CURLOPT_CUSTOMREQUEST, "DELETE");
+        curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+        curl_setopt($ch, CURLOPT_TIMEOUT, 10);
+        curl_exec($ch);
+        curl_close($ch);
+
+        return true;
+    }
+
+    public function submitMp4JobToPyAPI(int $seriesId, int $sequenceId, string $pyapiUrl, string $publicPathAbs): array
+    {
+        $exportData = $this->getPdfExportData($seriesId, $sequenceId);
+        if (!$exportData['success']) return $exportData;
+
+        $stmtS = $this->pdo->prepare("SELECT title, asset_url_prefix FROM cinemagic_series WHERE id = ?");
+        $stmtS->execute([$seriesId]);
+        $series = $stmtS->fetch(\PDO::FETCH_ASSOC);
+        if (!$series) return ['success' => false, 'error' => 'Series not found'];
+
+        $safeFrames = [];
+        foreach ($exportData['frames'] as $f) {
+            $safeFrames[] = ['frame_id' => $f['frame_id'], 'sketch_id' => $f['sketch_id']];
+        }
+        
+        $jobMeta = [
+            'series_title'     => $series['title'],
+            'sequence_name'    => $exportData['sequence_name'],
+            'sequence_id'      => $sequenceId,
+            'series_id'        => $seriesId,
+            'frames'           => $safeFrames,
+            'cover_frame_id'   => $exportData['cover_frame_id'] ?? ($safeFrames[0]['frame_id'] ?? null)
+        ];
+
+        $boundary = "----SAGEFormBoundary" . bin2hex(random_bytes(16));
+        $body = "";
+
+        $body .= "--" . $boundary . "\r\n";
+        $body .= "Content-Disposition: form-data; name=\"job_meta\"\r\n\r\n";
+        $body .= json_encode($jobMeta) . "\r\n";
+
+        $count = 0;
+        foreach ($exportData['frames'] as $frame) {
+            $fn = ltrim($frame['filename'] ?? '', '/');
+            if (!$fn) continue;
+            
+            $absPath = rtrim($publicPathAbs, '/') . '/' . $fn;
+            if (!file_exists($absPath)) continue;
+
+            $mime = mime_content_type($absPath) ?: 'image/jpeg';
+            $content = file_get_contents($absPath);
+            
+            $body .= "--" . $boundary . "\r\n";
+            $body .= "Content-Disposition: form-data; name=\"images\"; filename=\"image_" . $frame['frame_id'] . ".jpg\"\r\n";
+            $body .= "Content-Type: " . $mime . "\r\n\r\n";
+            $body .= $content . "\r\n";
+            $count++;
+        }
+        
+        if (!empty($exportData['custom_cover_file'])) {
+            $absPath = rtrim($publicPathAbs, '/') . '/' . ltrim($exportData['custom_cover_file'], '/');
+            if (file_exists($absPath)) {
+                $mime = mime_content_type($absPath) ?: 'image/jpeg';
+                $content = file_get_contents($absPath);
+                
+                $body .= "--" . $boundary . "\r\n";
+                $body .= "Content-Disposition: form-data; name=\"images\"; filename=\"image_0.jpg\"\r\n";
+                $body .= "Content-Type: " . $mime . "\r\n\r\n";
+                $body .= $content . "\r\n";
+                $count++;
+            }
+        }
+
+        $body .= "--" . $boundary . "--\r\n";
+
+        if ($count === 0 && !empty($exportData['frames'])) {
+            return ['success' => false, 'error' => 'No frames found on disk.'];
+        }
+
+        $ch = curl_init();
+        curl_setopt($ch, CURLOPT_URL, rtrim($pyapiUrl, '/') . '/magazine-mp4/submit');
+        curl_setopt($ch, CURLOPT_POST, true);
+        curl_setopt($ch, CURLOPT_POSTFIELDS, $body);
+        curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+        curl_setopt($ch, CURLOPT_HTTPHEADER, [
+            "Content-Type: multipart/form-data; boundary=" . $boundary,
+            "Content-Length: " . strlen($body)
+        ]);
+
+        $response = curl_exec($ch);
+        $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $err = curl_error($ch);
+        curl_close($ch);
+
+        if ($err) return ['success' => false, 'error' => 'cURL Error connecting to PyAPI: ' . $err];
+        if ($httpCode >= 400) return ['success' => false, 'error' => "PyAPI Error HTTP {$httpCode}: " . $response];
+
+        $pyData = json_decode($response, true);
+        if (!$pyData || empty($pyData['job_id'])) return ['success' => false, 'error' => 'Invalid response from PyAPI: ' . $response];
+
+        $stmt = $this->pdo->prepare(
+            "INSERT INTO magazine_mp4_jobs (series_id, sequence_id, status, pyapi_job_id, pyapi_url)
+             VALUES (?, ?, 'pending', ?, ?)"
+        );
+        $stmt->execute([$seriesId, $sequenceId, $pyData['job_id'], $pyapiUrl]);
+        $jobDbId = (int)$this->pdo->lastInsertId();
+
+        return [
+            'success'      => true,
+            'job_db_id'    => $jobDbId,
+            'pyapi_job_id' => $pyData['job_id'],
+            'images_sent'  => $count
+        ];
     }
 
     public function renderCoverflowHtml(

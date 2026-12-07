@@ -1,0 +1,225 @@
+<?php
+// public/sage_updater_api.php
+require_once __DIR__ . '/bootstrap.php';
+
+header('Content-Type: application/json');
+
+// Ensure .env.local is loaded via SpwBase before safety checks
+$spw = \App\Core\SpwBase::getInstance();
+
+$userId = $_SESSION['user_id'] ?? null;
+if (!$userId) {
+    http_response_code(401);
+    echo json_encode(['error' => 'Unauthorized']);
+    exit;
+}
+
+$action = $_GET['action'] ?? $_POST['action'] ?? '';
+$projectDir = PROJECT_ROOT;
+$logFile = $projectDir . '/temp/system_update.log';
+$lockFile = $projectDir . '/temp/system_update.lock';
+$startingFile = $projectDir . '/temp/system_update.starting';
+$statusFile = $projectDir . '/temp/system_update.status';
+$opcacheFlagFile = $projectDir . '/temp/opcache_flush_pending';
+
+function resolve_php_cli_binary(): string {
+    $candidates = [];
+    if (defined('PHP_BINDIR') && PHP_BINDIR) {
+        $candidates[] = rtrim(PHP_BINDIR, '/') . '/php';
+    }
+    $candidates[] = '/data/data/com.termux/files/usr/bin/php';
+    $candidates[] = '/usr/bin/php';
+    $candidates[] = '/usr/local/bin/php';
+    foreach ($candidates as $path) {
+        if ($path && @is_file($path) && @is_executable($path)) {
+            return $path;
+        }
+    }
+    $which = trim((string)@shell_exec('command -v php 2>/dev/null'));
+    return $which !== '' ? $which : 'php';
+}
+
+function is_update_lock_active(string $lockFile): bool {
+    if (!file_exists($lockFile)) {
+        return false;
+    }
+    $pid = (int)trim((string)@file_get_contents($lockFile));
+    if ($pid <= 0) {
+        return (time() - @filemtime($lockFile)) < 600;
+    }
+    if (function_exists('posix_kill')) {
+        return @posix_kill($pid, 0);
+    }
+    if (is_dir("/proc/{$pid}")) {
+        return true;
+    }
+    return (time() - @filemtime($lockFile)) < 600;
+}
+
+function check_update_safety(string $dir): array {
+    $flag = $_ENV['SAGE_ALLOW_SELF_UPDATE'] ?? getenv('SAGE_ALLOW_SELF_UPDATE') ?: '0';
+    $configuredBranch = trim((string)($_ENV['SAGE_UPDATE_BRANCH'] ?? getenv('SAGE_UPDATE_BRANCH') ?: ''));
+    $branch = trim((string)shell_exec("cd " . escapeshellarg($dir) . " && git rev-parse --abbrev-ref HEAD 2>/dev/null"));
+
+    if ($flag !== '1' && strtolower((string)$flag) !== 'true') {
+        return [
+            'allowed' => false,
+            'reason'  => '🔒 Dev Protection: SAGE_ALLOW_SELF_UPDATE is disabled in .env.local',
+            'branch'  => $configuredBranch !== '' ? $configuredBranch : ($branch ?: 'main'),
+        ];
+    }
+    $dirty = trim((string)shell_exec("cd " . escapeshellarg($dir) . " && git status --porcelain 2>/dev/null"));
+    if ($dirty !== '') {
+        return [
+            'allowed' => false,
+            'reason'  => '🔒 Dev Protection: Local uncommitted code changes detected.',
+            'branch'  => $configuredBranch !== '' ? $configuredBranch : ($branch ?: 'main'),
+        ];
+    }
+
+    if ($configuredBranch !== '') {
+        if ($branch !== $configuredBranch) {
+            return [
+                'allowed' => false,
+                'reason'  => "🔒 Dev Protection: Active branch is '{$branch}', expected SAGE_UPDATE_BRANCH='{$configuredBranch}'.",
+                'branch'  => $configuredBranch,
+            ];
+        }
+        return ['allowed' => true, 'reason' => '', 'branch' => $configuredBranch];
+    }
+
+    if ($branch !== 'main' && $branch !== 'master') {
+        return [
+            'allowed' => false,
+            'reason'  => "🔒 Dev Protection: Active branch is '{$branch}', refusing to reset.",
+            'branch'  => 'main',
+        ];
+    }
+    return ['allowed' => true, 'reason' => '', 'branch' => $branch];
+}
+
+// ── 1. CHECK FOR UPDATES ─────────────────────────────────────────────────
+if ($action === 'check') {
+    $safety = check_update_safety($projectDir);
+    $branch = $safety['branch'] ?: 'main';
+
+    $localHash = trim((string)shell_exec("cd " . escapeshellarg($projectDir) . " && git rev-parse HEAD 2>/dev/null")) ?: 'unknown';
+    $localDate = trim((string)shell_exec("cd " . escapeshellarg($projectDir) . " && git log -1 --format=%cd --date=relative 2>/dev/null"));
+    $localSubject = trim((string)shell_exec("cd " . escapeshellarg($projectDir) . " && git log -1 --format=%s 2>/dev/null"));
+
+    $remoteError = null;
+    exec("cd " . escapeshellarg($projectDir) . " && git ls-remote origin -h " . escapeshellarg("refs/heads/{$branch}") . " 2>&1", $lsOut, $lsRet);
+    $remoteHash = $localHash;
+    if ($lsRet !== 0) {
+        $remoteError = implode("\n", $lsOut);
+    } elseif (!empty($lsOut)) {
+        $parts = preg_split('/\s+/', trim($lsOut[0]));
+        if (!empty($parts[0])) {
+            $remoteHash = $parts[0];
+        }
+    }
+
+    $hasUpdate = ($remoteError === null && $localHash !== 'unknown' && $remoteHash !== '' && $localHash !== $remoteHash);
+
+    $changelog = [];
+    if ($hasUpdate) {
+        exec("cd " . escapeshellarg($projectDir) . " && git fetch origin " . escapeshellarg($branch) . " 2>/dev/null");
+        $logOutput = shell_exec("cd " . escapeshellarg($projectDir) . " && git log --pretty=format:'%h|%an|%cr|%s' " . escapeshellarg("HEAD..origin/{$branch}") . " 2>/dev/null");
+        if ($logOutput) {
+            foreach (explode("\n", trim($logOutput)) as $line) {
+                if (!$line) continue;
+                $parts = explode('|', $line, 4);
+                $changelog[] = [
+                    'hash'    => $parts[0] ?? '',
+                    'author'  => $parts[1] ?? '',
+                    'date'    => $parts[2] ?? '',
+                    'message' => $parts[3] ?? ''
+                ];
+            }
+        }
+    }
+
+    $startingActive = file_exists($startingFile) && (time() - (int)@filemtime($startingFile)) < 15;
+
+    echo json_encode([
+        'success'       => true,
+        'branch'        => $branch,
+        'local_hash'    => substr($localHash, 0, 7),
+        'local_date'    => $localDate,
+        'local_subject' => $localSubject,
+        'remote_hash'   => substr($remoteHash, 0, 7),
+        'remote_error'  => $remoteError,
+        'has_update'    => $hasUpdate,
+        'changelog'     => $changelog,
+        'is_updating'   => is_update_lock_active($lockFile) || $startingActive,
+        'can_update'    => $safety['allowed'],
+        'lock_reason'   => $safety['reason']
+    ]);
+    exit;
+}
+
+// ── 2. START UPDATE ──────────────────────────────────────────────────────
+if ($action === 'start_update') {
+    if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+        http_response_code(405);
+        echo json_encode(['error' => 'Method not allowed; use POST']);
+        exit;
+    }
+
+    $safety = check_update_safety($projectDir);
+    if (!$safety['allowed']) {
+        http_response_code(403);
+        echo json_encode(['error' => $safety['reason']]);
+        exit;
+    }
+
+    if (is_update_lock_active($lockFile)) {
+        echo json_encode(['error' => 'An update is already running.']);
+        exit;
+    }
+
+    if (!is_dir(dirname($logFile))) {
+        mkdir(dirname($logFile), 0775, true);
+    }
+
+    @unlink($statusFile);
+    @file_put_contents($startingFile, (string)time());
+    @file_put_contents($logFile, "[" . date('H:i:s') . "] Update requested from UI...\n");
+
+    $phpCli = resolve_php_cli_binary();
+    $runnerScript = $projectDir . '/bash/sage_update_runner.php';
+    $cmd = escapeshellarg($phpCli) . " " . escapeshellarg($runnerScript) . " > /dev/null 2>&1 &";
+    exec($cmd);
+
+    echo json_encode(['success' => true, 'status' => 'started']);
+    exit;
+}
+
+// ── 3. POLL LOG ──────────────────────────────────────────────────────────
+if ($action === 'poll_log') {
+    $startingActive = file_exists($startingFile) && (time() - (int)@filemtime($startingFile)) < 15;
+    $isRunning = is_update_lock_active($lockFile) || $startingActive;
+    $opcacheFlushed = false;
+
+    if (!$isRunning && file_exists($opcacheFlagFile)) {
+        if (function_exists('opcache_reset')) {
+            @opcache_reset();
+            $opcacheFlushed = true;
+        }
+        @unlink($opcacheFlagFile);
+    }
+
+    $log = file_exists($logFile) ? file_get_contents($logFile) : '';
+    $status = file_exists($statusFile) ? (json_decode((string)file_get_contents($statusFile), true) ?: null) : null;
+
+    echo json_encode([
+        'success'         => true,
+        'log'             => $log,
+        'is_running'      => $isRunning,
+        'status'          => $status,
+        'opcache_flushed' => $opcacheFlushed,
+    ]);
+    exit;
+}
+
+echo json_encode(['error' => 'Unknown action']);

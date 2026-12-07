@@ -106,6 +106,7 @@ try {
                 'status'   => $_POST['status']   ?? '',
                 'search'   => $_POST['search']   ?? '',
                 'page'     => (int)($_POST['page'] ?? 1),
+                'per_page' => max(1, (int)($_POST['per_page'] ?? 40)),
             ];
             echo json_encode($hub->getPosts($filters));
             exit;
@@ -157,6 +158,19 @@ try {
         case 'rollout_post':
             $result = $hub->rolloutPost((int)$_POST['id'], $publicPathAbs);
             echo json_encode($result);
+            exit;
+
+        case 'rollout_grid':
+            echo json_encode($hub->rolloutGridOnly($publicPathAbs));
+            exit;
+
+        case 'rollout_posts_batch':
+            $rawIds = $_POST['ids'] ?? '[]';
+            $ids = json_decode($rawIds, true);
+            if (!is_array($ids)) {
+                $ids = array_filter(array_map('intval', explode(',', (string)$rawIds)));
+            }
+            echo json_encode($hub->rolloutPostsBatch($ids, $publicPathAbs));
             exit;
 
         case 'get_published_episodes':

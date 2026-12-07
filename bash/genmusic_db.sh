@@ -50,7 +50,8 @@ fi
 
 #VOICE_MODEL="suno"
 #VOICE_MODEL="elevenmusic"
-VOICE_MODEL="acestep"
+#VOICE_MODEL="acestep"
+VOICE_MODEL="google/lyria-3.5"
 
 
 if [ -z "$TEXT_CONTENT" ] || [ -z "$MAP_RUN_ID" ] || [ -z "$ENTITY_TYPE" ] || [ -z "$ENTITY_ID" ]; then

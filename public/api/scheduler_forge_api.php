@@ -73,7 +73,7 @@ try {
                 SELECT id, pid, status, started_at, finished_at, exit_code 
                 FROM task_runs 
                 WHERE task_id = :id 
-                ORDER BY started_at DESC LIMIT 20
+                ORDER BY started_at DESC, id DESC LIMIT 20
             ");
             $runsStmt->execute(['id' => $id]);
             $runs = $runsStmt->fetchAll(PDO::FETCH_ASSOC);
@@ -174,8 +174,8 @@ try {
         case 'get_global_locks':
             $stmt = $pdo->query("
                 SELECT l.id, l.task_id, l.lock_key, l.acquired_at, l.expires_at, l.pid, l.hostname, l.status, l.run_id, t.name as task_name,
-                TIMESTAMPDIFF(SECOND, l.acquired_at, NOW()) as age_seconds,
-                TIMESTAMPDIFF(SECOND, NOW(), l.expires_at) as ttl_seconds
+                TIMESTAMPDIFF(SECOND, l.acquired_at, UTC_TIMESTAMP()) as age_seconds,
+                TIMESTAMPDIFF(SECOND, UTC_TIMESTAMP(), l.expires_at) as ttl_seconds
                 FROM task_locks l
                 LEFT JOIN scheduled_tasks t ON l.task_id = t.id
                 WHERE l.status = 'active'
@@ -227,27 +227,40 @@ try {
             break;
 
         case 'list_log_files':
-            $logsDir = __DIR__ . '/../../logs';
-            if (!is_dir($logsDir)) {
-                jsonResponse(true,[]);
-                break;
-            }
-            $files = array_values(array_filter(scandir($logsDir), function($f) use ($logsDir) {
-                return is_file($logsDir . '/' . $f) 
-                    && preg_match('/\.log$/i', $f) 
-                    && stripos($f, 'err') === false;
-            }));
-            usort($files, function($a, $b) use ($logsDir) {
-                return filemtime($logsDir . '/' . $b) <=> filemtime($logsDir . '/' . $a);
-            });
-            jsonResponse(true, $files);
+            $rootDir = dirname(__DIR__, 2);
+            $collect = function (string $dir, string $prefix, bool $excludeErr): array {
+                if (!is_dir($dir)) return [];
+                $out = [];
+                foreach (scandir($dir) ?: [] as $f) {
+                    $full = $dir . '/' . $f;
+                    if (!is_file($full) || !preg_match('/\.log$/i', $f)) continue;
+                    if ($excludeErr && stripos($f, 'err') !== false) continue;
+                    $out[] = ['rel' => $prefix . $f, 'mtime' => (int)@filemtime($full)];
+                }
+                return $out;
+            };
+            $combined = array_merge(
+                $collect($rootDir . '/wtflogs', 'wtflogs/', false),
+                $collect($rootDir . '/logs', 'logs/', true)
+            );
+            usort($combined, fn($a, $b) => $b['mtime'] <=> $a['mtime']);
+            jsonResponse(true, array_map(fn($x) => $x['rel'], $combined));
             break;
 
         case 'fetch_log_file':
-            $file = basename($req['file'] ?? '');
-            $logsDir = __DIR__ . '/../../logs';
-            $filepath = $logsDir . '/' . $file;
-            if (!$file || !is_file($filepath)) {
+            $rootDir = dirname(__DIR__, 2);
+            $rawFile = trim((string)($req['file'] ?? ''));
+            $filepath = '';
+            if (str_starts_with($rawFile, 'wtflogs/')) {
+                $filepath = $rootDir . '/wtflogs/' . basename(substr($rawFile, 8));
+            } elseif (str_starts_with($rawFile, 'logs/')) {
+                $filepath = $rootDir . '/logs/' . basename(substr($rawFile, 5));
+            } else {
+                $bn = basename($rawFile);
+                if ($bn !== '' && is_file($rootDir . '/logs/' . $bn)) $filepath = $rootDir . '/logs/' . $bn;
+                elseif ($bn !== '' && is_file($rootDir . '/wtflogs/' . $bn)) $filepath = $rootDir . '/wtflogs/' . $bn;
+            }
+            if ($filepath === '' || !is_file($filepath)) {
                 jsonResponse(true,['content' => "[Info] No valid log file found yet."]);
             } else {
                 $lines = tailFile($filepath, 200);

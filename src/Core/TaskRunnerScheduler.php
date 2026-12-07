@@ -32,6 +32,9 @@ class TaskRunnerScheduler extends AbstractScheduler
                 // Check for stale tasks (but DON'T do lock cleanup here - let tracker handle it)
                 $heartbeat->checkStaleTasks($this->maxTaskRunMinutes);
 
+                // Watchdog: terminate any CLI PHP worker wedged in curl_exec past its deadline
+                $this->checkInflightApiTimeouts();
+
                 // Process due tasks
                 $this->processDueTasks();
 
@@ -67,6 +70,150 @@ class TaskRunnerScheduler extends AbstractScheduler
      * scheduler log — that's the whole point of moving this off a
      * scheduled_tasks row in the first place.
      */
+    /**
+     * Throttled (every 10s) watchdog for CLI workers wedged inside curl_exec()
+     * on Termux/Android beyond their API timeout + 30s grace.
+     */
+    protected function checkInflightApiTimeouts(): void
+    {
+        static $lastCheck = 0;
+        $now = time();
+        if (($now - $lastCheck) < 10) {
+            return;
+        }
+        $lastCheck = $now;
+
+        $root = rtrim($this->spw->getProjectPath() ?: dirname(__DIR__, 2), '/');
+        $files = glob($root . '/temp/inflight_api_*.json');
+        if (empty($files)) {
+            return;
+        }
+
+        $selfPid = getmypid();
+        $logger = $this->spw->getSchedulerFileLogger();
+
+        foreach ($files as $file) {
+            $raw = @file_get_contents($file);
+            if ($raw === false) continue;
+            $lease = json_decode($raw, true);
+            if (!is_array($lease)) {
+                @unlink($file);
+                continue;
+            }
+
+            $pid = (int)($lease['pid'] ?? 0);
+            $deadline = (int)($lease['deadline_at'] ?? 0);
+            $provider = (string)($lease['provider'] ?? 'AI');
+            $timeoutSec = (int)($lease['timeout_sec'] ?? 330);
+
+            if ($pid <= 0 || !file_exists("/proc/{$pid}")) {
+                @unlink($file);
+                continue;
+            }
+
+            if ($pid === $selfPid || $deadline <= 0 || $now <= $deadline) {
+                continue;
+            }
+
+            $elapsed = $now - (int)($lease['started_at'] ?? $now);
+            $logger->log('ERROR', [
+                "Watchdog killing wedged {$provider} API worker",
+                "pid" => $pid,
+                "elapsed_sec" => $elapsed,
+                "timeout_sec" => $timeoutSec,
+                "argv" => $lease['argv'] ?? [],
+            ]);
+
+            if (function_exists('posix_kill')) {
+                @posix_kill($pid, 15);
+            } else {
+                @exec("kill -15 " . escapeshellarg((string)$pid) . " 2>/dev/null");
+            }
+            usleep(250000);
+            if (file_exists("/proc/{$pid}")) {
+                if (function_exists('posix_kill')) {
+                    @posix_kill($pid, 9);
+                } else {
+                    @exec("kill -9 " . escapeshellarg((string)$pid) . " 2>/dev/null");
+                }
+            }
+
+            @unlink($file);
+            $this->recoverKilledWorkerState($lease, $elapsed, $root);
+        }
+    }
+
+    protected function recoverKilledWorkerState(array $lease, int $elapsed, string $root): void
+    {
+        $argv = is_array($lease['argv'] ?? null) ? $lease['argv'] : [];
+        $script = basename((string)($argv[0] ?? ''));
+        if ($script === '') return;
+
+        $provider = (string)($lease['provider'] ?? 'AI');
+        $reason = "{$provider} API request hung for {$elapsed}s and was terminated by scheduler watchdog.";
+
+        try {
+            $pdo = $this->spw->getPDO();
+            if ($script === 'chatty_bg_runner.php') {
+                $sid = (string)($argv[1] ?? '');
+                $uid = (int)($argv[2] ?? 0);
+                if ($sid !== '' && $uid > 0) {
+                    $pdo->prepare("UPDATE chatty_chat_sessions SET is_generating = 0 WHERE session_id = ? AND user_id = ?")
+                        ->execute([$sid, $uid]);
+                    $pdo->prepare("INSERT INTO chatty_conversation (user_id, session_id, role, content, ts) VALUES (?, ?, 'assistant', ?, ?)")
+                        ->execute([$uid, $sid, "⚠️ {$reason} Please retry.", (int)round(microtime(true) * 1000)]);
+                }
+            } elseif ($script === 'wrish_bg_runner.php') {
+                $sid = (string)($argv[1] ?? '');
+                $uid = (int)($argv[2] ?? 0);
+                if ($sid !== '' && $uid > 0) {
+                    $pdo->prepare("UPDATE wrish_chat_sessions SET is_generating = 0 WHERE session_id = ? AND user_id = ?")
+                        ->execute([$sid, $uid]);
+                    $pdo->prepare("UPDATE wrish_runs SET status = 'failed', last_error = ?, finished_at = NOW() WHERE session_id = ? AND user_id = ? AND status = 'running'")
+                        ->execute([$reason, $sid, $uid]);
+                    @unlink($root . "/temp/wrish_pid_{$sid}.pid");
+                    @unlink($root . "/temp/wrish_req_{$sid}.json");
+                }
+            } elseif ($script === 'splash_bg_runner.php') {
+                $runId = (int)($argv[1] ?? 0);
+                $uid = (int)($argv[2] ?? 0);
+                if ($runId > 0 && $uid > 0) {
+                    $pdo->prepare("UPDATE splash_runs SET status = 'failed', is_generating = 0, last_error = ?, finished_at = NOW() WHERE id = ? AND user_id = ? AND status = 'running'")
+                        ->execute([$reason, $runId, $uid]);
+                    $pdo->prepare("UPDATE splash_run_roles SET status = 'failed', error_text = ?, finished_at = NOW() WHERE run_id = ? AND status = 'active'")
+                        ->execute([$reason, $runId]);
+                    @unlink($root . "/temp/splash_pid_{$runId}.pid");
+                }
+            } elseif ($script === 'agentish_bg_runner.php') {
+                $runId = (int)($argv[1] ?? 0);
+                $uid = (int)($argv[2] ?? 0);
+                if ($runId > 0 && $uid > 0) {
+                    $pdo->prepare("UPDATE agentish_runs SET status = 'failed', is_generating = 0, last_error = ?, finished_at = NOW() WHERE id = ? AND user_id = ? AND status = 'running'")
+                        ->execute([$reason, $runId, $uid]);
+                    @unlink($root . "/temp/agentish_pid_{$runId}.pid");
+                }
+            } elseif ($script === 'swarmish_bg_runner.php') {
+                $runId = (int)($argv[1] ?? 0);
+                $uid = (int)($argv[2] ?? 0);
+                $itemId = (int)($argv[3] ?? 0);
+                if ($runId > 0 && $itemId > 0) {
+                    $pdo->prepare("UPDATE swarmish_run_items SET status = 'failed', error_text = ?, worker_pid = NULL, finished_at = NOW() WHERE id = ? AND run_id = ? AND status = 'running'")
+                        ->execute([$reason, $itemId, $runId]);
+                } elseif ($runId > 0 && $uid > 0) {
+                    $pdo->prepare("UPDATE swarmish_runs SET status = 'failed', is_generating = 0, last_error = ?, finished_at = NOW() WHERE id = ? AND user_id = ? AND status = 'running'")
+                        ->execute([$reason, $runId, $uid]);
+                    @unlink($root . "/temp/swarmish_pid_{$runId}.pid");
+                }
+            }
+        } catch (\Throwable $e) {
+            $this->spw->getSchedulerFileLogger()->log('ERROR', [
+                "Watchdog DB recovery failed",
+                "script" => $script,
+                "message" => $e->getMessage(),
+            ]);
+        }
+    }
+
     protected function advanceWtfRuns(): void
     {
         static $classesLoaded = false;
@@ -84,6 +231,24 @@ class TaskRunnerScheduler extends AbstractScheduler
                 $base . '/src/Service/GeneratorRepository.php',
                 $base . '/src/Service/WrishEngine.php',
                 $base . '/src/Wtf/Handlers/WrishRunHandler.php',
+                $base . '/src/Service/SqlishEngine.php',
+                $base . '/src/Wtf/Handlers/SqlishRunHandler.php',
+                $base . '/src/Service/SplashEngine.php',
+                $base . '/src/Wtf/Handlers/SplashRunHandler.php',
+                $base . '/src/Wtf/Handlers/SubWorkflowHandler.php',
+                $base . '/src/Service/ContinuityEngine.php',
+                $base . '/src/Wtf/Handlers/ContinuityIngestHandler.php',
+                $base . '/src/Service/SwarmishEngine.php',
+                $base . '/src/Wtf/Handlers/SwarmishRunHandler.php',
+                $base . '/src/Service/AgentToolService.php',
+                $base . '/src/Service/RecipeEngine.php',
+                $base . '/src/Service/AgentLoopEngine.php',
+                $base . '/src/Service/AgentishEngine.php',
+                $base . '/src/Service/SuperfishEngine.php',
+                $base . '/src/Wtf/Handlers/AgentishRunHandler.php',
+                $base . '/src/Wtf/Handlers/MdDocHandler.php',
+                $base . '/src/Wtf/Handlers/FrameBatchHandler.php',
+                $base . '/src/Wtf/Handlers/ComicPublishHandler.php',
                 $base . '/src/Wtf/HandlerRegistry.php',
                 $base . '/src/Wtf/WorkflowExecutor.php',
             ];
@@ -118,6 +283,7 @@ class TaskRunnerScheduler extends AbstractScheduler
     protected function processDueTasks(): void
     {
         $pdo = $this->spw->getPDO();
+        $logger = $this->spw->getSchedulerFileLogger();
 
         $stmt = $pdo->query("
             SELECT 
@@ -129,13 +295,23 @@ class TaskRunnerScheduler extends AbstractScheduler
                 require_lock, lock_scope
             FROM scheduled_tasks
             WHERE active = 1 OR run_now = 1
+            ORDER BY run_now DESC, `order` ASC, id ASC
         ");
 
         $tasks = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
         foreach ($tasks as $task) {
-            if ($this->isTaskDue($task)) {
-                $this->runTask($task);
+            try {
+                if ($this->isTaskDue($task)) {
+                    $this->runTask($task);
+                }
+            } catch (\Throwable $e) {
+                $logger->log('ERROR', [
+                    "Error processing task",
+                    "task_id" => $task['id'] ?? null,
+                    "task_name" => $task['name'] ?? null,
+                    "message" => $e->getMessage(),
+                ]);
             }
         }
     }
@@ -168,16 +344,19 @@ class TaskRunnerScheduler extends AbstractScheduler
 
         // Schedule time check
         if (!empty($task['schedule_time'])) {
-            $scheduleTime = \DateTimeImmutable::createFromFormat('H:i:s', $task['schedule_time'], new \DateTimeZone('UTC'));
-            $scheduleDateTime = $now->setTime(
-                (int)$scheduleTime->format('H'), 
-                (int)$scheduleTime->format('i'), 
-                (int)$scheduleTime->format('s')
-            );
+            $scheduleTime = \DateTimeImmutable::createFromFormat('H:i:s', $task['schedule_time'], new \DateTimeZone('UTC'))
+                ?: \DateTimeImmutable::createFromFormat('H:i', $task['schedule_time'], new \DateTimeZone('UTC'));
+            if ($scheduleTime !== false) {
+                $scheduleDateTime = $now->setTime(
+                    (int)$scheduleTime->format('H'), 
+                    (int)$scheduleTime->format('i'), 
+                    (int)$scheduleTime->format('s')
+                );
 
-            if ($lastRun === null || $lastRun->format('Y-m-d') < $now->format('Y-m-d')) {
-                if ($now >= $scheduleDateTime) {
-                    return true;
+                if ($lastRun === null || $lastRun->format('Y-m-d') < $now->format('Y-m-d')) {
+                    if ($now >= $scheduleDateTime) {
+                        return true;
+                    }
                 }
             }
         }
@@ -212,6 +391,9 @@ class TaskRunnerScheduler extends AbstractScheduler
 
         if ($script === '') {
             $logger->log('ERROR', ["Task $taskId has no script defined"]);
+            if (!empty($task['run_now'])) {
+                $pdo->prepare("UPDATE scheduled_tasks SET run_now = 0 WHERE id = :id")->execute([':id' => $taskId]);
+            }
             return;
         }
 
@@ -223,6 +405,9 @@ class TaskRunnerScheduler extends AbstractScheduler
         $realScript = realpath($script);
         if ($realScript === false || !file_exists($realScript)) {
             $logger->log('ERROR', ["Task $taskId script not found: $script"]);
+            if (!empty($task['run_now'])) {
+                $pdo->prepare("UPDATE scheduled_tasks SET run_now = 0 WHERE id = :id")->execute([':id' => $taskId]);
+            }
             return;
         }
 
@@ -230,6 +415,17 @@ class TaskRunnerScheduler extends AbstractScheduler
         $entityInfo = $this->lockManager->parseEntityFromArgs($args);
         $entityType = $entityInfo['entity_type'];
         $entityId = $entityInfo['entity_id'];
+
+        // Pre-check lock before inserting task_runs to avoid AUTO_INCREMENT burn & log spam
+        static $lastSkipLog = [];
+        if (!$this->lockManager->hasAvailableSlot($taskId, $entityType, $entityId)) {
+            $nowTs = time();
+            if (($nowTs - ($lastSkipLog[$taskId] ?? 0)) >= 30) {
+                $lastSkipLog[$taskId] = $nowTs;
+                $logger->log('INFO', ["Task {$task['name']} deferred — active lock still held", "task_id" => $taskId]);
+            }
+            return;
+        }
 
         // FIX: Create task_runs entry FIRST, then acquire lock with proper runId
         $now = new \DateTimeImmutable('now', new \DateTimeZone('UTC'));
@@ -294,7 +490,7 @@ class TaskRunnerScheduler extends AbstractScheduler
         if (str_contains($args, '$(php ')) {
             $args = preg_replace_callback(
                 '/\$\((php [^)]+)\)/',
-                fn($matches) => trim(shell_exec($matches[1])),
+                fn($matches) => trim((string)shell_exec($matches[1])),
                 $args
             );
         }
@@ -341,42 +537,44 @@ class TaskRunnerScheduler extends AbstractScheduler
             ]);
             
             // Clean up failed run
-            $stmt = $pdo->prepare("UPDATE task_runs SET status = 'failed', exit_code = -1 WHERE id = :id");
+            $stmt = $pdo->prepare("UPDATE task_runs SET status = 'failed', finished_at = UTC_TIMESTAMP(), exit_code = -1 WHERE id = :id");
             $stmt->execute([':id' => $runId]);
             
             // Release lock
             if (isset($lock['lock_id'])) {
                 $this->lockManager->releaseLock($lock['lock_id'], true);
             }
+
+            if (!empty($task['run_now'])) {
+                $pdo->prepare("UPDATE scheduled_tasks SET run_now = 0 WHERE id = :id")->execute([':id' => $taskId]);
+            }
             return;
         }
 
-        $finishedAt = (new \DateTimeImmutable('now', new \DateTimeZone('UTC')))->format('Y-m-d H:i:s');
+        $dispatchedAt = (new \DateTimeImmutable('now', new \DateTimeZone('UTC')))->format('Y-m-d H:i:s');
 
-        // Update task_runs with PID and mark as running
+        // Update task_runs with PID and mark as running (do not set finished_at at start)
         $stmt = $pdo->prepare("
             UPDATE task_runs
             SET pid = :pid,
-                finished_at = :finished_at,
                 status = 'running'
             WHERE id = :id
         ");
         $stmt->execute([
             ':pid' => $pid,
-            ':finished_at' => $finishedAt,
             ':id' => $runId,
         ]);
 
-        // Update scheduled_tasks.last_run
-        $stmt = $pdo->prepare("UPDATE scheduled_tasks SET last_run = :last_run WHERE id = :id");
+        if (!empty($lock['lock_id'])) {
+            $this->lockManager->updateLockPid((int)$lock['lock_id'], $pid);
+        }
+
+        // Update scheduled_tasks.last_run and clear run_now flag
+        $stmt = $pdo->prepare("UPDATE scheduled_tasks SET last_run = :last_run, run_now = 0 WHERE id = :id");
         $stmt->execute([
-            ':last_run' => $finishedAt,
+            ':last_run' => $dispatchedAt,
             ':id' => $taskId,
         ]);
-
-        // Clear run_now flag
-        $stmt = $pdo->prepare("UPDATE scheduled_tasks SET run_now = 0 WHERE id = :id");
-        $stmt->execute([':id' => $taskId]);
 
         $logger->log('INFO', [
             "Task {$task['name']} dispatched successfully",
@@ -387,4 +585,3 @@ class TaskRunnerScheduler extends AbstractScheduler
         ]);
     }
 }
-

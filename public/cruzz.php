@@ -21,12 +21,17 @@ require "e.php";
 require_once __DIR__ . '/bootstrap.php';
 require __DIR__ . '/env_locals.php';
 require "entity_icons.php";
+require_once dirname(__DIR__) . '/src/Service/CruzzEngine.php';
 
 $spw = \App\Core\SpwBase::getInstance();
 $pdo = $spw->getPDO();
+$cruzzEngine = new \App\Service\CruzzEngine();
 
 // --- ENTITY WHITELIST & SELECTION (Enhanimaticism-style) ---
-$allowedEntities = array_keys($entityIcons ?? []);
+$allowedEntities = $cruzzEngine->getAllowedEntities();
+if (empty($allowedEntities)) {
+    $allowedEntities = array_keys($entityIcons ?? []);
+}
 if (empty($allowedEntities)) {
     $allowedEntities = ['sketches'];
 }
@@ -38,29 +43,15 @@ if (!in_array($entity, $allowedEntities, true)) {
 
 // --- DISCOVERY & CONFIGURATION (per-entity, mirrors sql_crud_sketches.php) ---
 function cruzz_discover(PDO $pdo, string $entity): array {
-    $stmt = $pdo->query("SHOW COLUMNS FROM `$entity`");
-    $columns = $stmt->fetchAll(PDO::FETCH_COLUMN);
-
-    $hasOrder = in_array('order', $columns);
-    $hasName = in_array('name', $columns);
-    $hasDescription = in_array('description', $columns);
-    $regenCol = in_array('regenerate_images', $columns) ? 'regenerate_images' : (in_array('regenerate_videos', $columns) ? 'regenerate_videos' : (in_array('regenerate_audios', $columns) ? 'regenerate_audios' : (in_array('regenerate_meshes', $columns) ? 'regenerate_meshes' : (in_array('regenerate', $columns) ? 'regenerate' : null))));
-    //$regenCol = in_array('regenerate_images', $columns) ? 'regenerate_images' : (in_array('regenerate_videos', $columns) ? 'regenerate_videos' : (in_array('regenerate_audios', $columns) ? 'regenerate_audios' : (in_array('regenerate', $columns) ? 'regenerate' : null)));
-    $hasRegenerate = !empty($regenCol);
-    $hasMapRun = in_array('active_map_run_id', $columns);
-
-    return [
-        'columns' => $columns,
-        'hasOrder' => $hasOrder,
-        'hasName' => $hasName,
-        'hasDescription' => $hasDescription,
-        'regenCol' => $regenCol,
-        'hasRegenerate' => $hasRegenerate,
-        'hasMapRun' => $hasMapRun,
-    ];
+    global $cruzzEngine;
+    if ($cruzzEngine instanceof \App\Service\CruzzEngine) {
+        return $cruzzEngine->discoverEntity($entity);
+    }
+    $engine = new \App\Service\CruzzEngine();
+    return $engine->discoverEntity($entity);
 }
 
-$disco = cruzz_discover($pdo, $entity);
+$disco = $cruzzEngine->discoverEntity($entity);
 $columns = $disco['columns'];
 $hasOrder = $disco['hasOrder'];
 $hasName = $disco['hasName'];
@@ -86,7 +77,7 @@ if (isset($_POST['action']) || isset($_GET['action'])) {
     }
     if ($reqEntity !== $entity) {
         $entity = $reqEntity;
-        $disco = cruzz_discover($pdo, $entity);
+        $disco = $cruzzEngine->discoverEntity($entity);
         $columns = $disco['columns'];
         $hasOrder = $disco['hasOrder'];
         $hasName = $disco['hasName'];
@@ -98,85 +89,22 @@ if (isset($_POST['action']) || isset($_GET['action'])) {
 
     if ($action == 'fetch') {
         $search = $_POST['search'] ?? '';
-        $mapRunId = isset($_POST['map_run_id']) ? trim((string)$_POST['map_run_id']) : '';
+        $mapRunId = (isset($_POST['map_run_id']) && trim((string)$_POST['map_run_id']) !== '') ? (int)$_POST['map_run_id'] : null;
         $page   = (int)($_POST['page'] ?? 1);
         $limit  = (int)($_POST['limit'] ?? 10);
-        if ($limit <= 0) $limit = 10;
-        if ($page <= 0) $page = 1;
-        $offset = ($page - 1) * $limit;
 
-        $sqlSelect = "SELECT e.* FROM `$entity` e";
-        $countSql  = "SELECT COUNT(*) FROM `$entity` e";
-
-        // Filtering (preserved from sql_crud_sketches.php)
-        $where = [];
-        $params = [];
-        if ($search !== '') {
-            if ($hasName) {
-                $where[] = "(e.id = :id OR e.name LIKE :search)";
-                $params['id'] = (int)$search;
-                $params['search'] = "%$search%";
-            } else {
-                $where[] = "e.id = :id";
-                $params['id'] = (int)$search;
-            }
+        try {
+            $data = $cruzzEngine->fetchRows($entity, $search, $mapRunId, $page, $limit);
+            echo json_encode($data);
+        } catch (\Throwable $e) {
+            echo json_encode([
+                'rows' => [],
+                'totalRows' => 0,
+                'totalPages' => 1,
+                'currentPage' => 1,
+                'error' => $e->getMessage()
+            ]);
         }
-
-        // Map Run ID filter (new): resolve entity_ids that were used to generate
-        // frames under this map_run_id, restricted to frames.entity_type = current entity.
-        // If the map run belongs to a different entity type (or doesn't exist / has no
-        // frames), this yields an empty result set by design (per spec).
-        if ($mapRunId !== '') {
-            $mrStmt = $pdo->prepare("SELECT DISTINCT entity_id FROM frames WHERE map_run_id = :mrid AND entity_type = :etype AND entity_id IS NOT NULL");
-            $mrStmt->execute(['mrid' => (int)$mapRunId, 'etype' => $entity]);
-            $mrIds = $mrStmt->fetchAll(PDO::FETCH_COLUMN);
-            if (empty($mrIds)) {
-                echo json_encode([
-                    'rows' => [],
-                    'totalRows' => 0,
-                    'totalPages' => 1,
-                    'currentPage' => 1
-                ]);
-                exit;
-            }
-            $inPlaceholders = [];
-            foreach ($mrIds as $i => $mrEid) {
-                $key = "mrid_$i";
-                $inPlaceholders[] = ":$key";
-                $params[$key] = (int)$mrEid;
-            }
-            $where[] = "e.id IN (" . implode(',', $inPlaceholders) . ")";
-        }
-
-        if (!empty($where)) {
-            $clause = " WHERE " . implode(' AND ', $where);
-            $sqlSelect .= $clause;
-            $countSql  .= $clause;
-        }
-
-        // Sorting — CRUZZ default is id DESC regardless of an `order` column
-        // (deliberate divergence from sql_crud_sketches.php, per spec)
-        $sqlSelect .= " ORDER BY e.id DESC";
-
-        $sqlSelect .= " LIMIT :limit OFFSET :offset";
-
-        $countStmt = $pdo->prepare($countSql);
-        $countStmt->execute($params);
-        $totalRows = $countStmt->fetchColumn();
-        $totalPages = max(1, (int)ceil($totalRows / $limit));
-
-        $stmt = $pdo->prepare($sqlSelect);
-        foreach ($params as $k => $v) $stmt->bindValue(":$k", $v);
-        $stmt->bindValue(':limit', $limit, PDO::PARAM_INT);
-        $stmt->bindValue(':offset', $offset, PDO::PARAM_INT);
-        $stmt->execute();
-
-        echo json_encode([
-            'rows' => $stmt->fetchAll(PDO::FETCH_ASSOC),
-            'totalRows' => (int)$totalRows,
-            'totalPages' => $totalPages,
-            'currentPage' => $page
-        ]);
         exit;
     }
 
@@ -184,90 +112,64 @@ if (isset($_POST['action']) || isset($_GET['action'])) {
         $id = (int)$_POST['id'];
         $field = $_POST['field'];
         $value = $_POST['value'];
-        if (!in_array($field, $columns)) exit('Invalid field');
-        $stmt = $pdo->prepare("UPDATE `$entity` SET `$field` = :value WHERE id = :id");
-        $stmt->execute(['value'=>$value, 'id'=>$id]);
-        exit('success');
+        try {
+            $ok = $cruzzEngine->updateField($entity, $id, $field, $value);
+            exit($ok ? 'success' : 'Error');
+        } catch (\Throwable $e) {
+            exit($e->getMessage());
+        }
     }
 
     if ($action == 'delete') {
         $id = (int)$_POST['id'];
-        $stmt = $pdo->prepare("DELETE FROM `$entity` WHERE id = :id");
-        $stmt->execute(['id'=>$id]);
-        exit('success');
+        try {
+            $cruzzEngine->deleteRow($entity, $id);
+            exit('success');
+        } catch (\Throwable $e) {
+            exit($e->getMessage());
+        }
     }
 
     if ($action == 'add') {
-        $cols = [];
-        $vals = [];
-        $params = [];
-
-        if ($hasName) {
-            $uniqueName = "New " . ucfirst($entity) . " " . time();
-            $cols[] = 'name';
-            $vals[] = ':name';
-            $params['name'] = $uniqueName;
+        try {
+            echo $cruzzEngine->createRow($entity);
+        } catch (\Throwable $e) {
+            http_response_code(500);
+            echo $e->getMessage();
         }
-
-        if ($hasOrder) {
-            $cols[] = '`order`';
-            $vals[] = '0';
-        }
-
-        if (empty($cols)) {
-            // No name/order columns to seed — insert a row relying entirely on column defaults.
-            $stmt = $pdo->prepare("INSERT INTO `$entity` () VALUES ()");
-            $stmt->execute();
-        } else {
-            $stmt = $pdo->prepare("INSERT INTO `$entity` (" . implode(',', $cols) . ") VALUES (" . implode(',', $vals) . ")");
-            $stmt->execute($params);
-        }
-        echo $pdo->lastInsertId();
         exit;
     }
 
     if ($action == 'copy') {
         $id = (int)$_POST['id'];
-        $colsList = implode(", ", array_map(fn($c) => "`$c`", array_filter($columns, fn($c)=> $c !== 'id')));
-        $stmt = $pdo->prepare("SELECT $colsList FROM `$entity` WHERE id = :id");
-        $stmt->execute(['id'=>$id]);
-        $row = $stmt->fetch(PDO::FETCH_ASSOC);
-
-        if ($row) {
-            if(isset($row['name'])) $row['name'] .= ' (Copy)';
-            $placeholders = implode(", ", array_fill(0, count($row), '?'));
-            $stmt = $pdo->prepare("INSERT INTO `$entity` ($colsList) VALUES ($placeholders)");
-            $stmt->execute(array_values($row));
-            echo $pdo->lastInsertId();
+        try {
+            echo $cruzzEngine->copyRow($entity, $id);
+        } catch (\Throwable $e) {
+            http_response_code(500);
+            echo $e->getMessage();
         }
         exit;
     }
 
     if ($action == 'regenerate' && $hasRegenerate) {
         $id = (int)$_POST['id'];
-        $stmt = $pdo->prepare("UPDATE `$entity` SET `$regenCol` = 1 WHERE id = :id");
-        $stmt->execute(['id'=>$id]);
-        exit('success');
+        try {
+            $cruzzEngine->triggerRegenerate($entity, $id);
+            exit('success');
+        } catch (\Throwable $e) {
+            exit($e->getMessage());
+        }
     }
 
     if ($action == 'reorder' && $hasOrder) {
         $orderData = $_POST['order'] ?? [];
-        $stmt = $pdo->prepare("UPDATE `$entity` SET `order` = :order WHERE id = :id");
-        foreach ($orderData as $item) {
-            $stmt->execute(['order'=>(int)$item['order'], 'id'=>(int)$item['id']]);
+        try {
+            $cruzzEngine->reorderRows($entity, $orderData);
+            exit('success');
+        } catch (\Throwable $e) {
+            exit($e->getMessage());
         }
-        exit('success');
     }
-
-    // NOTE: remove_image intentionally omitted — CRUZZ does not display frames/images.
-
-    // NOTE: fetchMapRuns (per-row map-run listing/dropdown) intentionally removed
-    // per spec. Map Run ID is now used purely as a filter on the main 'fetch'
-    // action (see above), resolving frames -> entity_ids for the current entity.
-
-    // NOTE: setActiveMapRun intentionally removed per spec — CRUZZ uses map_run_id
-    // purely as a read-only lookup/filter (resolving frames -> entity_ids), not as
-    // a per-row "active run" assignment.
 
     // Unknown action for this entity/config
     http_response_code(400);
@@ -975,3 +877,4 @@ $(document).ready(function() {
 <script src="/js/sage-home-button.js" data-home="/dashboard.php"></script>
 </body>
 </html>
+

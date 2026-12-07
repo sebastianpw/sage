@@ -85,8 +85,10 @@ try {
             $sourceText = $data['source_text'] ?? '';
             $context = $data['context'] ?? [];
             $title = $data['title'] ?? null;
+            $modelOverride = trim((string)($data['model_override'] ?? '')) ?: null;
+            $fallbackModel = trim((string)($data['fallback_model'] ?? '')) ?: null;
             
-            $run = $engine->runOnce($userId, $templateId, $sourceText, $context, $title);
+            $run = $engine->runOnce($userId, $templateId, $sourceText, $context, $title, $modelOverride, $fallbackModel);
             echo json_encode(['success' => true, 'run' => $run]);
             break;
 

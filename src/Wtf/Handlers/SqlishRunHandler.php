@@ -34,25 +34,46 @@ class SqlishRunHandler implements StepHandlerInterface
             return ['success' => false, 'error' => "sqlish_run step config requires 'template_id'."];
         }
 
-        // Extract the source text from the WTF run context if requested
-        $sourceText = '';
-        if ($sourceKey !== '') {
-            $sourceText = is_string($context[$sourceKey] ?? null) 
-                ? $context[$sourceKey] 
-                : json_encode($context[$sourceKey] ?? '');
+        // Extract the source text from one or more WTF run context keys if requested
+        $keys = [];
+        foreach (explode(',', (string)$sourceKey) as $k) {
+            $k = trim($k);
+            if ($k !== '') $keys[] = $k;
         }
+        if (!empty($config['extra_source_keys']) && is_array($config['extra_source_keys'])) {
+            foreach ($config['extra_source_keys'] as $ek) {
+                $k = trim(is_array($ek) ? (string)($ek['key'] ?? '') : (string)$ek);
+                if ($k !== '') $keys[] = $k;
+            }
+        }
+        $keys = array_values(array_unique($keys));
+        $parts = [];
+        foreach ($keys as $k) {
+            $val = $context[$k] ?? null;
+            if ($val === null && $k === 'source_text' && isset($context['prompt'])) $val = $context['prompt'];
+            if ($val === null) continue;
+            $s = is_string($val) ? $val : json_encode($val, JSON_UNESCAPED_UNICODE);
+            if (trim((string)$s) !== '') $parts[] = ['key' => $k, 'text' => (string)$s];
+        }
+        $sourceText = count($parts) === 1
+            ? $parts[0]['text']
+            : implode("\n\n", array_map(fn($p) => "═══ INPUT: " . strtoupper($p['key']) . " ═══\n" . $p['text'], $parts));
 
         $engine = new SqlishEngine();
 
         try {
             // We pass the full WTF $context as $extraContext so the Sqlish template
             // can resolve any 'context_source_key' fields directly from WTF state.
+            $modelOverride = trim((string)($config['model_override'] ?? '')) ?: null;
+            $fallbackModel = trim((string)($config['fallback_model'] ?? '')) ?: null;
             $run = $engine->runOnce(
                 $userId, 
                 $templateId, 
                 $sourceText, 
                 $context, 
-                'WTF Step: ' . ($step['label'] ?? 'Sqlish Extraction')
+                'WTF Step: ' . ($step['label'] ?? 'Sqlish Extraction'),
+                $modelOverride,
+                $fallbackModel
             );
 
             if ($run['status'] === 'failed') {

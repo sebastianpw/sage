@@ -24,6 +24,7 @@ import re
 import shutil
 import tempfile
 import threading
+import time
 import urllib.request
 import uuid
 import zipfile
@@ -139,12 +140,20 @@ _jobs: Dict[str, dict] = {}
 _JOBS_DIR = Path(tempfile.gettempdir()) / "sage_magazine_pdf_jobs"
 _JOBS_DIR.mkdir(parents=True, exist_ok=True)
 
+_JOB_STUCK_TIMEOUT_SECONDS = 3600   # 60 min max for pending/processing
+_JOB_DONE_TTL_SECONDS      = 7200   # Keep finished/errored PDFs for 2 hours if uncollected
+_EPHEMERAL_DONE_TTL_SECONDS = 300    # Ephemeral narseq PDFs auto-expire after 5 min
+
 def _job_dir(job_id: str) -> Path:
     d = _JOBS_DIR / job_id
     d.mkdir(parents=True, exist_ok=True)
     return d
 
 def _save_job(job_id: str, data: dict) -> None:
+    now = time.time()
+    data.setdefault("created_ts", now)
+    data["updated_ts"] = now
+    data.setdefault("pid", os.getpid())
     _jobs[job_id] = data
     state_file = _job_dir(job_id) / "state.json"
     try:
@@ -153,17 +162,74 @@ def _save_job(job_id: str, data: dict) -> None:
         logger.warning(f"Could not save job state to disk for {job_id}: {e}")
 
 def _get_job(job_id: str) -> Optional[dict]:
-    if job_id in _jobs:
-        return _jobs[job_id]
-    state_file = _job_dir(job_id) / "state.json"
-    if state_file.exists():
+    data = _jobs.get(job_id)
+    if data is None:
+        state_file = _JOBS_DIR / job_id / "state.json"
+        if not state_file.exists():
+            return None
         try:
             data = json.loads(state_file.read_text())
-            _jobs[job_id] = data
-            return data
         except Exception:
-            pass
-    return None
+            return None
+
+    # Detect orphaned in-flight jobs after a PyAPI restart/reload
+    if data.get("status") in ("pending", "processing"):
+        if job_id not in _jobs or data.get("pid") != os.getpid():
+            data["status"] = "error"
+            data["error_message"] = "PyAPI restarted before job finished"
+            _save_job(job_id, data)
+        elif time.time() - float(data.get("updated_ts") or data.get("created_ts") or time.time()) > _JOB_STUCK_TIMEOUT_SECONDS:
+            data["status"] = "error"
+            data["error_message"] = "Job timed out on PyAPI"
+            _save_job(job_id, data)
+
+    _jobs[job_id] = data
+    return data
+
+def _cleanup_stale_jobs() -> None:
+    now = time.time()
+    if not _JOBS_DIR.exists():
+        return
+    for entry in _JOBS_DIR.iterdir():
+        if not entry.is_dir():
+            continue
+        job_id = entry.name
+        state_file = entry / "state.json"
+        if not state_file.exists():
+            try:
+                if now - entry.stat().st_mtime > _JOB_STUCK_TIMEOUT_SECONDS:
+                    shutil.rmtree(str(entry), ignore_errors=True)
+                    _jobs.pop(job_id, None)
+            except Exception:
+                pass
+            continue
+
+        try:
+            data = json.loads(state_file.read_text())
+        except Exception:
+            continue
+
+        status = data.get("status")
+        ref_ts = float(data.get("updated_ts") or data.get("created_ts") or state_file.stat().st_mtime)
+
+        if status in ("pending", "processing"):
+            if job_id not in _jobs or data.get("pid") != os.getpid():
+                data["status"] = "error"
+                data["error_message"] = "PyAPI restarted before job finished"
+                _save_job(job_id, data)
+            elif now - ref_ts > _JOB_STUCK_TIMEOUT_SECONDS:
+                data["status"] = "error"
+                data["error_message"] = "Job timed out on PyAPI"
+                _save_job(job_id, data)
+        elif status in ("done", "error"):
+            custom_ttl = data.get("ttl_seconds")
+            if isinstance(custom_ttl, (int, float)) and custom_ttl > 0:
+                ttl = max(60, min(86400, int(custom_ttl)))
+            else:
+                ttl = _EPHEMERAL_DONE_TTL_SECONDS if data.get("ephemeral") else _JOB_DONE_TTL_SECONDS
+            if now - ref_ts > ttl:
+                _jobs.pop(job_id, None)
+                shutil.rmtree(str(entry), ignore_errors=True)
 
 # ---------------------------------------------------------------------------
 # Pydantic models (used for documentation only — actual input via Form/File)
@@ -193,6 +259,8 @@ class MagazineJobMeta(BaseModel):
     pdf_disable_fuki: bool = False
     pdf_layout: str = "sgtac"
     pdf_page_size: str = "A4"
+    ephemeral: bool = False
+    ttl_seconds: Optional[int] = None
 
 
 # ---------------------------------------------------------------------------
@@ -563,7 +631,23 @@ def _build_pdf_for_language(
         except Exception:
             pass
 
-    if is_auto and cover_img_path and not is_upright_cover and not is_square_cover:
+    show_intro_page = (
+        not (cover_img_path is None and meta.pdf_disable_texts)
+        and not ((is_upright_cover and meta.pdf_full_upright) or (not is_upright_cover and not is_square_cover and getattr(meta, 'pdf_full_landscape', False)) or pdf_page_size == 'square')
+    )
+
+    first_frame_landscape = False
+    if is_auto and not cover_img_path and not show_intro_page and meta.frames:
+        first_img_path = _image_path(job_id, meta.frames[0].frame_id)
+        if first_img_path:
+            try:
+                ir0 = ImageReader(str(first_img_path))
+                fw0, fh0 = ir0.getSize()
+                first_frame_landscape = fw0 > fh0
+            except Exception:
+                pass
+
+    if is_auto and ((cover_img_path and not is_upright_cover and not is_square_cover) or first_frame_landscape):
         doc_pw, doc_ph = pw_l, ph_l
         page_templates = [tpl_landscape, tpl_portrait]
     else:
@@ -612,8 +696,8 @@ def _build_pdf_for_language(
         except Exception as e:
             logger.warning("Cover image load failed for job %s: %s", job_id, e)
 
-    # Only show the text intro if the cover isn't filling the page OR if there was no cover at all
-    if not ((is_upright_cover and meta.pdf_full_upright) or (not is_upright_cover and not is_square_cover and getattr(meta, 'pdf_full_landscape', False)) or pdf_page_size == 'square'):
+    # Only show the text intro if allowed (explicitly suppressed when no cover + pdf_disable_texts)
+    if show_intro_page:
         if is_bleed and ((is_upright_cover and meta.pdf_full_upright) or (not is_upright_cover and not is_square_cover and getattr(meta, 'pdf_full_landscape', False))):
             if is_auto:
                 story.append(NextPageTemplate("portrait"))
@@ -656,10 +740,10 @@ def _build_pdf_for_language(
         cur_frame_h = cur_ph - 2 * MARGIN - (0 if is_bleed else 6 * mm)
         
         # Enforce page template orientation switch right before spawning the new frame page
-        if is_auto:
-            story.append(NextPageTemplate(tpl_id))
-            
-        story.append(PageBreak())
+        if len(story) > 0:
+            if is_auto:
+                story.append(NextPageTemplate(tpl_id))
+            story.append(PageBreak())
 
         if meta.pdf_disable_texts:
             texts = []
@@ -722,7 +806,7 @@ def _build_pdf_for_language(
 
 def _build_job(job_id: str, meta: MagazineJobMeta) -> None:
     """
-    Background thread: builds one PDF per language, zips them, cleans up images.
+    Background thread: builds one PDF per language and keeps them directly (no ZIP).
     Updates _jobs[job_id] throughout.
     """
     job_data = _get_job(job_id)
@@ -732,32 +816,27 @@ def _build_job(job_id: str, meta: MagazineJobMeta) -> None:
     job_data["status"] = "processing"
     _save_job(job_id, job_data)
 
-    job_dir  = _job_dir(job_id)
-    zip_path = job_dir / f"magazine_{meta.series_id}_seq{meta.sequence_id}.zip"
+    job_dir = _job_dir(job_id)
 
     try:
-        pdf_paths = []
+        pdf_files = {}
         for lang in meta.languages:
             pdf_name = f"magazine_seq{meta.sequence_id}_{lang}.pdf"
             pdf_path = job_dir / pdf_name
             logger.info("Building PDF job=%s lang=%s → %s", job_id, lang, pdf_path)
             _build_pdf_for_language(meta, lang, job_id, pdf_path)
-            pdf_paths.append((pdf_name, pdf_path))
+            pdf_files[lang] = str(pdf_path)
 
-        with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
-            for arc_name, pdf_path in pdf_paths:
-                zf.write(str(pdf_path), arc_name)
-
-        for _, p in pdf_paths:
+        for img_file in job_dir.glob("img_*"):
             try:
-                p.unlink()
+                img_file.unlink()
             except Exception:
                 pass
 
-        job_data["status"]     = "done"
-        job_data["result_zip"] = str(zip_path)
+        job_data["status"]    = "done"
+        job_data["pdf_files"] = pdf_files
         _save_job(job_id, job_data)
-        logger.info("PDF job %s done → %s", job_id, zip_path)
+        logger.info("PDF job %s done (%d PDFs)", job_id, len(pdf_files))
 
     except Exception as exc:
         logger.exception("PDF job %s failed: %s", job_id, exc)
@@ -772,6 +851,7 @@ def _build_job(job_id: str, meta: MagazineJobMeta) -> None:
 
 @router.post("/submit")
 async def submit_pdf_job(request: Request):
+    _cleanup_stale_jobs()
     form = await request.form()
     job_meta_str = form.get("job_meta")
     images = form.getlist("images")
@@ -829,6 +909,8 @@ async def submit_pdf_job(request: Request):
         "languages":     meta.languages,
         "result_zip":    None,
         "error_message": None,
+        "ephemeral":     bool(getattr(meta, "ephemeral", False)),
+        "ttl_seconds":   getattr(meta, "ttl_seconds", None),
     }
     _save_job(job_id, job_data)
 
@@ -840,6 +922,7 @@ async def submit_pdf_job(request: Request):
 
 @router.get("/status/{job_id}")
 async def poll_pdf_job(job_id: str):
+    _cleanup_stale_jobs()
     job = _get_job(job_id)
     if not job:
         raise HTTPException(status_code=404, detail="Job not found")
@@ -854,23 +937,49 @@ async def poll_pdf_job(job_id: str):
     })
 
 
-@router.get("/download/{job_id}")
-async def download_pdf_job(job_id: str):
+@router.get("/download/{job_id}/{lang}")
+async def download_pdf_job_lang(job_id: str, lang: str):
     job = _get_job(job_id)
     if not job:
         raise HTTPException(status_code=404, detail="Job not found")
     if job["status"] != "done":
         raise HTTPException(status_code=409, detail=f"Job is not done yet (status: {job['status']})")
 
-    zip_path = job.get("result_zip")
-    if not zip_path or not Path(zip_path).exists():
-        raise HTTPException(status_code=410, detail="Result file no longer available")
+    pdf_files = job.get("pdf_files") or {}
+    pdf_path = pdf_files.get(lang)
+    if not pdf_path or not Path(pdf_path).exists():
+        raise HTTPException(status_code=410, detail=f"PDF for language '{lang}' no longer available")
 
-    seq_id = job.get("sequence_id", "unknown")
     return FileResponse(
-        path=zip_path,
-        media_type="application/zip",
-        filename=f"magazine_seq{seq_id}_pdfs.zip",
+        path=pdf_path,
+        media_type="application/pdf",
+        filename=Path(pdf_path).name,
+    )
+
+
+@router.get("/download/{job_id}")
+async def download_pdf_job(job_id: str, lang: Optional[str] = None):
+    job = _get_job(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found")
+    if job["status"] != "done":
+        raise HTTPException(status_code=409, detail=f"Job is not done yet (status: {job['status']})")
+
+    pdf_files = job.get("pdf_files") or {}
+    if lang and lang in pdf_files:
+        pdf_path = pdf_files[lang]
+    elif pdf_files:
+        pdf_path = next(iter(pdf_files.values()))
+    else:
+        pdf_path = None
+
+    if not pdf_path or not Path(pdf_path).exists():
+        raise HTTPException(status_code=410, detail="Result PDF no longer available")
+
+    return FileResponse(
+        path=pdf_path,
+        media_type="application/pdf",
+        filename=Path(pdf_path).name,
     )
 
 

@@ -1,0 +1,305 @@
+<?php
+// src/Service/Tools/KgToolProvider.php
+namespace App\Service\Tools;
+
+class KgToolProvider implements ToolProviderInterface
+{
+    public function getDefinitions(): array
+    {
+        return [
+            [
+                'name' => 'kg_list_nodes',
+                'category' => 'kg',
+                'autoload' => 'on_demand',
+                'tool_type' => 'php_service',
+                'description' => 'Search, filter, and paginate Knowledge Graph nodes (kg_nodes) via SQL keyword/category/type OR semantic vector search (semantic=true via PyAPI Chroma).',
+                'is_enabled' => true,
+                'config' => [
+                    'class' => 'App\\Service\\KgEngine',
+                    'method' => 'listNodes',
+                    'pass_mode' => 'named_params',
+                ],
+                'parameters' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'query' => ['type' => 'string', 'description' => 'Keyword/numeric ID or natural-language query when semantic=true'],
+                        'semantic' => ['type' => 'boolean', 'description' => 'Set true to use PyAPI Chroma semantic vector search', 'default' => false],
+                        'node_type' => ['type' => 'string', 'description' => 'Optional filter: character, location, concept, event, arc, episode, relationship, note'],
+                        'category_id' => ['type' => 'integer', 'description' => 'Optional kg_categories.id filter (0 = root/uncategorized)'],
+                        'include_subcategories' => ['type' => 'boolean', 'default' => true],
+                        'status' => ['type' => 'string', 'enum' => ['active', 'archived', 'all'], 'default' => 'active'],
+                        'include_content_excerpt' => ['type' => 'boolean', 'default' => false],
+                        'page' => ['type' => 'integer', 'default' => 1],
+                        'per_page' => ['type' => 'integer', 'default' => 30],
+                    ],
+                ],
+            ],
+            [
+                'name' => 'kg_get_node',
+                'category' => 'kg',
+                'autoload' => 'on_demand',
+                'tool_type' => 'php_service',
+                'description' => 'Inspect a Knowledge Graph node in detail: category path, Markdown content, continuity_data, outgoing & incoming edges, optional linked visuals (sketches/frames/curation), and optional semantic edge candidates.',
+                'is_enabled' => true,
+                'config' => [
+                    'class' => 'App\\Service\\KgEngine',
+                    'method' => 'getNode',
+                    'pass_mode' => 'named_params',
+                ],
+                'parameters' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'node_id' => ['type' => 'integer', 'description' => 'Target kg_nodes.id'],
+                        'include_content' => ['type' => 'boolean', 'default' => true],
+                        'include_visuals' => ['type' => 'boolean', 'description' => 'Resolve linked sketches, frames, and sketch_analysis scores', 'default' => false],
+                        'include_edge_candidates' => ['type' => 'boolean', 'description' => 'Query Chroma for semantically related unlinked KG nodes', 'default' => false],
+                    ],
+                    'required' => ['node_id'],
+                ],
+            ],
+            [
+                'name' => 'kg_manage_node',
+                'category' => 'kg',
+                'autoload' => 'on_demand',
+                'tool_type' => 'php_service',
+                'description' => 'Create, edit (partial-safe, supports append_content and continuity_data merge), move to category, archive, or restore a Knowledge Graph node. When operation="create", you MUST pass an explicit "node_id" allocated from your active project\'s reserved range in kg_id_reservations (auto-increment will violate project boundaries).',
+                'is_enabled' => true,
+                'config' => [
+                    'class' => 'App\\Service\\KgEngine',
+                    'method' => 'manageNode',
+                    'pass_mode' => 'named_params',
+                ],
+                'parameters' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'operation' => ['type' => 'string', 'enum' => ['create', 'edit', 'move', 'archive', 'restore']],
+                        'node_id' => ['type' => 'integer', 'description' => 'For edit/move/archive/restore: target kg_nodes.id. For create: explicit ID from your project reserved block in kg_id_reservations.'],
+                        'name' => ['type' => 'string', 'description' => 'Node name (required for create)'],
+                        'node_type' => ['type' => 'string', 'description' => 'e.g. note, relationship, character, location, event, concept, arc, episode'],
+                        'category_id' => ['type' => 'integer', 'description' => 'Target kg_categories.id (0 moves to root)'],
+                        'content' => ['type' => 'string', 'description' => 'Full Markdown lore body'],
+                        'append_content' => ['type' => 'string', 'description' => 'Append Markdown text to existing content (edit)'],
+                        'description' => ['type' => 'string', 'description' => 'Short summary'],
+                        'keywords' => ['type' => 'string', 'description' => 'Comma-separated keywords'],
+                        'continuity_data' => [
+                            'type' => 'object',
+                            'description' => 'Continuity state/timeline JSON: {tag_type, faction, attitude, location, knows, does_not_know, open_hooks, last_seen, pref_window, max_absence, milestones:[{page,dimension,weight,event,consequence}]}',
+                        ],
+                        'merge_continuity' => ['type' => 'boolean', 'description' => 'Merge passed continuity_data keys into existing JSON on edit', 'default' => true],
+                        'sort_order' => ['type' => 'integer'],
+                    ],
+                    'required' => ['operation'],
+                ],
+            ],
+            [
+                'name' => 'kg_manage_edges',
+                'category' => 'kg',
+                'autoload' => 'on_demand',
+                'tool_type' => 'php_service',
+                'description' => 'List, add (single or batch "edges" array), update, or remove relationships & entity links in kg_node_items (KG-to-KG edges or links to sketch, character, location, md_doc, episode, etc.). On add, you may pass an explicit "edge_id" from your project\'s reserved kg_node_items range in kg_id_reservations.',
+                'is_enabled' => true,
+                'config' => [
+                    'class' => 'App\\Service\\KgEngine',
+                    'method' => 'manageEdges',
+                    'pass_mode' => 'named_params',
+                ],
+                'parameters' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'operation' => ['type' => 'string', 'enum' => ['list', 'add', 'update', 'remove']],
+                        'node_id' => ['type' => 'integer', 'description' => 'Source kg_nodes.id'],
+                        'edge_id' => ['type' => 'integer', 'description' => 'Target kg_node_items.id (for update/remove) or explicit ID from reserved range (for add)'],
+                        'edge_ids' => [
+                            'type' => 'array',
+                            'description' => 'Batch kg_node_items.id values for remove',
+                            'items' => ['type' => 'integer'],
+                        ],
+                        'item_type' => ['type' => 'string', 'description' => 'kg_node, character, anima, location, background, artifact, vehicle, generative, sketch, frame, md_doc, episode, board, other'],
+                        'item_id' => ['type' => 'integer', 'description' => 'Target entity/node ID'],
+                        'item_label' => ['type' => 'string', 'description' => 'Display label (auto-resolved for kg_node if omitted)'],
+                        'relationship' => ['type' => 'string', 'description' => 'Relationship label e.g. allied_with, located_in, caused_by, mentor_of'],
+                        'note' => ['type' => 'string', 'description' => 'Optional edge note or metadata'],
+                        'edges' => [
+                            'type' => 'array',
+                            'description' => 'Batch array for add: [{id, node_id, item_type, item_id, item_label, relationship, note}]',
+                            'items' => [
+                                'type' => 'object',
+                                'properties' => [
+                                    'id' => ['type' => 'integer', 'description' => 'Optional explicit edge_id from reserved block'],
+                                    'node_id' => ['type' => 'integer'],
+                                    'item_type' => ['type' => 'string'],
+                                    'item_id' => ['type' => 'integer'],
+                                    'item_label' => ['type' => 'string'],
+                                    'relationship' => ['type' => 'string'],
+                                    'note' => ['type' => 'string'],
+                                ],
+                                'required' => ['item_type'],
+                            ],
+                        ],
+                    ],
+                    'required' => ['operation'],
+                ],
+            ],
+            [
+                'name' => 'kg_traverse_graph',
+                'category' => 'kg',
+                'autoload' => 'on_demand',
+                'tool_type' => 'php_service',
+                'description' => 'Explore Knowledge Graph relationships for storytelling and curation: "neighborhood" (BFS 1..3 hops around seed node(s) with edges), "find_path" (shortest relationship chain between node_id and target_node_id), "hubs" (most connected nodes), or "orphans" (disconnected nodes).',
+                'is_enabled' => true,
+                'config' => [
+                    'class' => 'App\\Service\\KgEngine',
+                    'method' => 'traverseGraph',
+                    'pass_mode' => 'named_params',
+                ],
+                'parameters' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'operation' => ['type' => 'string', 'enum' => ['neighborhood', 'find_path', 'hubs', 'orphans'], 'default' => 'neighborhood'],
+                        'node_id' => ['type' => 'integer', 'description' => 'Focal/source kg_nodes.id'],
+                        'node_ids' => [
+                            'type' => 'array',
+                            'description' => 'Multiple seed node IDs for neighborhood',
+                            'items' => ['type' => 'integer'],
+                        ],
+                        'target_node_id' => ['type' => 'integer', 'description' => 'Destination kg_nodes.id (required for find_path)'],
+                        'hops' => ['type' => 'integer', 'description' => 'BFS hop depth (1..3)', 'default' => 1],
+                        'direction' => ['type' => 'string', 'enum' => ['both', 'outgoing', 'incoming'], 'default' => 'both'],
+                        'relationship_filter' => ['type' => 'string', 'description' => 'Optional substring filter on edge relationship'],
+                        'node_type_filter' => ['type' => 'string', 'description' => 'Optional filter on neighbor/hub/orphan node_type'],
+                        'include_content' => ['type' => 'boolean', 'default' => false],
+                        'include_continuity' => ['type' => 'boolean', 'default' => false],
+                        'limit' => ['type' => 'integer', 'default' => 60],
+                    ],
+                ],
+            ],
+            [
+                'name' => 'kg_manage_categories',
+                'category' => 'kg',
+                'autoload' => 'on_demand',
+                'tool_type' => 'php_service',
+                'description' => 'List, create, edit/move, or delete KG organizational category folders (kg_categories). On create, you may provide an explicit "category_id" from your project\'s reserved kg_categories block in kg_id_reservations.',
+                'is_enabled' => true,
+                'config' => [
+                    'class' => 'App\\Service\\KgEngine',
+                    'method' => 'manageCategories',
+                    'pass_mode' => 'named_params',
+                ],
+                'parameters' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'operation' => ['type' => 'string', 'enum' => ['list', 'create', 'edit', 'delete'], 'default' => 'list'],
+                        'category_id' => ['type' => 'integer', 'description' => 'Target kg_categories.id (for edit/delete/subtree filter) or explicit ID from reserved block (for create)'],
+                        'name' => ['type' => 'string', 'description' => 'Category name'],
+                        'parent_id' => ['type' => 'integer', 'description' => 'Parent category ID (0 = root)'],
+                        'description' => ['type' => 'string'],
+                        'sort_order' => ['type' => 'integer'],
+                        'include_nodes' => ['type' => 'boolean', 'description' => 'For list: include active nodes inside each category', 'default' => false],
+                    ],
+                ],
+            ],
+            [
+                'name' => 'kg_continuity_matrix',
+                'category' => 'kg',
+                'autoload' => 'on_demand',
+                'tool_type' => 'php_service',
+                'description' => 'Inspect character/entity continuity states and temporal milestones across the Knowledge Graph (tag_type, faction, attitude, location, knows, does_not_know, open_hooks, and page milestones).',
+                'is_enabled' => true,
+                'config' => [
+                    'class' => 'App\\Service\\KgEngine',
+                    'method' => 'getContinuityMatrix',
+                    'pass_mode' => 'named_params',
+                ],
+                'parameters' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'tag_type' => ['type' => 'string', 'description' => 'Optional filter: CORE, MAJOR, RECURRING, TAGGED SUPPORT, EXTRA'],
+                        'node_type' => ['type' => 'string', 'description' => 'Optional node_type filter (e.g. character)'],
+                        'node_ids' => [
+                            'type' => 'array',
+                            'description' => 'Optional explicit kg_nodes.id filter',
+                            'items' => ['type' => 'integer'],
+                        ],
+                        'page_filter' => ['type' => 'string', 'description' => 'Optional milestone page filter e.g. P12'],
+                        'include_milestones' => ['type' => 'boolean', 'default' => true],
+                    ],
+                ],
+            ],
+            [
+                'name' => 'kg_narrative_bundle',
+                'category' => 'kg',
+                'autoload' => 'on_demand',
+                'tool_type' => 'php_service',
+                'description' => 'Build KG-to-Story narrative bundles (with canonical sketch & latest frame resolution), validate & save curated sequences to narrative_sequences, or read/update kg_filter_state (live/staging graph filter).',
+                'is_enabled' => true,
+                'config' => [
+                    'class' => 'App\\Service\\KgEngine',
+                    'method' => 'narrativeBundle',
+                    'pass_mode' => 'named_params',
+                ],
+                'parameters' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'operation' => ['type' => 'string', 'enum' => ['build_bundle', 'save_sequence', 'get_filter_state', 'set_filter_state'], 'default' => 'build_bundle'],
+                        'focal_node_id' => ['type' => 'integer', 'description' => 'For build_bundle: focal kg_nodes.id'],
+                        'hop_mode' => ['type' => 'string', 'enum' => ['manual', '1hop', '2hop'], 'default' => '1hop'],
+                        'reading_mode' => ['type' => 'string', 'enum' => ['atlas', 'tour', 'story'], 'default' => 'atlas'],
+                        'manual_node_ids' => [
+                            'type' => 'array',
+                            'description' => 'For build_bundle: explicit kg_nodes.id list',
+                            'items' => ['type' => 'integer'],
+                        ],
+                        'include_edges' => ['type' => 'boolean', 'default' => true],
+                        'max_content_chars' => ['type' => 'integer', 'description' => 'Max content chars per node in build_bundle (0 omits content)', 'default' => 1200],
+                        'sequence_name' => ['type' => 'string', 'description' => 'For save_sequence: sequence name'],
+                        'sequence_description' => ['type' => 'string', 'description' => 'For save_sequence: sequence description'],
+                        'items' => [
+                            'type' => 'array',
+                            'description' => 'For save_sequence: [{kg_node_id, sketch_id, frame_id, role, reason}]',
+                            'items' => [
+                                'type' => 'object',
+                                'properties' => [
+                                    'kg_node_id' => ['type' => 'integer'],
+                                    'sketch_id' => ['type' => 'integer'],
+                                    'frame_id' => ['type' => 'integer'],
+                                    'role' => ['type' => 'string'],
+                                    'reason' => ['type' => 'string'],
+                                ],
+                            ],
+                        ],
+                        'filter_mode' => ['type' => 'string', 'enum' => ['live', 'staging'], 'description' => 'For set_filter_state'],
+                        'filter_node_ids' => [
+                            'type' => 'array',
+                            'description' => 'For set_filter_state: node IDs to show (omit/null to clear filter)',
+                            'items' => ['type' => 'integer'],
+                        ],
+                    ],
+                ],
+            ],
+            [
+                'name' => 'kg_serve_mini_graph',
+                'category' => 'kg',
+                'autoload' => 'on_demand',
+                'tool_type' => 'php_service',
+                'description' => 'Present an interactive Mini Graph trigger card in Chatty/KG Agent for a KG or AG node. Clicking "Open Graph" opens a lightweight iframe modal running mini_graph.php around that node without polluting the main DOM.',
+                'is_enabled' => true,
+                'config' => [
+                    'class' => 'App\\Service\\KgEngine',
+                    'method' => 'serveMiniGraph',
+                    'pass_mode' => 'named_params',
+                ],
+                'parameters' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'node_id' => ['type' => 'integer', 'description' => 'Target kg_nodes.id (or ag_nodes.id when graph="ag"). Provide this OR node_name.'],
+                        'node_name' => ['type' => 'string', 'description' => 'Optional node name to look up if node_id is not specified'],
+                        'graph' => ['type' => 'string', 'enum' => ['kg', 'ag'], 'default' => 'kg'],
+                        'hops' => ['type' => 'integer', 'description' => 'Neighborhood hop depth (1..4)', 'default' => 1],
+                        'doc_id' => ['type' => 'integer', 'description' => 'Required documentations.id when graph="ag"'],
+                        'label' => ['type' => 'string', 'description' => 'Optional custom display title on the Mini Graph card'],
+                    ],
+                ],
+            ],
+        ];
+    }
+}

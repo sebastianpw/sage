@@ -1236,10 +1236,21 @@ body { background: var(--pl-bg); color: var(--pl-text); font-family: 'Syne', sys
 .pl-nav-btn { font-family:'Space Mono',monospace; font-size:.7rem; padding:5px 9px; border:1px solid var(--pl-border); border-radius:4px; color:var(--pl-text-dim); text-decoration:none; transition:all .2s; background:var(--pl-surface); cursor:pointer; display:inline-flex; align-items:center; gap:4px; white-space:nowrap; }
 .pl-nav-btn:hover { color:var(--pl-teal); border-color:var(--pl-teal); }
 
-@media (max-width: 480px) {
-    .pl-nav { padding-left: 60px; gap: 4px; padding-right: 6px; }
-    .pl-nav-btn { padding: 4px 6px; font-size: 0.65rem; }
+@media (max-width: 560px) {
+    .pl-nav { padding-left: 60px; gap: 4px; padding-right: 8px; flex-wrap: wrap; }
+    .pl-nav-btn { padding: 4px 7px; font-size: 0.65rem; }
 }
+.pdf-profile-pills { display:flex; flex-wrap:wrap; gap:6px; }
+.pdf-profile-pill { font-family:'Space Mono',monospace; font-size:.65rem; padding:3px 8px; border-radius:12px; border:1px solid var(--pl-border); background:var(--pl-card); color:var(--pl-teal); text-transform:uppercase; letter-spacing:.5px; }
+.pdf-job-card { background:var(--pl-card); border:1px solid var(--pl-border); border-radius:6px; padding:12px; display:none; flex-direction:column; gap:10px; }
+.pdf-job-card.active { display:flex; }
+.pdf-status-badge { font-family:'Space Mono',monospace; font-size:.62rem; letter-spacing:.08em; text-transform:uppercase; padding:3px 8px; border-radius:14px; font-weight:700; }
+.pdf-status-badge.pending { background:var(--pl-surface); color:var(--pl-text-dim); border:1px solid var(--pl-border); }
+.pdf-status-badge.processing { background:rgba(58,181,200,0.14); color:var(--pl-teal); border:1px solid var(--pl-teal); }
+.pdf-status-badge.done { background:rgba(34,197,94,0.15); color:#22c55e; border:1px solid #22c55e; }
+.pdf-status-badge.error { background:rgba(239,68,68,0.15); color:#ef4444; border:1px solid #ef4444; }
+.pdf-spinner { width:16px; height:16px; border:2px solid var(--pl-border); border-top-color:var(--pl-amber); border-radius:50%; animation:pdfSpin .65s linear infinite; display:inline-block; }
+@keyframes pdfSpin { to { transform: rotate(360deg); } }
 
 .workspace { max-width:900px; margin:0 auto; padding:30px 15px 100px; }
 
@@ -1434,6 +1445,7 @@ body { background: var(--pl-bg); color: var(--pl-text); font-family: 'Syne', sys
         box-shadow: 0 4px 15px rgba(0,0,0,.2);
         transition: border-color 0.15s, background 0.15s, color 0.15s, padding 0.15s;
         pointer-events: auto;
+        cursor: pointer;
         -webkit-user-select: none;
         user-select: none;
     }
@@ -1475,14 +1487,26 @@ body { background: var(--pl-bg); color: var(--pl-text); font-family: 'Syne', sys
     <button class="pl-nav-btn mass-action-btn" style="display:none; color:#ff4444; border-color:rgba(255,68,68,0.3);" onclick="massDelete()">Del</button>
     <button class="pl-nav-btn mass-action-btn" style="display:none; margin-right:auto;" onclick="openMassCopyModal()">Copy</button>
     
-    <button class="pl-nav-btn" id="massToggleBtn" onclick="toggleMassMode()" style="margin-left:auto;">
-        Mass
+    <button class="pl-nav-btn" id="massToggleBtn" onclick="toggleMassMode()" style="margin-left:auto;" title="Toggle Mass Mode">
+        <i class="bi bi-list-check"></i>
     </button>
+    
+    <button class="pl-nav-btn" onclick="openSortModal()" title="Sort Sequence">
+        <i class="bi bi-sort-down"></i>
+    </button>
+    
     <a href="view_scrollmagic_narseq.php?id=<?= $seqId ?>" class="pl-nav-btn" title="View in ScrollMagic">
-        <i class="bi bi-film"></i> Magic
+        <i class="bi bi-film"></i>
     </a>
+    
     <button class="pl-nav-btn" onclick="openForgeModal()" style="background:var(--pl-teal); color:#000; border-color:var(--pl-teal); font-weight:bold;">
         <i class="bi bi-funnel"></i> Add
+    </button>
+    <button class="pl-nav-btn" onclick="openContinuityExportModal()" title="Export Continuity JSON">
+        <i class="bi bi-braces"></i> Cont
+    </button>
+    <button class="pl-nav-btn" onclick="openPdfExportModal()" title="Render Ephemeral Full-Bleed A4 Auto PDF" style="border-color:rgba(245,166,35,0.45); color:var(--pl-amber);">
+        <i class="bi bi-file-earmark-pdf"></i> PDF
     </button>
     <button class="pl-nav-btn" onclick="exportSequence(event)" title="Export JSON">
         <i class="bi bi-download"></i> JSON
@@ -1494,13 +1518,11 @@ body { background: var(--pl-bg); color: var(--pl-text); font-family: 'Syne', sys
         Drag and drop items to reorder, use arrows to cycle frames, or click "SPLIT HERE" to divide this sequence.
     </div>
 
-    <?php if (empty($itemIds)): ?>
-        <div id="emptyDropZone">
-            <div class="dz-icon">🎞</div>
-            <div class="dz-title">Drop Frame Here</div>
-            <div class="dz-hint">Open Add above,<br>find a frame and drag it onto this zone.</div>
-        </div>
-    <?php endif; ?>
+    <div id="emptyDropZone" style="<?= !empty($itemIds) ? 'display:none;' : '' ?>">
+        <div class="dz-icon">🎞</div>
+        <div class="dz-title">Drop Frame Here</div>
+        <div class="dz-hint">Tap here or open Add above,<br>find a frame and drag it onto this zone.</div>
+    </div>
 
     <div id="sequenceList" class="editor-pswp-gallery">
     <?php foreach ($itemIds as $idx => $item):
@@ -1522,7 +1544,7 @@ body { background: var(--pl-bg); color: var(--pl-text); font-family: 'Syne', sys
             $thumb         = $framesBySketch[$sid][0]['filename'];
         }
     ?>
-        <div class="seq-item-wrap" data-idx="<?= $idx ?>">
+        <div class="seq-item-wrap" data-idx="<?= $idx ?>" data-sketch-id="<?= $sid ?>">
             <div class="scene-block">
                 <div class="item-remove-btn" title="Remove from sequence" onclick="removeSequenceItem(this)"><i class="bi bi-x"></i></div>
                 <div class="item-mass-checkbox" title="Select item"><input type="checkbox" class="mass-check" value="<?= $idx ?>"></div>
@@ -1564,6 +1586,29 @@ body { background: var(--pl-bg); color: var(--pl-text); font-family: 'Syne', sys
             </div>
         </div>
     <?php endforeach; ?>
+    </div>
+</div>
+
+<!-- Sort Modal -->
+<div id="sortModal" class="su-modal-backdrop" onmousedown="if(event.target===this)closeSortModal()">
+    <div class="su-modal-box" style="max-width:400px;">
+        <div class="su-modal-header">
+            <div class="su-modal-title"><i class="bi bi-sort-down"></i> Sort Sequence</div>
+            <button onclick="closeSortModal()" class="su-modal-close">✕</button>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:12px;">
+            <div>
+                <label style="display:block;font-family:'Space Mono',monospace;font-size:.7rem;color:var(--pl-text-dim);margin-bottom:5px;text-transform:uppercase;letter-spacing:1px;">Sort Method</label>
+                <select id="sortMethod" class="su-input">
+                    <option value="sketch_asc">Sketch ID (Ascending)</option>
+                    <option value="sketch_desc">Sketch ID (Descending)</option>
+                </select>
+            </div>
+        </div>
+        <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:24px; flex-wrap:wrap;">
+            <button onclick="closeSortModal()" class="pl-btn pl-btn-secondary">Cancel</button>
+            <button onclick="applySort()" class="pl-btn pl-btn-primary">Apply Sort</button>
+        </div>
     </div>
 </div>
 
@@ -1737,6 +1782,107 @@ body { background: var(--pl-bg); color: var(--pl-text); font-family: 'Syne', sys
     </div>
 </div>
 
+<!-- Continuity JSON Export Modal -->
+<div id="continuityExportModal" class="su-modal-backdrop" onmousedown="if(event.target===this)closeContinuityExportModal()">
+    <div class="su-modal-box" style="max-width:640px; max-height:90vh; display:flex; flex-direction:column;">
+        <div class="su-modal-header">
+            <div class="su-modal-title" style="color:var(--pl-teal);"><i class="bi bi-braces"></i> Continuity JSON Export</div>
+            <button onclick="closeContinuityExportModal()" class="su-modal-close">✕</button>
+        </div>
+
+        <div style="display:flex; flex-direction:column; gap:12px; flex:1; min-height:0; overflow-y:auto;">
+            <div style="display:flex; gap:12px; flex-wrap:wrap; align-items:flex-end;">
+                <div style="flex:1; min-width:140px;">
+                    <label style="display:block;font-family:'Space Mono',monospace;font-size:.7rem;color:var(--pl-text-dim);margin-bottom:5px;text-transform:uppercase;letter-spacing:1px;">Tag Prefix (e.g. XY1)</label>
+                    <input type="text" id="cePrefix" class="su-input" value="XY1" maxlength="16" style="font-size:16px; font-family:'Space Mono',monospace; text-transform:uppercase;" oninput="this.value=this.value.toUpperCase().replace(/[^A-Z0-9_]/g,''); saveCePrefix(); buildContinuityExportJson();">
+                </div>
+                <div style="flex:2; min-width:200px; display:flex; flex-direction:column; gap:8px; padding-bottom:2px;">
+                    <label style="display:flex; align-items:center; gap:8px; font-size:0.8rem; color:var(--pl-text); cursor:pointer;">
+                        <input type="checkbox" id="ceIncludeSketches" style="width:16px; height:16px; accent-color:var(--pl-teal); cursor:pointer;" onchange="buildContinuityExportJson()">
+                        Include <code>sketches</code> entry per character
+                    </label>
+                    <label style="display:flex; align-items:center; gap:8px; font-size:0.8rem; color:var(--pl-text); cursor:pointer;">
+                        <input type="checkbox" id="ceIncludeFrameId" checked style="width:16px; height:16px; accent-color:var(--pl-teal); cursor:pointer;" onchange="buildContinuityExportJson()">
+                        Include <code>img2img_frame_id</code> on tags
+                    </label>
+                </div>
+            </div>
+
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+                <span style="font-family:'Space Mono',monospace; font-size:.7rem; color:var(--pl-text-dim);" id="ceStatsLabel">Loading sequence sketches…</span>
+            </div>
+
+            <textarea id="ceJsonOutput" class="su-input" style="flex:1; min-height:260px; font-family:'Space Mono',monospace; font-size:0.75rem; line-height:1.45; resize:vertical;" spellcheck="false"></textarea>
+        </div>
+
+        <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:16px; flex-wrap:wrap; border-top:1px solid var(--pl-border); padding-top:12px;">
+            <button onclick="closeContinuityExportModal()" class="pl-btn pl-btn-secondary">Close</button>
+            <button onclick="copyContinuityJson()" class="pl-btn pl-btn-teal"><i class="bi bi-clipboard"></i> Copy to Clipboard</button>
+            <button onclick="downloadContinuityJson()" class="pl-btn pl-btn-primary"><i class="bi bi-download"></i> Download JSON</button>
+        </div>
+    </div>
+</div>
+
+<!-- Ephemeral PDF Export Modal (Cinemagic Hub Style) -->
+<div id="pdfExportModal" class="su-modal-backdrop" onmousedown="if(event.target===this)closePdfExportModal()">
+    <div class="su-modal-box" style="max-width:480px; max-height:90vh; overflow-y:auto;">
+        <div class="su-modal-header">
+            <div class="su-modal-title" style="color:var(--pl-amber); display:flex; align-items:center; gap:8px;">
+                <i class="bi bi-file-earmark-pdf"></i> PDF Export
+            </div>
+            <button onclick="closePdfExportModal()" class="su-modal-close">✕</button>
+        </div>
+
+        <div style="display:flex; flex-direction:column; gap:12px;">
+            <div style="font-size:0.85rem; color:var(--pl-text); line-height:1.4;">
+                <strong id="pdfSeqLabel"></strong>
+                <div style="font-family:'Space Mono',monospace; font-size:0.7rem; color:var(--pl-text-dim); margin-top:3px;" id="pdfItemMeta"></div>
+            </div>
+
+            <div class="pdf-profile-pills">
+                <span class="pdf-profile-pill">Anime Full Bleed</span>
+                <span class="pdf-profile-pill">A4 Auto</span>
+                <span class="pdf-profile-pill">No Text</span>
+                <span class="pdf-profile-pill">No Fuki</span>
+                <span class="pdf-profile-pill" style="color:var(--pl-amber);">Ephemeral</span>
+            </div>
+
+            <div>
+                <label style="display:block;font-family:'Space Mono',monospace;font-size:.68rem;color:var(--pl-text-dim);margin-bottom:5px;text-transform:uppercase;letter-spacing:1px;">PyAPI Base URL</label>
+                <input type="text" id="pdfPyapiUrl" class="su-input" style="font-size:16px; font-family:'Space Mono',monospace;" placeholder="http://127.0.0.1:8009">
+                <div style="font-size:0.66rem; color:var(--pl-text-dim); margin-top:4px;">
+                    Compiled transiently on PyAPI and streamed directly to your device (not stored on server).
+                </div>
+            </div>
+
+            <div id="pdfJobCard" class="pdf-job-card">
+                <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
+                    <div style="min-width:0; flex:1;">
+                        <div style="font-family:'Space Mono',monospace; font-size:0.75rem; font-weight:700; color:var(--pl-text);" id="pdfJobSummary">Submitting…</div>
+                        <div style="font-size:0.7rem; color:#ef4444; margin-top:4px; word-break:break-word;" id="pdfJobError"></div>
+                    </div>
+                    <div style="display:flex; align-items:center; gap:8px; flex-shrink:0;">
+                        <span class="pdf-status-badge pending" id="pdfJobBadge">PENDING</span>
+                        <span class="pdf-spinner" id="pdfJobSpinner"></span>
+                    </div>
+                </div>
+                <div id="pdfJobActions" style="display:none; gap:8px; flex-wrap:wrap; align-items:center;">
+                    <a id="pdfDownloadLink" href="#" download class="pl-btn pl-btn-teal" style="text-decoration:none; display:inline-flex; align-items:center; gap:6px;" onclick="markPdfDownloaded()">
+                        <i class="bi bi-download"></i> Download PDF
+                    </a>
+                </div>
+            </div>
+        </div>
+
+        <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:18px; border-top:1px solid var(--pl-border); padding-top:14px;">
+            <button onclick="closePdfExportModal()" class="pl-btn pl-btn-secondary">Close</button>
+            <button id="pdfGenerateBtn" onclick="submitEphemeralPdf()" class="pl-btn pl-btn-primary" style="display:inline-flex; align-items:center; gap:6px;">
+                <i class="bi bi-file-earmark-pdf"></i> Generate PDF
+            </button>
+        </div>
+    </div>
+</div>
+
 <!-- Entity Details Modal (Iframe) -->
 <div class="su-modal-backdrop" id="entity-modal-backdrop" onmousedown="if(event.target===this)closeEntityModal()">
     <div class="su-modal-box" style="max-width:700px; height:85vh; padding:0; display:flex; flex-direction:column; overflow:hidden;">
@@ -1792,6 +1938,162 @@ body { background: var(--pl-bg); color: var(--pl-text); font-family: 'Syne', sys
 const originalName = <?= json_encode($seq['name']) ?>;
 const SEQ_ID = <?= $seqId ?>;
 const frameRegistry = <?= json_encode($framesBySketch, JSON_UNESCAPED_UNICODE) ?>;
+
+// ── Continuity JSON Export ───────────────────────────────────────────────────
+let ceItemsCache = [];
+const CE_PREFIX_LS_KEY = 'narseq_continuity_prefix';
+
+function saveCePrefix() {
+    try {
+        localStorage.setItem(CE_PREFIX_LS_KEY, document.getElementById('cePrefix').value.trim());
+    } catch (e) {}
+}
+
+async function openContinuityExportModal() {
+    const modal = document.getElementById('continuityExportModal');
+    const ta = document.getElementById('ceJsonOutput');
+    const stats = document.getElementById('ceStatsLabel');
+
+    try {
+        const savedPrefix = localStorage.getItem(CE_PREFIX_LS_KEY);
+        if (savedPrefix) document.getElementById('cePrefix').value = savedPrefix;
+    } catch (e) {}
+
+    ta.value = '';
+    stats.textContent = 'Loading sequence sketches…';
+    modal.classList.add('active');
+
+    try {
+        const fd = new URLSearchParams();
+        fd.append('action', 'get_continuity_export_items');
+        fd.append('sequence_id', SEQ_ID);
+
+        const res = await fetch('narseq_api.php', { method: 'POST', body: fd }).then(r => r.json());
+        if (!res.success) {
+            stats.textContent = res.message || 'Failed to load items';
+            if (window.Toast) Toast.show(res.message || 'Load failed', 'error');
+            return;
+        }
+        ceItemsCache = res.items || [];
+        buildContinuityExportJson();
+    } catch (e) {
+        stats.textContent = 'Network error loading sketches';
+        if (window.Toast) Toast.show('Network error', 'error');
+    }
+}
+
+function closeContinuityExportModal() {
+    document.getElementById('continuityExportModal').classList.remove('active');
+}
+
+function sanitizeCeTagSuffix(name, fallbackIdx) {
+    let clean = String(name || '')
+        .toUpperCase()
+        .replace(/[^A-Z0-9]+/g, '_')
+        .replace(/^_+|_+$/g, '');
+    if (!clean) clean = 'CHAR_' + String(fallbackIdx + 1).padStart(2, '0');
+    return clean;
+}
+
+function buildContinuityExportJson() {
+    const prefixInput = document.getElementById('cePrefix').value.trim().toUpperCase().replace(/[^A-Z0-9_]/g, '');
+    const prefix = prefixInput || 'XY1';
+    const includeSketches = document.getElementById('ceIncludeSketches').checked;
+    const includeFrameId = document.getElementById('ceIncludeFrameId').checked;
+
+    const continuityTagsNew = {};
+    const sketchesOut = [];
+    const usedTags = new Set();
+
+    ceItemsCache.forEach((item, idx) => {
+        const charName = String(item.sketch_name || ('Character ' + (idx + 1))).trim();
+        let suffix = sanitizeCeTagSuffix(charName, idx);
+
+        // Strip redundant prefix if sketch name already begins with "<PREFIX>_"
+        if (suffix.startsWith(prefix + '_')) {
+            suffix = suffix.slice(prefix.length + 1) || ('CHAR_' + String(idx + 1).padStart(2, '0'));
+        }
+
+        // Enforce 50-char tag_name column limit cleanly & guarantee uniqueness
+        const maxSuffixLen = Math.max(4, 50 - prefix.length - 1);
+        let baseTag = (prefix + '_' + suffix.slice(0, maxSuffixLen)).replace(/_+$/g, '');
+        let tag = baseTag;
+        let dup = 2;
+        while (usedTags.has(tag)) {
+            const dupSuf = '_' + dup;
+            tag = baseTag.slice(0, 50 - dupSuf.length) + dupSuf;
+            dup++;
+        }
+        usedTags.add(tag);
+
+        const desc = (item.description && item.description.trim()) ? item.description.trim() : charName;
+        if (includeFrameId && item.frame_id) {
+            continuityTagsNew[tag] = {
+                description: desc,
+                img2img_frame_id: Number(item.frame_id)
+            };
+        } else {
+            continuityTagsNew[tag] = desc;
+        }
+
+        if (includeSketches) {
+            sketchesOut.push({
+                name: (prefix + ' ' + charName).slice(0, 100),
+                description: `${charName} ({${tag}})`
+            });
+        }
+    });
+
+    const payload = {
+        continuity_tags_new: continuityTagsNew
+    };
+    if (includeSketches) {
+        payload.sketches = sketchesOut;
+    }
+
+    document.getElementById('ceJsonOutput').value = JSON.stringify(payload, null, 2);
+    document.getElementById('ceStatsLabel').textContent =
+        `${Object.keys(continuityTagsNew).length} continuity tag(s)` +
+        (includeSketches ? ` + ${sketchesOut.length} sketch(es)` : '');
+}
+
+async function copyContinuityJson() {
+    const ta = document.getElementById('ceJsonOutput');
+    const txt = ta.value;
+    if (!txt) return;
+    try {
+        if (navigator.clipboard && window.isSecureContext) {
+            await navigator.clipboard.writeText(txt);
+            if (window.Toast) Toast.show('Continuity JSON copied to clipboard', 'success');
+            return;
+        }
+    } catch (e) {}
+    try {
+        ta.focus();
+        ta.select();
+        ta.setSelectionRange(0, txt.length);
+        const ok = document.execCommand('copy');
+        if (window.Toast) Toast.show(ok ? 'Continuity JSON copied' : 'Select text manually to copy', ok ? 'success' : 'error');
+    } catch (e) {
+        if (window.Toast) Toast.show('Clipboard copy failed', 'error');
+    }
+}
+
+function downloadContinuityJson() {
+    const txt = document.getElementById('ceJsonOutput').value;
+    if (!txt) return;
+    const prefix = (document.getElementById('cePrefix').value.trim() || 'XY1').toLowerCase();
+    const blob = new Blob([txt], { type: 'application/json;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${prefix}_sequence_${SEQ_ID}_continuity.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    if (window.Toast) Toast.show('Continuity JSON downloaded', 'success');
+}
 
 // ── Export Sequence ──────────────────────────────────────────────────────────
 function exportSequence(e) {
@@ -1925,12 +2227,6 @@ document.addEventListener('DOMContentLoaded', () => {
 
     const emptyZone = document.getElementById('emptyDropZone');
 
-    function refreshEmptyZone() {
-        if (!emptyZone) return;
-        const hasItems = container.querySelectorAll('.seq-item-wrap').length > 0;
-        emptyZone.style.display = hasItems ? 'none' : 'flex';
-    }
-
     if (emptyZone) {
         emptyZone.addEventListener('pointerenter', () => {
             emptyZone.classList.add('drag-over');
@@ -1938,13 +2234,11 @@ document.addEventListener('DOMContentLoaded', () => {
         emptyZone.addEventListener('pointerleave', () => {
             emptyZone.classList.remove('drag-over');
         });
+        emptyZone.addEventListener('click', () => {
+            if (justDroppedForge || pointerForgeDragSrc || pointerDragSrc) return;
+            openForgeModal();
+        });
     }
-
-    const _origRender = window.renderInsertedItem;
-    window.renderInsertedItem = function(res, insertIndex) {
-        _origRender(res, insertIndex);
-        refreshEmptyZone();
-    };
 
     refreshEmptyZone();
 
@@ -1992,6 +2286,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     let pointerDragSrc = null, pointerClone = null, pointerOffsetY = 0;
     let pointerForgeDragSrc = null, pointerForgeClone = null, forgeOffsetX = 0, forgeOffsetY = 0;
+    let justDroppedForge = false;
 
     container.addEventListener('pointerdown', e => {
         const handle = e.target.closest('.drag-handle');
@@ -2153,31 +2448,73 @@ document.addEventListener('DOMContentLoaded', () => {
             }
 
             if (didLand) {
+                justDroppedForge = true;
+                setTimeout(() => { justDroppedForge = false; }, 350);
                 insertForgeItemToSequence(card.dataset.sketchId, card.dataset.frameId, insertIndex);
             }
         }
     });
 
-    function persistSortOrder() {
-        const wraps = Array.from(document.querySelectorAll('.seq-item-wrap'));
-        const originalIndices = wraps.map(w => w.dataset.idx);
+}); // End of DOMContentLoaded
 
-        const fd = new URLSearchParams();
-        fd.append('action', 'reorder_sequence');
-        fd.append('sequence_id', SEQ_ID);
-        fd.append('order', originalIndices.join(','));
+// ── Persistence Logic (Global Scope) ─────────────────────────────────────────
+function persistSortOrder() {
+    const wraps = Array.from(document.querySelectorAll('.seq-item-wrap'));
+    const originalIndices = wraps.map(w => w.dataset.idx);
 
-        fetch('narseq_api.php', { method: 'POST', body: fd })
-            .then(r => r.json()).then(res => {
-                if (res.success) {
-                    reindexSequenceVisuals();
-                    if (window.Toast) Toast.show('Sequence reordered.', 'success');
-                } else {
-                    if (window.Toast) Toast.show(res.message || 'Reorder failed', 'error');
-                }
-            });
-    }
-});
+    const fd = new URLSearchParams();
+    fd.append('action', 'reorder_sequence');
+    fd.append('sequence_id', SEQ_ID);
+    fd.append('order', originalIndices.join(','));
+
+    fetch('narseq_api.php', { method: 'POST', body: fd })
+        .then(r => r.json()).then(res => {
+            if (res.success) {
+                reindexSequenceVisuals();
+                if (window.Toast) Toast.show('Sequence reordered.', 'success');
+            } else {
+                if (window.Toast) Toast.show(res.message || 'Reorder failed', 'error');
+            }
+        }).catch(err => {
+            if (window.Toast) Toast.show('Network error', 'error');
+        });
+}
+
+// ── Sort Logic ───────────────────────────────────────────────────────────────
+function openSortModal() {
+    document.getElementById('sortModal').classList.add('active');
+}
+
+function closeSortModal() {
+    document.getElementById('sortModal').classList.remove('active');
+}
+
+function applySort() {
+    const method = document.getElementById('sortMethod').value;
+    const container = document.getElementById('sequenceList');
+    if (!container) return;
+    
+    const wraps = Array.from(container.querySelectorAll('.seq-item-wrap'));
+    
+    wraps.sort((a, b) => {
+        const idA = parseInt(a.dataset.sketchId) || 0;
+        const idB = parseInt(b.dataset.sketchId) || 0;
+        
+        if (method === 'sketch_asc') {
+            return idA - idB;
+        } else if (method === 'sketch_desc') {
+            return idB - idA;
+        }
+        return 0; // fallback
+    });
+    
+    // Re-append wraps to container in the sorted order
+    wraps.forEach(w => container.appendChild(w));
+    
+    // Persist to server (which uses their original indices to instruct the backend)
+    persistSortOrder();
+    closeSortModal();
+}
 
 function insertForgeItemToSequence(sketchId, frameId, insertIndex) {
     if (window.Toast) Toast.show('Inserting item...', 'info');
@@ -2193,11 +2530,10 @@ function insertForgeItemToSequence(sketchId, frameId, insertIndex) {
         .then(r => r.json())
         .then(res => {
             if (res.success) {
-                renderInsertedItem(res, res.insert_index);
+                const finalIdx = (res && typeof res.insert_index === 'number') ? res.insert_index : insertIndex;
+                renderInsertedItem(res, finalIdx);
+                refreshEmptyZone();
                 if (window.Toast) Toast.show('Item added to sequence.', 'success');
-                
-                const emptyMsg = document.getElementById('emptyListMsg');
-                if (emptyMsg) emptyMsg.style.display = 'none';
             } else {
                 if (window.Toast) Toast.show(res.message || 'Insert failed', 'error');
             }
@@ -2234,25 +2570,47 @@ function addMapRunToSequence(mapRunId) {
         });
 }
 
+function refreshEmptyZone() {
+    const emptyZone = document.getElementById('emptyDropZone');
+    const container = document.getElementById('sequenceList');
+    if (!emptyZone || !container) return;
+    const hasItems = container.querySelectorAll('.seq-item-wrap').length > 0;
+    emptyZone.style.display = hasItems ? 'none' : 'flex';
+}
+
 function renderInsertedItem(res, insertIndex) {
     const container = document.getElementById('sequenceList');
-    frameRegistry[res.sketch.id] = res.all_frames;
+    if (!container) return;
+
+    const sketch = res.sketch || {};
+    const frame = res.frame || {};
+    const sketchId = parseInt(sketch.id || res.sketch_id || 0);
+    const frameId = parseInt(frame.id || res.frame_id || 0);
+    const frameFile = frame.filename || res.filename || '';
+    const allFrames = res.all_frames || [];
+
+    if (sketchId > 0) {
+        frameRegistry[sketchId] = allFrames;
+    }
     
     const wrap = document.createElement('div');
     wrap.className = 'seq-item-wrap';
+    wrap.dataset.sketchId = sketchId;
     
     let cycleBtns = '';
-    if (res.all_frames.length > 1) {
+    if (allFrames.length > 1) {
         cycleBtns = `
             <div style="display:flex; gap:8px; margin-top:8px; width:100%; justify-content:space-between;">
-                <button class="frame-cycle-btn" onclick="cycleSeqFrame(this, ${res.sketch.id}, -1)" title="Previous Frame"><i class="bi bi-chevron-left"></i></button>
-                <button class="frame-cycle-btn" onclick="cycleSeqFrame(this, ${res.sketch.id}, 1)" title="Next Frame"><i class="bi bi-chevron-right"></i></button>
+                <button class="frame-cycle-btn" onclick="cycleSeqFrame(this, ${sketchId}, -1)" title="Previous Frame"><i class="bi bi-chevron-left"></i></button>
+                <button class="frame-cycle-btn" onclick="cycleSeqFrame(this, ${sketchId}, 1)" title="Next Frame"><i class="bi bi-chevron-right"></i></button>
             </div>
         `;
     }
     
-    const safeName = res.sketch.name ? res.sketch.name.replace(/"/g, '&quot;').replace(/'/g, "\\'") : '';
-    const safeDesc = res.sketch.description ? res.sketch.description.replace(/</g, '&lt;').replace(/>/g, '&gt;') : 'No description.';
+    const rawName = sketch.name || ('Sketch #' + sketchId);
+    const safeName = rawName.replace(/"/g, '&quot;').replace(/'/g, "\\'");
+    const rawDesc = sketch.description || 'No description.';
+    const safeDesc = rawDesc.replace(/</g, '&lt;').replace(/>/g, '&gt;');
     
     wrap.innerHTML = `
         <div class="scene-block">
@@ -2261,16 +2619,16 @@ function renderInsertedItem(res, insertIndex) {
             <div class="drag-handle" title="Drag to reorder"><i class="bi bi-grip-vertical"></i></div>
             <div class="sketch-flex">
                 <div style="display:flex; flex-direction:column; align-items:center; flex-shrink:0;">
-                    <div class="sketch-thumb" data-active-frame="${res.frame.id}">
-                        <a href="${res.frame.filename}" class="editor-pswp-item" data-pswp-width="1024" data-pswp-height="1024" target="_blank">
-                            <img src="${res.frame.filename}" loading="lazy" onload="this.parentElement.dataset.pswpWidth = this.naturalWidth; this.parentElement.dataset.pswpHeight = this.naturalHeight;">
+                    <div class="sketch-thumb" data-active-frame="${frameId}">
+                        <a href="${frameFile}" class="editor-pswp-item" data-pswp-width="1024" data-pswp-height="1024" target="_blank">
+                            <img src="${frameFile}" loading="lazy" onload="this.parentElement.dataset.pswpWidth = this.naturalWidth; this.parentElement.dataset.pswpHeight = this.naturalHeight;">
                         </a>
                     </div>
                     ${cycleBtns}
                 </div>
                 <div class="sketch-info">
-                    <div class="sketch-id" onclick="openEntityModal('sketches', ${res.sketch.id}, this.nextElementSibling.textContent.trim())" title="Open Details">Item <span class="sketch-id-num">--</span> &bull; Sketch #${res.sketch.id}</div>
-                    <div class="sketch-title" contenteditable="true" spellcheck="false" onfocus="this.dataset.orig = this.textContent.trim()" onblur="saveSketchTitle(this, ${res.sketch.id})" onkeydown="if(event.key==='Enter'){event.preventDefault();this.blur();}">${res.sketch.name}</div>
+                    <div class="sketch-id" onclick="openEntityModal('sketches', ${sketchId}, this.nextElementSibling.textContent.trim())" title="Open Details">Item <span class="sketch-id-num">--</span> &bull; Sketch #${sketchId}</div>
+                    <div class="sketch-title" contenteditable="true" spellcheck="false" onfocus="this.dataset.orig = this.textContent.trim()" onblur="saveSketchTitle(this, ${sketchId})" onkeydown="if(event.key==='Enter'){event.preventDefault();this.blur();}">${safeName}</div>
                     <div class="sketch-desc">${safeDesc}</div>
                 </div>
             </div>
@@ -2283,13 +2641,21 @@ function renderInsertedItem(res, insertIndex) {
     `;
     
     const existingWraps = Array.from(container.querySelectorAll('.seq-item-wrap'));
-    if (insertIndex === -1 || insertIndex >= existingWraps.length) {
+    let targetIdx = -1;
+    if (typeof insertIndex === 'number' && !isNaN(insertIndex)) {
+        targetIdx = insertIndex;
+    } else if (res && typeof res.insert_index === 'number' && !isNaN(res.insert_index)) {
+        targetIdx = res.insert_index;
+    }
+
+    if (targetIdx === -1 || targetIdx >= existingWraps.length || !existingWraps[targetIdx]) {
         container.appendChild(wrap);
     } else {
-        container.insertBefore(wrap, existingWraps[insertIndex]);
+        container.insertBefore(wrap, existingWraps[targetIdx]);
     }
     
     reindexSequenceVisuals();
+    refreshEmptyZone();
     if (window.initLightbox) window.initLightbox();
     closeForgeModal();
 }
@@ -2335,6 +2701,7 @@ function removeSequenceItem(btn) {
                         const emptyMsg = document.getElementById('emptyListMsg');
                         if (emptyMsg) emptyMsg.style.display = 'block';
                     }
+                    refreshEmptyZone();
                     if (window.Toast) Toast.show('Item removed.', 'success');
                 }, 300);
             } else {
@@ -2783,6 +3150,186 @@ function submitSplit(loadPart) {
                 Toast.show(res.message || 'Split failed', 'error');
             }
         });
+}
+
+// ── Ephemeral PDF Export Modal ───────────────────────────────────────────────
+let ephPdfState = {
+    pyJobId: null,
+    pyapiUrl: null,
+    pollTimer: null,
+    lastDownloadClickTs: 0,
+    isSubmitting: false
+};
+
+function openPdfExportModal() {
+    const itemCount = document.querySelectorAll('.seq-item-wrap').length;
+    document.getElementById('pdfSeqLabel').textContent = `#${SEQ_ID} — ${originalName}`;
+    document.getElementById('pdfItemMeta').textContent = `${itemCount} sequence item(s) in current order`;
+
+    const savedPy = localStorage.getItem('sage_pyapi_url') || 'http://127.0.0.1:8009';
+    const urlInput = document.getElementById('pdfPyapiUrl');
+    urlInput.value = savedPy;
+    urlInput.onchange = () => {
+        localStorage.setItem('sage_pyapi_url', urlInput.value.trim() || 'http://127.0.0.1:8009');
+    };
+
+    const card = document.getElementById('pdfJobCard');
+    card.classList.remove('active');
+    document.getElementById('pdfJobError').textContent = '';
+    document.getElementById('pdfJobActions').style.display = 'none';
+
+    const btn = document.getElementById('pdfGenerateBtn');
+    btn.disabled = false;
+    btn.innerHTML = '<i class="bi bi-file-earmark-pdf"></i> Generate PDF';
+
+    document.getElementById('pdfExportModal').classList.add('active');
+}
+
+function closePdfExportModal() {
+    document.getElementById('pdfExportModal').classList.remove('active');
+    if (ephPdfState.pollTimer) {
+        clearTimeout(ephPdfState.pollTimer);
+        ephPdfState.pollTimer = null;
+    }
+    const sinceDl = Date.now() - ephPdfState.lastDownloadClickTs;
+    if (ephPdfState.pyJobId && ephPdfState.pyapiUrl && sinceDl > 15000) {
+        cleanupEphemeralPdf(ephPdfState.pyJobId, ephPdfState.pyapiUrl);
+        ephPdfState.pyJobId = null;
+    }
+}
+
+function cleanupEphemeralPdf(pyJobId, pyapiUrl) {
+    if (!pyJobId || !pyapiUrl) return;
+    const fd = new URLSearchParams();
+    fd.append('action', 'cleanup_ephemeral_pdf');
+    fd.append('pyapi_job_id', pyJobId);
+    fd.append('pyapi_url', pyapiUrl);
+    fetch('narseq_api.php', { method: 'POST', body: fd, keepalive: true }).catch(() => {});
+}
+
+function markPdfDownloaded() {
+    ephPdfState.lastDownloadClickTs = Date.now();
+}
+
+function setPdfJobUi(status, summaryText, errorText = '', downloadHref = '') {
+    const card = document.getElementById('pdfJobCard');
+    const badge = document.getElementById('pdfJobBadge');
+    const spin = document.getElementById('pdfJobSpinner');
+    const sumEl = document.getElementById('pdfJobSummary');
+    const errEl = document.getElementById('pdfJobError');
+    const actEl = document.getElementById('pdfJobActions');
+    const dlEl = document.getElementById('pdfDownloadLink');
+
+    card.classList.add('active');
+    badge.className = `pdf-status-badge ${status}`;
+    badge.textContent = status.toUpperCase();
+    spin.style.display = (status === 'pending' || status === 'processing') ? 'inline-block' : 'none';
+    sumEl.textContent = summaryText || '';
+    errEl.textContent = errorText || '';
+
+    if (status === 'done' && downloadHref) {
+        dlEl.href = downloadHref;
+        actEl.style.display = 'flex';
+    } else {
+        actEl.style.display = 'none';
+    }
+}
+
+async function submitEphemeralPdf() {
+    if (ephPdfState.isSubmitting) return;
+    const itemCount = document.querySelectorAll('.seq-item-wrap').length;
+    if (itemCount === 0) {
+        if (window.Toast) Toast.show('Sequence has no items.', 'warn');
+        return;
+    }
+
+    const pyapiUrl = document.getElementById('pdfPyapiUrl').value.trim().replace(/\/$/, '') || 'http://127.0.0.1:8009';
+    localStorage.setItem('sage_pyapi_url', pyapiUrl);
+
+    if (ephPdfState.pollTimer) {
+        clearTimeout(ephPdfState.pollTimer);
+        ephPdfState.pollTimer = null;
+    }
+    if (ephPdfState.pyJobId && ephPdfState.pyapiUrl) {
+        cleanupEphemeralPdf(ephPdfState.pyJobId, ephPdfState.pyapiUrl);
+        ephPdfState.pyJobId = null;
+    }
+
+    const btn = document.getElementById('pdfGenerateBtn');
+    ephPdfState.isSubmitting = true;
+    btn.disabled = true;
+    btn.innerHTML = '<i class="bi bi-hourglass-split"></i> Packaging…';
+    setPdfJobUi('pending', 'Packaging frames & submitting to PyAPI…');
+
+    try {
+        const fd = new URLSearchParams();
+        fd.append('action', 'submit_ephemeral_pdf');
+        fd.append('sequence_id', SEQ_ID);
+        fd.append('pyapi_url', pyapiUrl);
+
+        const res = await fetch('narseq_api.php', { method: 'POST', body: fd }).then(r => r.json());
+        if (!res.success) {
+            throw new Error(res.message || 'Submission failed');
+        }
+
+        ephPdfState.pyJobId = res.pyapi_job_id;
+        ephPdfState.pyapiUrl = res.pyapi_url || pyapiUrl;
+
+        const skipNote = (res.skipped_items > 0 || res.missing_files > 0)
+            ? ` (${(res.skipped_items || 0) + (res.missing_files || 0)} without image skipped)`
+            : '';
+        setPdfJobUi('processing', `Rendering ${res.frames_count} page(s)${skipNote}…`);
+
+        if (window.Toast) Toast.show('PDF job submitted to PyAPI', 'info');
+        scheduleEphemeralPdfPoll();
+    } catch (e) {
+        setPdfJobUi('error', 'Submission failed', e.message);
+        if (window.Toast) Toast.show(e.message || 'PDF export failed', 'error');
+        btn.disabled = false;
+        btn.innerHTML = '<i class="bi bi-file-earmark-pdf"></i> Generate PDF';
+    } finally {
+        ephPdfState.isSubmitting = false;
+    }
+}
+
+function scheduleEphemeralPdfPoll() {
+    ephPdfState.pollTimer = setTimeout(pollEphemeralPdf, 2000);
+}
+
+async function pollEphemeralPdf() {
+    const jobId = ephPdfState.pyJobId;
+    const pyUrl = ephPdfState.pyapiUrl;
+    if (!jobId || !pyUrl) return;
+
+    const btn = document.getElementById('pdfGenerateBtn');
+    try {
+        const fd = new URLSearchParams();
+        fd.append('action', 'poll_ephemeral_pdf');
+        fd.append('pyapi_job_id', jobId);
+        fd.append('pyapi_url', pyUrl);
+
+        const res = await fetch('narseq_api.php', { method: 'POST', body: fd }).then(r => r.json());
+        if (!res.success) throw new Error(res.message || 'Poll failed');
+
+        if (res.status === 'done') {
+            const dlUrl = `narseq_api.php?action=download_ephemeral_pdf&pyapi_job_id=${encodeURIComponent(jobId)}&sequence_id=${encodeURIComponent(SEQ_ID)}&pyapi_url=${encodeURIComponent(pyUrl)}`;
+            setPdfJobUi('done', `Seq #${SEQ_ID} PDF ready for download`, '', dlUrl);
+            btn.disabled = false;
+            btn.innerHTML = '<i class="bi bi-arrow-repeat"></i> Re-render PDF';
+            if (window.Toast) Toast.show('PDF ready to download!', 'success');
+        } else if (res.status === 'error') {
+            setPdfJobUi('error', 'PDF rendering failed', res.error_message || 'Unknown error');
+            btn.disabled = false;
+            btn.innerHTML = '<i class="bi bi-file-earmark-pdf"></i> Retry PDF';
+            if (window.Toast) Toast.show(res.error_message || 'PDF failed', 'error');
+        } else {
+            const label = res.status === 'processing' ? 'Rendering PDF pages…' : 'Queued on PyAPI…';
+            setPdfJobUi(res.status, label);
+            scheduleEphemeralPdfPoll();
+        }
+    } catch (e) {
+        scheduleEphemeralPdfPoll();
+    }
 }
 
 // ── Entity Modals ────────────────────────────────────────────────────────────

@@ -1,21 +1,30 @@
 <?php
 // public/view_db_migration_admin.php
+// ─────────────────────────────────────────────────────────────────────────────
+// SAGE Schema Studio
+// Unified 2-tab Studio UI:
+//   1. Rollout & Update (init_main_structure.sql + init_main_data.sql + ShadowDB)
+//   2. Parallel Sync (Live DB-to-DB diff & migration)
+// ─────────────────────────────────────────────────────────────────────────────
 require_once __DIR__ . '/bootstrap.php';
-require __DIR__ . '/env_locals.php';
+require_once __DIR__ . '/env_locals.php';
+
+$userId = $_SESSION['user_id'] ?? null;
+if (!$userId) { header('Location: /login.php'); exit; }
 
 $spw = \App\Core\SpwBase::getInstance();
 $pdo = $spw->getPDO();
 $fileLogger = $spw->getFileLogger();
 
-$pageTitle = "Database Migration Manager";
-ob_start();
-
-// Get available databases
 $databases = [];
 try {
     $stmt = $pdo->query("SHOW DATABASES");
     while ($row = $stmt->fetch(PDO::FETCH_COLUMN)) {
-        if (!in_array($row, ['information_schema', 'mysql', 'performance_schema', 'sys'])) {
+        if (
+            !in_array($row, ['information_schema', 'mysql', 'performance_schema', 'sys'], true)
+            && strpos($row, '_sage_shadow_') !== 0
+            && strpos($row, '_sage_pkg_base_') !== 0
+        ) {
             $databases[] = $row;
         }
     }
@@ -25,268 +34,646 @@ try {
     }
 }
 
-// Current configured database
 $currentDb = $spw->getDbName();
 ?>
-<link rel="stylesheet" href="/css/base.css">
-<link rel="stylesheet" href="/css/toast.css">
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css">
-
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=0.7, viewport-fit=cover">
+<title>SAGE Schema Studio</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Mono:ital,wght@0,400;0,700;1,400&family=Syne:wght@400;600;700;800&display=swap" rel="stylesheet">
+<link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+<script>
+(function() {
+  try {
+    var t = localStorage.getItem('spw_theme');
+    if (t) document.documentElement.setAttribute('data-theme', t);
+  } catch(e) {}
+})();
+</script>
 <style>
-/* ── BEAP Inspired Theme & Variables ── */
-:root,[data-theme="dark"]{
-    --bp-bg:#080b10;--bp-surface:#0e1319;--bp-card:#111820;--bp-border:#1c2535;
-    --bp-text:#c8d4e8;--bp-dim:#5a6a80;--bp-amber:#f5a623;--bp-teal:#3ab5c8;
-    --bp-purple:#9b72e0;--bp-green:#3ab87f;--bp-red:#f66;
-}
-[data-theme="light"]{
-    --bp-bg:#f4f6fa;--bp-surface:#fff;--bp-card:#fff;--bp-border:#d0d8e8;
-    --bp-text:#1a2233;--bp-dim:#7a8aaa;--bp-amber:#c8880a;--bp-teal:#1a8090;
-    --bp-purple:#7040c0;--bp-green:#1a8060;--bp-red:#d44;
-}
-body{background:var(--bp-bg);color:var(--bp-text);font-family:'Syne',system-ui,sans-serif;margin:0;padding:0;}
-
-.bp-nav{display:flex;align-items:center;gap:10px;padding:10px 16px;background:rgba(0,0,0,.6);border-bottom:1px solid var(--bp-border);position:sticky;top:0;z-index:100;backdrop-filter:blur(6px);flex-wrap:wrap;}
-[data-theme="light"] .bp-nav{background:rgba(244,246,250,.92);}
-.bp-nav-title{font-family:'Space Mono',monospace;font-size:.85rem;font-weight:bold;color:var(--bp-purple);letter-spacing:1px;text-transform:uppercase;margin-right:auto;}
-
-.bp-btn{padding:7px 14px;border-radius:4px;border:1px solid;font-family:'Space Mono',monospace;font-size:.75rem;cursor:pointer;transition:all .15s;white-space:nowrap;background:var(--bp-card);color:var(--bp-dim);border-color:var(--bp-border);}
-.bp-btn:hover:not(:disabled){color:var(--bp-teal);border-color:var(--bp-teal);}
-.bp-btn-teal{border-color:var(--bp-teal);background:var(--bp-teal);color:#000;font-weight:bold;}
-.bp-btn-teal:hover:not(:disabled){filter:brightness(1.1);}
-.bp-btn-amber{border-color:var(--bp-amber);background:var(--bp-amber);color:#000;font-weight:bold;}
-.bp-btn-amber:hover:not(:disabled){filter:brightness(1.1);}
-.bp-btn-purple{border-color:var(--bp-purple);background:var(--bp-purple);color:#fff;font-weight:bold;}
-.bp-btn-purple:hover:not(:disabled){filter:brightness(1.1);}
-.bp-btn-sm{padding:4px 8px;font-size:.65rem;}
-.bp-btn:disabled{opacity:.45;cursor:not-allowed;}
-
-.bp-input{width:100%;box-sizing:border-box;background:var(--bp-card);color:var(--bp-text);border:1px solid var(--bp-border);border-radius:4px;padding:8px 12px;font-family:'Syne',sans-serif;font-size:.85rem;outline:none;transition:border-color .2s;}
-.bp-input:focus{border-color:var(--bp-teal);}
-
-.bp-workspace{max-width:960px;margin:0 auto;padding:24px 15px 100px;}
-
-.bp-tabs{display:flex;gap:0;border-bottom:2px solid var(--bp-border);margin-bottom:20px;}
-.bp-tab{padding:8px 16px;font-family:'Space Mono',monospace;font-size:.72rem;text-transform:uppercase;letter-spacing:1px;cursor:pointer;color:var(--bp-dim);border-bottom:2px solid transparent;margin-bottom:-2px;transition:all .15s;}
-.bp-tab.active{color:var(--bp-purple);border-bottom-color:var(--bp-purple);}
-.bp-tab:hover:not(.active){color:var(--bp-text);}
-.bp-tab-pane{display:none;}
-.bp-tab-pane.active{display:block;}
-
-.bp-card{background:var(--bp-surface);border:1px solid var(--bp-border);border-radius:6px;padding:14px;margin-bottom:20px;display:flex;flex-direction:column;gap:12px;}
-.bp-card-header{font-family:'Space Mono',monospace;font-size:.85rem;font-weight:bold;color:var(--bp-text);margin-bottom:8px;display:flex;justify-content:space-between;align-items:center;}
-.bp-card-header-badge { font-size: 0.7rem; color: var(--bp-purple); background: rgba(155,114,224,0.15); padding: 2px 8px; border-radius: 12px; }
-
-.field-label{font-family:'Space Mono',monospace;font-size:.65rem;text-transform:uppercase;letter-spacing:1px;color:var(--bp-dim);margin-bottom:4px;}
-
-/* ── Custom UI for Migration Tool ── */
-.diff-section { margin-bottom:12px; border:1px solid var(--bp-border); border-radius:4px; overflow:hidden;}
-.diff-header {
-    display:flex; justify-content:space-between; align-items:center;
-    padding:8px 12px; background:var(--bp-card); cursor:pointer;
-    font-size:.85rem; font-weight:bold; transition: background 0.2s;
-}
-.diff-header:hover { background: rgba(58,181,200,.07); }
-.diff-body { padding:12px; background:var(--bp-surface); display:none; border-top:1px solid var(--bp-border); font-size:.8rem; }
-.diff-body.show { display:block; }
-
-.sql-preview {
-    background:var(--bp-bg); padding:12px; border-radius:4px; font-family:monospace; font-size:.75rem;
-    white-space:pre-wrap; word-wrap:break-word; max-height:400px; overflow:auto;
-    border: 1px solid var(--bp-border); color: var(--bp-dim); margin-top:8px;
+:root {
+  --bg:           #080b10;
+  --surface:      #0e1319;
+  --card:         #111820;
+  --card-hover:   #151f2b;
+  --border:       #1c2535;
+  --border-glow:  #2a3a52;
+  --text:         #c8d4e8;
+  --text-dim:     #6a7b94;
+  --text-bright:  #eef4ff;
+  --amber:        #f5a623;
+  --amber-dim:    rgba(245,166,35,0.1);
+  --green:        #22d3a0;
+  --green-dim:    rgba(34,211,160,0.12);
+  --red:          #f05060;
+  --red-dim:      rgba(240,80,96,0.1);
+  --teal:         #2dd4bf;
+  --teal-dim:     rgba(45,212,191,0.12);
+  --violet:       #a78bfa;
+  --violet-dim:   rgba(167,139,250,0.12);
+  --mono:         'Space Mono', monospace;
+  --sans:         'Syne', system-ui, sans-serif;
+  --radius:       8px;
+  --radius-lg:    12px;
 }
 
-.migration-step { padding:12px; border-left:3px solid var(--bp-teal); margin-bottom:8px; background:var(--bp-card); border-radius:0 4px 4px 0; border:1px solid var(--bp-border); border-left-width:3px; }
-.migration-step.safe { border-left-color: var(--bp-green); }
-.migration-step.warning { border-left-color: var(--bp-amber); }
-.migration-step.danger { border-left-color: var(--bp-red); }
+:root[data-theme="light"], html[data-theme="light"] {
+  --bg:           #f6f8fa;
+  --surface:      #e5e9f0;
+  --card:         #ffffff;
+  --card-hover:   #f3f4f6;
+  --border:       #d1d5db;
+  --border-glow:  #9ca3af;
+  --text:         #111827;
+  --text-dim:     #4b5563;
+  --text-bright:  #000000;
+  --amber:        #d97706;
+  --amber-dim:    rgba(217,119,6,0.1);
+  --green:        #059669;
+  --green-dim:    rgba(5,150,105,0.12);
+  --red:          #dc2626;
+  --red-dim:      rgba(220,38,38,0.1);
+  --teal:         #0d9488;
+  --teal-dim:     rgba(13,148,136,0.12);
+  --violet:       #7c3aed;
+  --violet-dim:   rgba(124,58,237,0.12);
+}
 
-.bp-spinner{display:inline-block;width:14px;height:14px;border:2px solid rgba(255,255,255,.3);border-top-color:#fff;border-radius:50%;animation:bpspin .6s linear infinite;vertical-align:middle;margin-right:5px;}
-@keyframes bpspin{to{transform:rotate(360deg)}}
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+html, body {
+  height: 100%; background: var(--bg); color: var(--text);
+  font-family: var(--sans); font-size: 14px; line-height: 1.5;
+  -webkit-font-smoothing: antialiased; overflow: hidden; touch-action: manipulation;
+}
+::-webkit-scrollbar { width: 5px; height: 5px; }
+::-webkit-scrollbar-thumb { background: var(--border-glow); border-radius: 4px; }
+
+.st-shell { display: flex; flex-direction: column; height: 100dvh; overflow: hidden; }
+
+.st-header {
+  height: 52px; flex-shrink: 0; display: flex; align-items: center; justify-content: space-between;
+  padding: 0 14px; background: var(--surface); border-bottom: 1px solid var(--border); gap: 8px;
+}
+.st-brand {
+  display: flex; align-items: center; gap: 9px; font-weight: 800; font-size: 0.95rem;
+  color: var(--text-bright); letter-spacing: 0.5px; min-width: 0;
+}
+.st-brand-badge {
+  width: 30px; height: 30px; border-radius: var(--radius); background: var(--teal-dim);
+  border: 1px solid var(--teal); color: var(--teal); display: flex; align-items: center; justify-content: center;
+  flex-shrink: 0;
+}
+.st-db-pill {
+  font-family: var(--mono); font-size: 0.66rem; padding: 2px 9px; border-radius: 12px;
+  border: 1px solid var(--teal); background: var(--teal-dim); color: var(--teal);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 220px;
+}
+.st-header-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.btn-hdr {
+  height: 32px; padding: 0 10px; border-radius: var(--radius); border: 1px solid var(--border);
+  background: var(--card); color: var(--text-dim); font-family: var(--mono); font-size: 0.7rem;
+  cursor: pointer; display: inline-flex; align-items: center; gap: 5px; text-decoration: none;
+  transition: all 0.15s;
+}
+.btn-hdr:hover { border-color: var(--teal); color: var(--teal); }
+
+.st-menu-wrap { position: relative; }
+.st-menu-dropdown {
+  position: absolute; top: calc(100% + 8px); right: 0; width: 274px;
+  background: var(--card); border: 1px solid var(--border-glow); border-radius: var(--radius-lg);
+  box-shadow: 0 12px 34px rgba(0,0,0,0.55); z-index: 300; display: none; overflow: hidden;
+}
+.st-menu-dropdown.open { display: block; }
+.st-menu-head {
+  padding: 8px 12px; font-family: var(--mono); font-size: 0.62rem; text-transform: uppercase;
+  letter-spacing: 1.2px; color: var(--text-dim); border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+.st-menu-item {
+  display: flex; align-items: flex-start; gap: 10px; padding: 11px 12px;
+  text-decoration: none; color: var(--text-bright); border-bottom: 1px solid var(--border);
+  transition: background 0.15s;
+}
+.st-menu-item:last-child { border-bottom: none; }
+.st-menu-item:hover { background: var(--card-hover); }
+.st-menu-icon {
+  width: 28px; height: 28px; border-radius: var(--radius); background: var(--teal-dim);
+  color: var(--teal); display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+  margin-top: 2px;
+}
+.st-menu-item strong { display: block; font-size: 0.82rem; }
+.st-menu-sub { display: block; font-size: 0.7rem; color: var(--text-dim); line-height: 1.35; margin-top: 2px; }
+
+.st-nav {
+  display: flex; gap: 6px; padding: 8px 14px; background: var(--surface);
+  border-bottom: 1px solid var(--border); flex-shrink: 0; overflow-x: auto;
+}
+.st-tab-btn {
+  flex: 1; min-width: 140px; padding: 9px 10px; border-radius: var(--radius); border: 1px solid var(--border);
+  background: var(--card); color: var(--text-dim); font-family: var(--mono); font-size: 0.74rem;
+  font-weight: 700; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 6px;
+  transition: all 0.15s; white-space: nowrap;
+}
+.st-tab-btn.active {
+  background: var(--teal-dim); border-color: var(--teal); color: var(--teal);
+}
+
+.st-main { flex: 1; min-height: 0; position: relative; overflow: hidden; }
+.st-pane { position: absolute; inset: 0; overflow-y: auto; display: none; padding: 16px; -webkit-overflow-scrolling: touch; }
+.st-pane.active { display: block; }
+.st-pane.has-sticky { padding: 0; display: none; flex-direction: column; overflow: hidden; }
+.st-pane.has-sticky.active { display: flex; }
+.st-scroll-inner { flex: 1; min-height: 0; overflow-y: auto; padding: 16px; -webkit-overflow-scrolling: touch; }
+.st-scroll-inner .st-container { padding-bottom: 16px; }
+.st-sticky-cta {
+  flex-shrink: 0; background: var(--surface); border-top: 1px solid var(--border);
+  padding: 10px 16px calc(10px + env(safe-area-inset-bottom, 0px));
+  box-shadow: 0 -6px 20px rgba(0,0,0,0.22); z-index: 20;
+}
+.st-sticky-cta-inner { max-width: 880px; margin: 0 auto; display: flex; gap: 10px; flex-wrap: wrap; }
+
+.st-container { max-width: 880px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; padding-bottom: 30px; }
+
+.st-section-title {
+  font-family: var(--mono); font-size: 0.68rem; color: var(--teal); text-transform: uppercase;
+  letter-spacing: 1.5px; margin-bottom: 8px; font-weight: 700; display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+}
+.st-card {
+  background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 16px;
+}
+
+.f-grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+.f-group { margin-bottom: 14px; }
+.f-group:last-child { margin-bottom: 0; }
+.f-label-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 5px; }
+.f-label { font-family: var(--mono); font-size: 0.66rem; color: var(--text-dim); text-transform: uppercase; letter-spacing: 1px; }
+.f-input, .f-select, .f-textarea {
+  width: 100%; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+  color: var(--text-bright); font-family: var(--mono); font-size: 0.77rem; padding: 9px 11px;
+}
+.f-textarea { min-height: 110px; resize: vertical; line-height: 1.5; }
+.f-input:focus, .f-select:focus, .f-textarea:focus { outline: none; border-color: var(--teal); }
+.f-attach-btn {
+  padding: 3px 9px; border-radius: 5px; border: 1px solid var(--teal); background: var(--teal-dim);
+  color: var(--teal); font-family: var(--mono); font-size: 0.64rem; font-weight: 700; cursor: pointer;
+}
+.f-attach-btn:hover { background: var(--teal); color: #000; }
+
+.seed-checks { display: flex; flex-wrap: wrap; gap: 8px; }
+.seed-chip {
+  display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+  font-family: var(--mono); font-size: 0.7rem; color: var(--text); cursor: pointer; transition: all 0.15s;
+}
+.seed-chip:hover { border-color: var(--teal); }
+.seed-chip input { accent-color: var(--teal); }
+.seed-chip-del {
+  background: transparent; border: none; color: var(--text-dim); cursor: pointer;
+  font-size: 0.78rem; line-height: 1; padding: 0 2px; margin-left: 2px;
+}
+.seed-chip-del:hover { color: var(--red); }
+.seed-modal-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 8px 10px; background: var(--card); border: 1px solid var(--border);
+  border-radius: var(--radius); cursor: pointer; transition: border-color 0.12s;
+}
+.seed-modal-row:hover { border-color: var(--teal); }
+
+.btn-launch {
+  flex: 1; min-width: 180px; padding: 12px 16px; border-radius: var(--radius); border: none;
+  background: var(--teal); color: #000; font-family: var(--mono); font-size: 0.8rem;
+  font-weight: 700; text-transform: uppercase; letter-spacing: 1px; cursor: pointer;
+  display: flex; align-items: center; justify-content: center; gap: 8px; transition: filter 0.15s;
+}
+.btn-launch:hover:not(:disabled) { filter: brightness(1.1); }
+.btn-launch:disabled { opacity: 0.5; cursor: not-allowed; }
+.btn-launch.violet { background: var(--violet); color: #000; }
+.btn-launch.amber { background: var(--amber); color: #000; }
+
+.btn-sec {
+  padding: 7px 12px; border-radius: var(--radius); border: 1px solid var(--border); background: var(--surface);
+  color: var(--text); font-family: var(--mono); font-size: 0.7rem; cursor: pointer;
+  display: inline-flex; align-items: center; gap: 5px; transition: all 0.15s;
+}
+.btn-sec:hover:not(:disabled) { border-color: var(--teal); color: var(--teal); }
+.btn-sec:disabled { opacity: 0.5; cursor: not-allowed; }
+.btn-sec.amber { border-color: var(--amber); color: var(--amber); background: var(--amber-dim); }
+.btn-sec.green { border-color: var(--green); color: var(--green); background: var(--green-dim); }
+.btn-sec.violet { border-color: var(--violet); color: var(--violet); background: var(--violet-dim); }
+
+.chip {
+  font-family: var(--mono); font-size: 0.61rem; padding: 2px 8px; border-radius: 12px;
+  border: 1px solid var(--border-glow); text-transform: uppercase; white-space: nowrap;
+}
+.chip.running, .chip.active { color: var(--teal); border-color: var(--teal); background: var(--teal-dim); }
+.chip.done { color: var(--green); border-color: var(--green); background: var(--green-dim); }
+.chip.failed, .chip.danger { color: var(--red); border-color: var(--red); background: var(--red-dim); }
+.chip.pending, .chip.warning { color: var(--amber); border-color: var(--amber); background: var(--amber-dim); }
+
+.st-subcard {
+  margin-top: 8px; padding: 9px 11px; background: var(--surface);
+  border: 1px solid var(--border); border-radius: var(--radius);
+  font-family: var(--mono); font-size: 0.72rem;
+}
+.st-subcard summary {
+  cursor: pointer; color: var(--teal); font-weight: 700; user-select: none;
+  list-style: none; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+}
+.st-subcard summary::-webkit-details-marker { display: none; }
+.st-subcard summary .sum-left { display: flex; align-items: center; gap: 6px; }
+.st-subcard summary .sum-left::before {
+  content: '▸'; font-size: 0.72rem; transition: transform 0.15s; display: inline-block; flex-shrink: 0;
+}
+.st-subcard[open] > summary .sum-left::before { transform: rotate(90deg); }
+.st-subitem {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 5px 0; border-bottom: 1px dashed var(--border); font-size: 0.69rem;
+}
+.st-subitem:last-child { border-bottom: none; }
+.st-sublog {
+  margin-top: 6px; padding: 10px; background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius);
+  white-space: pre-wrap; word-break: break-word; font-family: var(--mono); font-size: 0.68rem;
+  color: var(--text); line-height: 1.45; max-height: 320px; overflow-y: auto;
+}
+
+.stage-row {
+  padding: 12px; border-radius: var(--radius); border: 1px solid var(--border); background: var(--surface);
+  display: flex; flex-direction: column; gap: 6px;
+}
+.stage-row.done { border-left: 3px solid var(--green); }
+.stage-row.warning { border-left: 3px solid var(--amber); }
+.stage-row.failed { border-left: 3px solid var(--red); }
+.stage-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.stage-title { font-weight: 700; font-size: 0.85rem; color: var(--text-bright); font-family: var(--mono); }
+
+.ks-info-box {
+  background: var(--teal-dim); border: 1px solid var(--teal); border-radius: var(--radius);
+  padding: 11px 13px; display: flex; flex-direction: column; gap: 6px;
+}
+.ks-info-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+  font-family: var(--mono); font-size: 0.74rem; font-weight: 700; color: var(--teal);
+}
+
+.st-modal-overlay {
+  position: fixed; inset: 0; background: rgba(0,0,0,0.78); backdrop-filter: blur(3px);
+  z-index: 9998; display: none; align-items: center; justify-content: center; padding: 14px;
+}
+.st-modal-overlay.open { display: flex; }
+.st-modal {
+  background: var(--surface); border: 1px solid var(--border-glow); border-radius: var(--radius-lg);
+  width: 100%; max-width: 820px; max-height: 90dvh; display: flex; flex-direction: column;
+  box-shadow: 0 20px 60px rgba(0,0,0,0.65); overflow: hidden;
+}
+.st-modal-header {
+  padding: 13px 16px; border-bottom: 1px solid var(--border);
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+}
+.st-modal-title {
+  font-family: var(--mono); font-size: 0.78rem; font-weight: 700; color: var(--teal);
+  text-transform: uppercase; letter-spacing: 1px; display: flex; align-items: center; gap: 7px;
+}
+.st-modal-close {
+  width: 30px; height: 30px; border-radius: var(--radius); border: 1px solid var(--border);
+  background: var(--card); color: var(--text-dim); cursor: pointer; font-size: 14px;
+  display: flex; align-items: center; justify-content: center;
+}
+.st-modal-close:hover { border-color: var(--red); color: var(--red); }
+.st-modal-body { padding: 14px 16px; overflow-y: auto; flex: 1; background: var(--bg); }
+.st-modal-footer {
+  padding: 11px 16px; border-top: 1px solid var(--border); background: var(--surface);
+  display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: wrap;
+}
+
+.toast-box { position: fixed; bottom: 18px; right: 18px; z-index: 9999; display: flex; flex-direction: column; gap: 6px; pointer-events: none; }
+.toast { padding: 8px 14px; border-radius: var(--radius); background: var(--card); border: 1px solid var(--teal); font-family: var(--mono); font-size: 0.74rem; color: var(--text); box-shadow: 0 4px 20px rgba(0,0,0,0.45); pointer-events: all; }
+.toast.error { border-color: var(--red); color: var(--red); }
+.toast.warn { border-color: var(--amber); color: var(--amber); }
+
+.spinner-inline {
+  display: inline-block; width: 13px; height: 13px; border: 2px solid currentColor;
+  border-top-color: transparent; border-radius: 50%; animation: stspin 0.65s linear infinite;
+}
+@keyframes stspin { to { transform: rotate(360deg); } }
 </style>
-
-<div class="bp-nav" style="padding-left:70px;">
-    <span class="bp-nav-title">💾 Database Migration Manager</span>
-</div>
-
-<div class="bp-workspace">
-    <p style="font-size:0.85rem; color:var(--bp-dim); margin-bottom: 20px;">
-        Synchronize schemas between parallel database instances or manage GitHub rollout SQL baselines.
-        Current database: <strong style="color:var(--bp-text);"><?= htmlspecialchars($currentDb) ?></strong>
-    </p>
-
-    <div class="bp-tabs">
-        <div class="bp-tab active" onclick="switchTab('parallel')">Parallel Sync</div>
-        <div class="bp-tab" onclick="switchTab('full')">Full Rollout SQL</div>
-        <div class="bp-tab" onclick="switchTab('update')">Update Rollout SQL</div>
+</head>
+<body>
+<div class="st-shell">
+  <header class="st-header">
+    <div class="st-brand">
+      <div class="st-brand-badge"><i class="bi bi-database-gear"></i></div>
+      <span>SAGE Schema Studio</span>
+      <span class="st-db-pill" title="Current configured database"><?= htmlspecialchars($currentDb, ENT_QUOTES, 'UTF-8') ?></span>
     </div>
-
-    <!-- ==================== PARALLEL SYNC ==================== -->
-    <div class="bp-tab-pane active" id="pane-parallel">
-        <div class="bp-card">
-            <div class="bp-card-header">Select Databases</div>
-            <div style="display:flex; gap:16px; flex-wrap:wrap;">
-                <div style="flex:1; min-width:200px;">
-                    <div class="field-label">Source (Leading)</div>
-                    <select id="sourceDb" class="bp-input">
-                        <option value="">-- Select Source --</option>
-                        <?php foreach ($databases as $db): ?>
-                            <option value="<?= htmlspecialchars($db) ?>" <?= $db === $currentDb ? 'selected' : '' ?>>
-                                <?= htmlspecialchars($db) ?><?= $db === $currentDb ? ' (current)' : '' ?>
-                            </option>
-                        <?php endforeach; ?>
-                    </select>
-                </div>
-                <div style="flex:1; min-width:200px;">
-                    <div class="field-label">Target (To Update)</div>
-                    <select id="targetDb" class="bp-input">
-                        <option value="">-- Select Target --</option>
-                        <?php foreach ($databases as $db): ?>
-                            <option value="<?= htmlspecialchars($db) ?>">
-                                <?= htmlspecialchars($db) ?>
-                            </option>
-                        <?php endforeach; ?>
-                    </select>
-                </div>
-            </div>
-            <div style="margin-top:8px;">
-                <button id="btnAnalyze" class="bp-btn bp-btn-teal" onclick="analyzeParallelSync()">Analyze Differences</button>
-                <button class="bp-btn" onclick="resetParallel()">Reset</button>
-            </div>
+    <div class="st-header-actions">
+      <button class="btn-hdr" id="btnTheme" onclick="DBM.toggleTheme()" title="Toggle Theme">🌙</button>
+      <div class="st-menu-wrap" id="stMenuWrap">
+        <button type="button" class="btn-hdr" id="btnStudioMenu" onclick="DBM.toggleMenu(event)" title="Workspace Menu" aria-expanded="false" aria-haspopup="true">
+          <i class="bi bi-sliders"></i>
+        </button>
+        <div class="st-menu-dropdown" id="stMenuDropdown">
+          <div class="st-menu-head">Workspace</div>
+          <a href="/studio.php" class="st-menu-item">
+            <span class="st-menu-icon"><i class="bi bi-stars"></i></span>
+            <span>
+              <strong>SAGE Studio</strong>
+              <small class="st-menu-sub">Guided comic &amp; creative production workspace.</small>
+            </span>
+          </a>
+          <a href="/chatty.php" class="st-menu-item">
+            <span class="st-menu-icon"><i class="bi bi-terminal"></i></span>
+            <span>
+              <strong>Pro Workbench (Chatty)</strong>
+              <small class="st-menu-sub">Advanced AI tools, workflows, system updater &amp; logs.</small>
+            </span>
+          </a>
+          <a href="/logout.php" class="st-menu-item">
+            <span class="st-menu-icon"><i class="bi bi-box-arrow-right"></i></span>
+            <span>
+              <strong>Log Out</strong>
+              <small class="st-menu-sub">Sign out of this device</small>
+            </span>
+          </a>
         </div>
+      </div>
+    </div>
+  </header>
 
-        <div id="parallelResults" class="bp-card" style="display:none;">
-            <div class="bp-card-header">
-                Comparison Results
-                <span id="analysisStats" class="bp-card-header-badge"></span>
+  <nav class="st-nav">
+    <button class="st-tab-btn active" data-tab="rollout" onclick="DBM.switchTab('rollout')">
+      <i class="bi bi-filetype-sql"></i> <span>Rollout</span>
+    </button>
+    <button class="st-tab-btn" data-tab="parallel" onclick="DBM.switchTab('parallel')">
+      <i class="bi bi-arrow-left-right"></i> <span>Parallel Sync</span>
+    </button>
+  </nav>
+
+  <main class="st-main">
+    <!-- ==================== 1. ROLLOUT & UPDATE ==================== -->
+    <section class="st-pane has-sticky active" id="pane-rollout">
+      <div class="st-scroll-inner">
+        <div class="st-container">
+          <div class="ks-info-box">
+            <div class="ks-info-head">
+              <span><i class="bi bi-cloud-check"></i> GitHub Rollout Baseline</span>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                <span class="chip running" id="rolloutStructBadge">init_main_structure.sql: ...</span>
+                <span class="chip running" id="rolloutSeedBadge">init_main_data.sql: ...</span>
+              </div>
+            </div>
+            <div style="font-size:0.78rem;color:var(--text);">
+              Generate, download, or write your leading dev DB to <code>rollout/init_main_structure.sql</code> (full structure) and <code>rollout/init_main_data.sql</code> (idempotent seed data) for Docker builds and the GitHub Updater.
+            </div>
+          </div>
+
+          <div class="st-card">
+            <div class="st-section-title">1. Source &amp; Seed Table Selection</div>
+            <div class="f-group">
+              <div class="f-label-row"><label class="f-label" for="pubSourceDb">Source Database (Leading Dev DB)</label></div>
+              <select id="pubSourceDb" class="f-select">
+                <?php foreach ($databases as $db): ?>
+                  <option value="<?= htmlspecialchars($db, ENT_QUOTES, 'UTF-8') ?>" <?= $db === $currentDb ? 'selected' : '' ?>>
+                    <?= htmlspecialchars($db, ENT_QUOTES, 'UTF-8') ?><?= $db === $currentDb ? ' (current)' : '' ?>
+                  </option>
+                <?php endforeach; ?>
+              </select>
+            </div>
+
+            <div class="f-group">
+              <div class="f-label-row">
+                <label class="f-label">Include Idempotent Seed Rows (→ rollout/init_main_data.sql)</label>
+                <button type="button" class="f-attach-btn" onclick="DBM.openSeedTablesModal()" title="Configure &amp; add seed data table sources">
+                  <i class="bi bi-plus-lg"></i> Add
+                </button>
+              </div>
+              <div class="seed-checks" id="pkgSeedChecks">
+                <span style="font-family:var(--mono);font-size:0.72rem;color:var(--text-dim);">Loading saved seed sources...</span>
+              </div>
+            </div>
+
+            <details class="st-subcard" style="margin-top:0;">
+              <summary><span class="sum-left">Advanced: Custom Extra Seed SQL &amp; Diff Options</span></summary>
+              <div style="margin-top:10px;display:flex;flex-direction:column;gap:10px;">
+                <label style="font-family:var(--mono);font-size:0.72rem;display:flex;align-items:center;gap:8px;cursor:pointer;">
+                  <input type="checkbox" id="pubIncludeModify" style="accent-color:var(--teal);width:15px;height:15px;">
+                  Show MODIFY COLUMN differences in diff preview
+                </label>
+                <div class="f-group" style="margin-bottom:0;">
+                  <div class="f-label-row">
+                    <label class="f-label" for="pubCustomSeedSql">Custom Extra Seed SQL (appended to init_main_data.sql)</label>
+                    <button type="button" class="f-attach-btn" onclick="DBM.attachSqlFile('pubCustomSeedSql')"><i class="bi bi-paperclip"></i> Attach .sql</button>
+                  </div>
+                  <textarea id="pubCustomSeedSql" class="f-textarea" style="min-height:80px;" placeholder="-- Optional INSERT ... ON DUPLICATE KEY UPDATE or data migration SQL"></textarea>
+                </div>
+              </div>
+            </details>
+          </div>
+
+          <!-- Preview & Publish Card -->
+          <div id="rolloutPreviewCard" class="st-card" style="display:none;">
+            <div class="st-section-title">
+              <span>2. Preview, Download &amp; Write to <code>rollout/</code></span>
+              <span id="rolloutPreviewStats" class="chip running"></span>
+            </div>
+
+            <details class="st-subcard" open>
+              <summary><span class="sum-left">Schema Diff vs Existing <code>rollout/init_main_structure.sql</code></span><span class="chip running" id="rolloutDiffCountChip">0</span></summary>
+              <div id="rolloutDiffPreviewList" style="margin-top:8px;display:flex;flex-direction:column;gap:6px;"></div>
+            </details>
+
+            <details class="st-subcard" style="margin-top:12px;">
+              <summary><span class="sum-left">Structure SQL: <code>init_main_structure.sql</code></span><span class="chip" id="pubStructSizeChip">0 KB</span></summary>
+              <div style="margin-top:10px;">
+                <div style="display:flex;gap:8px;justify-content:flex-end;margin-bottom:8px;flex-wrap:wrap;">
+                  <button type="button" class="btn-sec" onclick="DBM.downloadStructureSql()"><i class="bi bi-download"></i> Download init_main_structure.sql</button>
+                  <button type="button" id="btnWriteStructOnly" class="btn-sec violet" onclick="DBM.writeRolloutFiles(true, false)"><i class="bi bi-cloud-upload"></i> Write rollout/init_main_structure.sql</button>
+                </div>
+                <textarea id="pubStructureSqlText" class="f-textarea" style="min-height:220px;"></textarea>
+              </div>
+            </details>
+
+            <details class="st-subcard" open style="margin-top:12px;">
+              <summary><span class="sum-left">Seed Data SQL: <code>init_main_data.sql</code></span><span class="chip" id="pubSeedSizeChip">0 KB</span></summary>
+              <div style="margin-top:10px;">
+                <div style="display:flex;gap:8px;justify-content:flex-end;margin-bottom:8px;flex-wrap:wrap;">
+                  <button type="button" class="btn-sec" onclick="DBM.downloadSeedSql()"><i class="bi bi-download"></i> Download init_main_data.sql</button>
+                  <button type="button" id="btnWriteSeedOnly" class="btn-sec violet" onclick="DBM.writeRolloutFiles(false, true)"><i class="bi bi-cloud-upload"></i> Write rollout/init_main_data.sql</button>
+                </div>
+                <textarea id="pubSeedSqlText" class="f-textarea" style="min-height:200px;"></textarea>
+              </div>
+            </details>
+
+            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px;">
+              <button id="btnWriteRollout" class="btn-launch violet" onclick="DBM.writeRolloutFiles(true, true)">
+                <i class="bi bi-cloud-upload"></i> Write Both to rollout/
+              </button>
+            </div>
+            <div id="rolloutWrittenNotice" style="display:none;margin-top:10px;padding:10px;border-radius:var(--radius);border:1px solid var(--green);background:var(--green-dim);font-family:var(--mono);font-size:0.74rem;color:var(--green);"></div>
+          </div>
+
+        </div>
+      </div>
+      <div class="st-sticky-cta">
+        <div class="st-sticky-cta-inner">
+          <button id="btnPreviewRollout" class="btn-launch" onclick="DBM.previewRollout()">
+            <i class="bi bi-eye"></i> <span>Generate &amp; Preview Rollout</span>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 2. PARALLEL SYNC ==================== -->
+    <section class="st-pane has-sticky" id="pane-parallel">
+      <div class="st-scroll-inner">
+        <div class="st-container">
+          <div class="st-card">
+            <div class="st-section-title">
+              <span>Compare Parallel Databases</span>
+              <button type="button" class="btn-sec" onclick="DBM.resetParallel()">Reset</button>
+            </div>
+            <div class="f-grid-2">
+              <div class="f-group" style="margin-bottom:0;">
+                <div class="f-label-row"><label class="f-label" for="sourceDb">Source (Leading)</label></div>
+                <select id="sourceDb" class="f-select">
+                  <option value="">-- Select Source --</option>
+                  <?php foreach ($databases as $db): ?>
+                    <option value="<?= htmlspecialchars($db, ENT_QUOTES, 'UTF-8') ?>" <?= $db === $currentDb ? 'selected' : '' ?>>
+                      <?= htmlspecialchars($db, ENT_QUOTES, 'UTF-8') ?><?= $db === $currentDb ? ' (current)' : '' ?>
+                    </option>
+                  <?php endforeach; ?>
+                </select>
+              </div>
+              <div class="f-group" style="margin-bottom:0;">
+                <div class="f-label-row"><label class="f-label" for="targetDb">Target (To Update)</label></div>
+                <select id="targetDb" class="f-select">
+                  <option value="">-- Select Target --</option>
+                  <?php foreach ($databases as $db): ?>
+                    <option value="<?= htmlspecialchars($db, ENT_QUOTES, 'UTF-8') ?>"><?= htmlspecialchars($db, ENT_QUOTES, 'UTF-8') ?></option>
+                  <?php endforeach; ?>
+                </select>
+              </div>
+            </div>
+          </div>
+
+          <div id="parallelResults" class="st-card" style="display:none;">
+            <div class="st-section-title">
+              <span>Comparison Results</span>
+              <span id="analysisStats" class="chip running"></span>
             </div>
             <div id="analysisContent"></div>
             <div style="margin-top:12px;">
-                <button id="btnGenerateSql" class="bp-btn bp-btn-purple" onclick="generateMigrationSql()">Generate Migration SQL</button>
+              <button id="btnGenerateSql" class="btn-launch violet" onclick="DBM.generateMigrationSql()">
+                <i class="bi bi-code-square"></i> Generate Migration SQL
+              </button>
             </div>
-        </div>
+          </div>
 
-        <div id="migrationPlan" class="bp-card" style="display:none;">
-            <div class="bp-card-header">
-                Migration Plan
-                <span id="planStats" class="bp-card-header-badge"></span>
+          <div id="migrationPlan" class="st-card" style="display:none;">
+            <div class="st-section-title">
+              <span>Migration Plan</span>
+              <span id="planStats" class="chip running"></span>
             </div>
-            <div id="migrationSteps"></div>
-            
-            <div style="margin-top:12px; display:flex; gap:12px; align-items:center;">
-                <label style="font-size:0.85rem; display:flex; align-items:center; gap:6px; cursor:pointer;">
-                    <input type="checkbox" id="dryRun" checked style="accent-color:var(--bp-purple); width:16px; height:16px;">
-                    Dry run (preview only, don't execute)
-                </label>
-            </div>
-            
-            <div style="margin-top:12px; display:flex; gap:8px;">
-                <button id="btnExecute" class="bp-btn bp-btn-amber" onclick="executeMigration()">Execute Migration</button>
-                <button id="btnDownloadSql" class="bp-btn" onclick="downloadParallelSql()"><i class="bi bi-download"></i> Download SQL</button>
-            </div>
-        </div>
+            <div id="migrationSteps" style="display:flex;flex-direction:column;gap:8px;"></div>
 
-        <div id="executionResults" class="bp-card" style="display:none;">
-            <div class="bp-card-header">Execution Results</div>
+            <div style="margin-top:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+              <label style="font-family:var(--mono);font-size:0.75rem;display:flex;align-items:center;gap:6px;cursor:pointer;padding:7px 10px;border:1px solid var(--border);border-radius:var(--radius);background:var(--surface);">
+                <input type="checkbox" id="dryRun" checked style="accent-color:var(--teal);width:15px;height:15px;">
+                Dry run (preview only, don't execute)
+              </label>
+              <button id="btnExecute" class="btn-launch amber" onclick="DBM.executeMigration()">
+                <i class="bi bi-lightning-charge-fill"></i> Execute Migration
+              </button>
+              <button id="btnDownloadSql" class="btn-sec" onclick="DBM.downloadParallelSql()">
+                <i class="bi bi-download"></i> Download SQL
+              </button>
+            </div>
+          </div>
+
+          <div id="executionResults" class="st-card" style="display:none;">
+            <div class="st-section-title">Execution Results</div>
             <div id="executionContent"></div>
+          </div>
         </div>
-    </div>
-
-    <!-- ==================== FULL ROLLOUT SQL ==================== -->
-    <div class="bp-tab-pane" id="pane-full">
-        <div class="bp-card">
-            <div class="bp-card-header">Generate Baseline SQL</div>
-            <p style="font-size:0.8rem; color:var(--bp-dim); margin-top:0;">Generate a complete database structure SQL script suitable for an initial GitHub rollout. Data is omitted.</p>
-            <div>
-                <div class="field-label">Target Database</div>
-                <select id="fullRolloutDb" class="bp-input" style="max-width:300px;">
-                    <option value="">-- Select Database --</option>
-                    <?php foreach ($databases as $db): ?>
-                        <option value="<?= htmlspecialchars($db) ?>" <?= $db === $currentDb ? 'selected' : '' ?>>
-                            <?= htmlspecialchars($db) ?>
-                        </option>
-                    <?php endforeach; ?>
-                </select>
-            </div>
-            <div style="margin-top:12px;">
-                <button id="btnGenFull" class="bp-btn bp-btn-teal" onclick="generateFullRollout()">Generate Full SQL</button>
-            </div>
+      </div>
+      <div class="st-sticky-cta">
+        <div class="st-sticky-cta-inner">
+          <button id="btnAnalyze" class="btn-launch" onclick="DBM.analyzeParallelSync()">
+            <i class="bi bi-search"></i> <span>Analyze Differences</span>
+          </button>
         </div>
-
-        <div id="fullRolloutResults" class="bp-card" style="display:none;">
-            <div class="bp-card-header">Generated SQL</div>
-            <textarea id="fullRolloutText" class="bp-input" style="height:350px; font-family:monospace; font-size:0.75rem; white-space:pre; resize:vertical;" readonly></textarea>
-            <div style="margin-top:12px;">
-                <button class="bp-btn bp-btn-purple" onclick="downloadFullRollout()"><i class="bi bi-download"></i> Download SQL File</button>
-            </div>
-        </div>
-    </div>
-
-
-    <!-- ==================== UPDATE ROLLOUT SQL ==================== -->
-    <div class="bp-tab-pane" id="pane-update">
-        <div class="bp-card">
-            <div class="bp-card-header">Incremental Update SQL</div>
-            <p style="font-size:0.8rem; color:var(--bp-dim); margin-top:0;">Compare your staging database (baseline) against a live database (new changes) to generate an incremental patch.</p>
-            
-            <div style="display:flex; gap:16px; flex-wrap:wrap;">
-                <div style="flex:1; min-width:200px;">
-                    <div class="field-label">Source Database (Live / New changes)</div>
-                    <select id="updateLiveDb" class="bp-input">
-                        <option value="">-- Select Source Database --</option>
-                        <?php foreach ($databases as $db): ?>
-                            <option value="<?= htmlspecialchars($db) ?>" <?= $db === $currentDb ? 'selected' : '' ?>>
-                                <?= htmlspecialchars($db) ?>
-                            </option>
-                        <?php endforeach; ?>
-                    </select>
-                </div>
-                <div style="flex:1; min-width:200px;">
-                    <div class="field-label">Target Database (Staging / Baseline)</div>
-                    <select id="updateBaselineDb" class="bp-input">
-                        <option value="">-- Select Target Database --</option>
-                        <?php foreach ($databases as $db): ?>
-                            <option value="<?= htmlspecialchars($db) ?>">
-                                <?= htmlspecialchars($db) ?>
-                            </option>
-                        <?php endforeach; ?>
-                    </select>
-                </div>
-            </div>
-            
-            <div style="margin-top:12px;">
-                <button id="btnGenUpdate" class="bp-btn bp-btn-teal" onclick="generateUpdateRollout()">Compare & Generate Update</button>
-            </div>
-        </div>
-
-        <div id="updateRolloutResults" class="bp-card" style="display:none;">
-            <div class="bp-card-header">Update SQL Generated</div>
-            <textarea id="updateRolloutText" class="bp-input" style="height:350px; font-family:monospace; font-size:0.75rem; white-space:pre; resize:vertical;" readonly></textarea>
-            <div style="margin-top:12px;">
-                <button class="bp-btn bp-btn-purple" onclick="downloadUpdateRollout()"><i class="bi bi-download"></i> Download Update SQL</button>
-            </div>
-        </div>
-    </div>
+      </div>
+    </section>
+  </main>
 </div>
 
-<script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
-<script src="/js/toast.js"></script>
+<!-- Seed Data Table Sources Modal -->
+<div class="st-modal-overlay" id="seedTablesModal" onclick="if(event.target===this) DBM.closeSeedTablesModal()">
+  <div class="st-modal" style="max-width:700px;">
+    <div class="st-modal-header">
+      <div class="st-modal-title">
+        <i class="bi bi-table"></i> <span>Seed Data Table Sources</span>
+        <span class="chip running" id="seedModalDbBadge" style="margin-left:4px;"></span>
+      </div>
+      <button type="button" class="st-modal-close" onclick="DBM.closeSeedTablesModal()"><i class="bi bi-x-lg"></i></button>
+    </div>
+    <div style="padding:10px 16px;border-bottom:1px solid var(--border);background:var(--card);display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+      <input type="text" id="seedModalSearch" class="f-input" style="flex:1;min-width:160px;" placeholder="Filter tables..." oninput="DBM.renderSeedModalList()">
+      <button type="button" class="btn-sec" onclick="DBM.toggleAllVisibleSeedModal(true)">Select Visible</button>
+      <button type="button" class="btn-sec" onclick="DBM.toggleAllVisibleSeedModal(false)">Clear</button>
+      <button type="button" class="btn-sec" onclick="DBM.refreshSeedModalTables()" title="Reload tables from Source DB"><i class="bi bi-arrow-clockwise"></i></button>
+    </div>
+    <div class="st-modal-body" style="display:flex;flex-direction:column;gap:8px;">
+      <div style="font-family:var(--mono);font-size:0.68rem;color:var(--text-dim);">
+        Check any tables to include their rows in <code>rollout/init_main_data.sql</code>. Checked tables are added to your saved presets in <code>rollout/seed_tables.json</code>.
+      </div>
+      <div id="seedModalList" style="display:flex;flex-direction:column;gap:6px;">
+        <div style="font-family:var(--mono);font-size:0.75rem;color:var(--text-dim);">Loading tables...</div>
+      </div>
+    </div>
+    <div class="st-modal-footer">
+      <button type="button" class="btn-sec" onclick="DBM.closeSeedTablesModal()">Cancel</button>
+      <button type="button" id="btnSaveSeedModal" class="btn-launch" style="flex:none;min-width:170px;padding:9px 16px;" onclick="DBM.saveAndApplySeedModal()">
+        <i class="bi bi-check2-circle"></i> Save &amp; Apply
+      </button>
+    </div>
+  </div>
+</div>
+
+<div class="toast-box" id="toastBox"></div>
+
 <script>
-// ── TAB SWITCHING ────────────────────────────────────────────────────────
-function switchTab(tab) {
-    document.querySelectorAll('.bp-tab').forEach(t => t.classList.remove('active'));
-    document.querySelectorAll('.bp-tab-pane').forEach(p => p.classList.remove('active'));
-    
-    const tabHeaders = document.querySelectorAll('.bp-tab');
-    if (tab === 'parallel') tabHeaders[0].classList.add('active');
-    else if (tab === 'full') tabHeaders[1].classList.add('active');
-    else if (tab === 'update') tabHeaders[2].classList.add('active');
+const DBM = {
+  activeTab: 'rollout',
+  seedConfig: { sources: [], checked: [] },
+  seedModalTables: [],
+  seedModalChecked: new Set(),
+  currentComparison: null,
+  currentStatements: null,
 
-    document.getElementById('pane-' + tab).classList.add('active');
-}
+  toast(msg, type = 'info') {
+    const box = document.getElementById('toastBox');
+    if (!box) return;
+    const t = document.createElement('div');
+    t.className = 'toast' + (type === 'error' ? ' error' : (type === 'warn' ? ' warn' : ''));
+    t.textContent = msg;
+    box.appendChild(t);
+    setTimeout(() => {
+      t.style.opacity = '0';
+      t.style.transition = 'opacity 0.3s ease';
+      setTimeout(() => t.remove(), 300);
+    }, 3000);
+  },
 
-// ── UTILITIES ────────────────────────────────────────────────────────────
-function downloadBlob(text, filename) {
+  esc(s) {
+    if (s === null || s === undefined) return '';
+    return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#039;');
+  },
+
+  downloadBlob(text, filename) {
     const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -296,312 +683,577 @@ function downloadBlob(text, filename) {
     a.click();
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
-}
+  },
 
-function esc(s) {
-    if (!s) return '';
-    return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#039;');
-}
+  toggleTheme() {
+    const cur = document.documentElement.getAttribute('data-theme') === 'light' ? 'dark' : 'light';
+    document.documentElement.setAttribute('data-theme', cur);
+    try { localStorage.setItem('spw_theme', cur); } catch(e) {}
+    const btn = document.getElementById('btnTheme');
+    if (btn) btn.textContent = cur === 'light' ? '☀️' : '🌙';
+  },
 
-// ── PARALLEL SYNC LOGIC ──────────────────────────────────────────────────
-let currentComparison = null;
-let currentStatements = null;
+  toggleMenu(e) {
+    if (e) e.stopPropagation();
+    const dd = document.getElementById('stMenuDropdown');
+    const btn = document.getElementById('btnStudioMenu');
+    if (!dd) return;
+    const next = !dd.classList.contains('open');
+    dd.classList.toggle('open', next);
+    if (btn) btn.setAttribute('aria-expanded', next ? 'true' : 'false');
+  },
 
-function resetParallel() {
-    currentComparison = null;
-    currentStatements = null;
+  closeMenu() {
+    const dd = document.getElementById('stMenuDropdown');
+    const btn = document.getElementById('btnStudioMenu');
+    if (dd) dd.classList.remove('open');
+    if (btn) btn.setAttribute('aria-expanded', 'false');
+  },
+
+  switchTab(tab) {
+    this.activeTab = tab;
+    document.querySelectorAll('.st-tab-btn').forEach(b => b.classList.toggle('active', b.getAttribute('data-tab') === tab));
+    document.querySelectorAll('.st-pane').forEach(p => p.classList.toggle('active', p.id === `pane-${tab}`));
+    if (tab === 'rollout') {
+      this.loadRolloutInfo();
+    }
+  },
+
+  attachSqlFile(fieldId) {
+    const inp = document.createElement('input');
+    inp.type = 'file';
+    inp.accept = '.sql,.txt,text/*';
+    inp.onchange = () => {
+      const file = inp.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        const el = document.getElementById(fieldId);
+        if (el) {
+          el.value = String(e.target.result || '');
+          this.toast(`Loaded ${file.name}`, 'info');
+        }
+      };
+      reader.readAsText(file);
+    };
+    inp.click();
+  },
+
+  async apiPost(action, body) {
+    const res = await fetch(`db_migration_api.php?action=${encodeURIComponent(action)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body || {})
+    });
+    const text = await res.text();
+    try {
+      return JSON.parse(text);
+    } catch (e) {
+      throw new Error(`HTTP ${res.status}: ${text.slice(0, 200)}`);
+    }
+  },
+
+  // ── 1. ROLLOUT & SEED CONFIG ───────────────────────────────────────────
+  async loadRolloutInfo() {
+    try {
+      const r = await fetch('db_migration_api.php?action=get_rollout_info');
+      const data = await r.json();
+      if (data.status !== 'ok') return;
+
+      const sb = document.getElementById('rolloutStructBadge');
+      const db = document.getElementById('rolloutSeedBadge');
+      if (sb) {
+        if (data.structure?.exists) {
+          sb.textContent = `init_main_structure.sql: ${Math.max(1, Math.round(data.structure.size / 1024))} KB`;
+          sb.className = 'chip done';
+        } else {
+          sb.textContent = 'init_main_structure.sql: missing';
+          sb.className = 'chip pending';
+        }
+      }
+      if (db) {
+        if (data.seed_data?.exists) {
+          db.textContent = `init_main_data.sql: ${Math.max(1, Math.round(data.seed_data.size / 1024))} KB`;
+          db.className = 'chip done';
+        } else {
+          db.textContent = 'init_main_data.sql: missing';
+          db.className = 'chip pending';
+        }
+      }
+    } catch(e) {}
+  },
+
+  async loadSeedTableConfig() {
+    try {
+      const r = await fetch('db_migration_api.php?action=get_seed_table_config');
+      const data = await r.json();
+      if (data.status === 'ok' && data.config) {
+        this.seedConfig = {
+          sources: Array.isArray(data.config.sources) ? data.config.sources : [],
+          checked: Array.isArray(data.config.checked) ? data.config.checked : []
+        };
+        this.renderSeedChips();
+      }
+    } catch (e) {}
+  },
+
+  renderSeedChips() {
+    const wrap = document.getElementById('pkgSeedChecks');
+    if (!wrap) return;
+    const sources = this.seedConfig.sources || [];
+    const checkedSet = new Set(this.seedConfig.checked || []);
+    if (!sources.length) {
+      wrap.innerHTML = '<span style="font-family:var(--mono);font-size:0.72rem;color:var(--text-dim);">No seed tables configured — click "+ Add" to select tables.</span>';
+      return;
+    }
+    wrap.innerHTML = sources.map(tbl => {
+      const chk = checkedSet.has(tbl) ? 'checked' : '';
+      return `
+        <label class="seed-chip">
+          <input type="checkbox" class="pkg-seed-cb" value="${this.esc(tbl)}" ${chk} onchange="DBM.onSeedChipToggle()">
+          <span>${this.esc(tbl)}</span>
+          <button type="button" class="seed-chip-del" title="Remove from saved presets" onclick="event.preventDefault(); event.stopPropagation(); DBM.removeSeedSource('${this.esc(tbl)}')">&times;</button>
+        </label>
+      `;
+    }).join('');
+  },
+
+  async persistSeedConfig(showToast = false) {
+    try {
+      const data = await this.apiPost('save_seed_table_config', {
+        sources: this.seedConfig.sources,
+        checked: this.seedConfig.checked
+      });
+      if (data.status === 'ok' && data.config) {
+        this.seedConfig = data.config;
+        if (showToast) this.toast('Seed table configuration saved', 'info');
+      } else if (data.message) {
+        this.toast('Save failed: ' + data.message, 'error');
+      }
+    } catch (e) {
+      this.toast('Failed saving seed config', 'error');
+    }
+  },
+
+  onSeedChipToggle() {
+    this.seedConfig.checked = Array.from(document.querySelectorAll('.pkg-seed-cb:checked')).map(el => el.value);
+    this.persistSeedConfig(false);
+  },
+
+  async removeSeedSource(tbl) {
+    this.seedConfig.sources = (this.seedConfig.sources || []).filter(t => t !== tbl);
+    this.seedConfig.checked = (this.seedConfig.checked || []).filter(t => t !== tbl);
+    this.renderSeedChips();
+    await this.persistSeedConfig(true);
+  },
+
+  async openSeedTablesModal() {
+    const db = document.getElementById('pubSourceDb').value;
+    document.getElementById('seedModalDbBadge').textContent = db || 'DB';
+    document.getElementById('seedModalSearch').value = '';
+    this.seedModalChecked = new Set(Array.from(document.querySelectorAll('.pkg-seed-cb:checked')).map(el => el.value));
+    document.getElementById('seedTablesModal').classList.add('open');
+    await this.refreshSeedModalTables();
+  },
+
+  closeSeedTablesModal() {
+    document.getElementById('seedTablesModal').classList.remove('open');
+  },
+
+  async refreshSeedModalTables() {
+    const db = document.getElementById('pubSourceDb').value;
+    const listEl = document.getElementById('seedModalList');
+    listEl.innerHTML = '<div style="font-family:var(--mono);font-size:0.75rem;color:var(--text-dim);">Loading tables from ' + this.esc(db) + '...</div>';
+    try {
+      const data = await this.apiPost('list_db_tables', { db_name: db });
+      if (data.status !== 'ok') throw new Error(data.message || 'Failed to load tables');
+      this.seedModalTables = data.tables || [];
+      this.renderSeedModalList();
+    } catch (e) {
+      listEl.innerHTML = `<div style="color:var(--red);font-family:var(--mono);font-size:0.75rem;">${this.esc(e.message)}</div>`;
+    }
+  },
+
+  renderSeedModalList() {
+    const listEl = document.getElementById('seedModalList');
+    const q = (document.getElementById('seedModalSearch')?.value || '').trim().toLowerCase();
+    const savedSet = new Set(this.seedConfig.sources || []);
+    const filtered = (this.seedModalTables || []).filter(t => !q || t.name.toLowerCase().includes(q));
+
+    filtered.sort((a, b) => {
+      const ac = this.seedModalChecked.has(a.name) ? 0 : (savedSet.has(a.name) ? 1 : 2);
+      const bc = this.seedModalChecked.has(b.name) ? 0 : (savedSet.has(b.name) ? 1 : 2);
+      if (ac !== bc) return ac - bc;
+      return a.name.localeCompare(b.name);
+    });
+
+    if (!filtered.length) {
+      listEl.innerHTML = '<div style="font-family:var(--mono);font-size:0.75rem;color:var(--text-dim);padding:12px;text-align:center;">No matching tables.</div>';
+      return;
+    }
+
+    listEl.innerHTML = filtered.map(t => {
+      const isChecked = this.seedModalChecked.has(t.name);
+      const isSaved = savedSet.has(t.name);
+      const kb = Math.max(1, Math.round((Number(t.data_length) || 0) / 1024));
+      return `
+        <label class="seed-modal-row">
+          <span style="display:flex;align-items:center;gap:9px;min-width:0;">
+            <input type="checkbox" value="${this.esc(t.name)}" ${isChecked ? 'checked' : ''} style="accent-color:var(--teal);width:15px;height:15px;" onchange="DBM.toggleSeedModalItem('${this.esc(t.name)}', this.checked)">
+            <strong style="font-family:var(--mono);font-size:0.78rem;color:var(--text-bright);">${this.esc(t.name)}</strong>
+            ${isSaved ? '<span class="chip done">Preset</span>' : ''}
+          </span>
+          <span style="font-family:var(--mono);font-size:0.66rem;color:var(--text-dim);white-space:nowrap;">
+            ~${Number(t.row_count || 0)} rows · ${kb} KB
+          </span>
+        </label>
+      `;
+    }).join('');
+  },
+
+  toggleSeedModalItem(name, checked) {
+    if (checked) this.seedModalChecked.add(name);
+    else this.seedModalChecked.delete(name);
+  },
+
+  toggleAllVisibleSeedModal(state) {
+    const q = (document.getElementById('seedModalSearch')?.value || '').trim().toLowerCase();
+    (this.seedModalTables || []).forEach(t => {
+      if (!q || t.name.toLowerCase().includes(q)) {
+        if (state) this.seedModalChecked.add(t.name);
+        else this.seedModalChecked.delete(t.name);
+      }
+    });
+    this.renderSeedModalList();
+  },
+
+  async saveAndApplySeedModal() {
+    const btn = document.getElementById('btnSaveSeedModal');
+    const orig = btn.innerHTML;
+    btn.innerHTML = '<span class="spinner-inline"></span> Saving...';
+    btn.disabled = true;
+
+    try {
+      const mergedSources = Array.from(this.seedConfig.sources || []);
+      const checkedArr = Array.from(this.seedModalChecked);
+      checkedArr.forEach(t => {
+        if (!mergedSources.includes(t)) mergedSources.push(t);
+      });
+      this.seedConfig.sources = mergedSources;
+      this.seedConfig.checked = checkedArr;
+      await this.persistSeedConfig(false);
+      this.renderSeedChips();
+      this.closeSeedTablesModal();
+      this.toast(`Saved & applied (${checkedArr.length} active seed table(s))`, 'info');
+    } finally {
+      btn.innerHTML = orig;
+      btn.disabled = false;
+    }
+  },
+
+  buildPublishPayload(writeStructure, writeSeed) {
+    const seedTables = Array.from(document.querySelectorAll('.pkg-seed-cb:checked')).map(el => el.value);
+    const payload = {
+      source_db: document.getElementById('pubSourceDb').value,
+      seed_tables: seedTables,
+      custom_seed_sql: document.getElementById('pubCustomSeedSql').value,
+      include_modify_column: document.getElementById('pubIncludeModify').checked,
+      write_to_repo: !!(writeStructure && writeSeed),
+      write_structure: !!writeStructure,
+      write_seed: !!writeSeed
+    };
+    if (writeStructure) {
+      payload.override_structure_sql = document.getElementById('pubStructureSqlText').value;
+    }
+    if (writeSeed) {
+      payload.override_seed_sql = document.getElementById('pubSeedSqlText').value;
+    }
+    return payload;
+  },
+
+  async previewRollout() {
+    const btn = document.getElementById('btnPreviewRollout');
+    const orig = btn.innerHTML;
+    btn.innerHTML = '<span class="spinner-inline"></span> Generating & Diffing...';
+    btn.disabled = true;
+    try {
+      const data = await this.apiPost('publish_rollout', this.buildPublishPayload(false, false));
+      if (data.status === 'ok') {
+        const ro = data.rollout;
+        const stmts = ro.diff_statements || [];
+        const structSql = ro.structure_sql || '';
+        const seedSql = ro.seed_update_sql || '';
+
+        document.getElementById('rolloutPreviewCard').style.display = 'block';
+        document.getElementById('rolloutPreviewStats').textContent = `${ro.diff_engine} · ${stmts.length} diff(s)`;
+        document.getElementById('rolloutDiffCountChip').textContent = stmts.length;
+        document.getElementById('pubStructureSqlText').value = structSql;
+        document.getElementById('pubSeedSqlText').value = seedSql;
+        document.getElementById('pubStructSizeChip').textContent = `${Math.max(1, Math.round(structSql.length / 1024))} KB`;
+        document.getElementById('pubSeedSizeChip').textContent = `${Math.max(1, Math.round(seedSql.length / 1024))} KB`;
+        document.getElementById('rolloutWrittenNotice').style.display = 'none';
+
+        const diffList = document.getElementById('rolloutDiffPreviewList');
+        if (!stmts.length) {
+          diffList.innerHTML = '<div style="font-family:var(--mono);font-size:0.76rem;color:var(--green);">✓ Schema matches existing rollout/init_main_structure.sql.</div>';
+        } else {
+          diffList.innerHTML = stmts.map((s, idx) => `
+            <div class="stage-row ${s.safe ? 'done' : 'warning'}">
+              <div class="stage-top">
+                <span class="stage-title">${idx + 1}. ${this.esc(s.type)} <span style="color:var(--text-dim);font-weight:400;">on ${this.esc(s.table || '-')}</span></span>
+                <span class="chip ${s.safe ? 'done' : 'warning'}">${s.safe ? 'Safe' : 'Caution'}</span>
+              </div>
+              <pre class="st-sublog">${this.esc(s.sql)}</pre>
+            </div>
+          `).join('');
+        }
+
+        document.getElementById('rolloutPreviewCard').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        this.toast('Structure & seed rollout generated', 'info');
+      } else {
+        this.toast('Error: ' + (data.message || 'Failed'), 'error');
+      }
+    } catch(e) {
+      this.toast('Error: ' + e.message, 'error');
+    } finally {
+      btn.innerHTML = orig;
+      btn.disabled = false;
+    }
+  },
+
+  async writeRolloutFiles(writeStructure, writeSeed) {
+    const targets = [];
+    if (writeStructure) targets.push('rollout/init_main_structure.sql');
+    if (writeSeed) targets.push('rollout/init_main_data.sql');
+    if (!targets.length) return;
+    if (!confirm(`Write ${targets.join(' and ')}?`)) return;
+
+    const btnId = (writeStructure && writeSeed) ? 'btnWriteRollout' : (writeStructure ? 'btnWriteStructOnly' : 'btnWriteSeedOnly');
+    const btn = document.getElementById(btnId);
+    const orig = btn.innerHTML;
+    btn.innerHTML = '<span class="spinner-inline"></span> Writing...';
+    btn.disabled = true;
+    try {
+      const data = await this.apiPost('publish_rollout', this.buildPublishPayload(writeStructure, writeSeed));
+      if (data.status === 'ok') {
+        const notice = document.getElementById('rolloutWrittenNotice');
+        notice.style.display = 'block';
+        notice.innerHTML = '<strong>✓ Written to repository:</strong><br>' +
+          (data.rollout.written_files || []).map(f => `<code>${this.esc(f)}</code>`).join('<br>');
+        this.toast(`Written ${targets.join(' & ')}`, 'info');
+        await this.loadRolloutInfo();
+      } else {
+        this.toast('Error: ' + (data.message || 'Failed'), 'error');
+      }
+    } catch(e) {
+      this.toast('Error: ' + e.message, 'error');
+    } finally {
+      btn.innerHTML = orig;
+      btn.disabled = false;
+    }
+  },
+
+  downloadStructureSql() {
+    const sql = document.getElementById('pubStructureSqlText').value;
+    if (sql) this.downloadBlob(sql, 'init_main_structure.sql');
+  },
+
+  downloadSeedSql() {
+    const sql = document.getElementById('pubSeedSqlText').value;
+    if (sql) this.downloadBlob(sql, 'init_main_data.sql');
+  },
+
+
+  // ── 2. PARALLEL SYNC ───────────────────────────────────────────────────
+  resetParallel() {
+    this.currentComparison = null;
+    this.currentStatements = null;
     document.getElementById('parallelResults').style.display = 'none';
     document.getElementById('migrationPlan').style.display = 'none';
     document.getElementById('executionResults').style.display = 'none';
-}
+  },
 
-function analyzeParallelSync() {
+  async analyzeParallelSync() {
     const sourceDb = document.getElementById('sourceDb').value;
     const targetDb = document.getElementById('targetDb').value;
-    if (!sourceDb || !targetDb) return Toast.show('Select both source and target databases', 'warn');
-    if (sourceDb === targetDb) return Toast.show('Source and target must differ', 'warn');
+    if (!sourceDb || !targetDb) return this.toast('Select both source and target databases', 'warn');
+    if (sourceDb === targetDb) return this.toast('Source and target must differ', 'warn');
 
     const btn = document.getElementById('btnAnalyze');
-    const origHTML = btn.innerHTML;
-    btn.innerHTML = '<span class="bp-spinner"></span>Analyzing...';
+    const orig = btn.innerHTML;
+    btn.innerHTML = '<span class="spinner-inline"></span> Analyzing...';
     btn.disabled = true;
+    try {
+      const data = await this.apiPost('compare_schemas', { source_db: sourceDb, target_db: targetDb });
+      if (data.status === 'ok') {
+        this.currentComparison = data;
+        this.displayComparisonResults(data);
+      } else {
+        this.toast('Analysis failed: ' + (data.message || 'Error'), 'error');
+      }
+    } catch(e) {
+      this.toast('Error: ' + e.message, 'error');
+    } finally {
+      btn.innerHTML = orig;
+      btn.disabled = false;
+    }
+  },
 
-    fetch('db_migration_api.php?action=compare_schemas', {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({ source_db: sourceDb, target_db: targetDb })
-    })
-    .then(r => r.json())
-    .then(data => {
-        btn.innerHTML = origHTML;
-        btn.disabled = false;
-        if (data.status === 'ok') {
-            currentComparison = data;
-            displayComparisonResults(data);
-        } else {
-            Toast.show('Analysis failed: ' + (data.message || 'Error'), 'error');
-        }
-    })
-    .catch(err => {
-        btn.innerHTML = origHTML; btn.disabled = false;
-        Toast.show('Network error during analysis', 'error');
-    });
-}
-
-function displayComparisonResults(data) {
-    document.getElementById('parallelResults').style.display = 'flex';
+  displayComparisonResults(data) {
+    document.getElementById('parallelResults').style.display = 'block';
     document.getElementById('migrationPlan').style.display = 'none';
     document.getElementById('executionResults').style.display = 'none';
-    
+
     const diffs = data.differences || {};
-    const total = (diffs.missing_tables?.length||0) + (diffs.missing_views?.length||0) + 
-                  (diffs.altered_views?.length||0) + (diffs.missing_columns?.length||0) + 
-                  (diffs.column_changes?.length||0) + (diffs.missing_indexes?.length||0) + 
+    const total = (diffs.missing_tables?.length||0) + (diffs.missing_views?.length||0) +
+                  (diffs.altered_views?.length||0) + (diffs.missing_columns?.length||0) +
+                  (diffs.column_changes?.length||0) + (diffs.missing_indexes?.length||0) +
                   (diffs.missing_constraints?.length||0);
-    
-    document.getElementById('analysisStats').textContent = total + ' changes';
+
+    document.getElementById('analysisStats').textContent = `${total} change(s)`;
     const content = document.getElementById('analysisContent');
-    
+
     if (total === 0) {
-        content.innerHTML = '<div style="color:var(--bp-dim); font-size:0.85rem;">Databases are completely in sync!</div>';
-        document.getElementById('btnGenerateSql').style.display = 'none';
-        return;
+      content.innerHTML = '<div style="font-family:var(--mono);font-size:0.78rem;color:var(--green);">✓ Databases are completely in sync!</div>';
+      document.getElementById('btnGenerateSql').style.display = 'none';
+      return;
     }
-    
-    document.getElementById('btnGenerateSql').style.display = '';
 
-    let html = '';
-    if (diffs.missing_tables?.length > 0) html += makeDiffSec('Missing Tables', diffs.missing_tables.length, diffs.missing_tables.map(t => `<div>• ${esc(t)}</div>`).join(''));
-    if (diffs.missing_views?.length > 0) html += makeDiffSec('Missing Views', diffs.missing_views.length, diffs.missing_views.map(v => `<div>• ${esc(v)}</div>`).join(''));
-    if (diffs.altered_views?.length > 0) html += makeDiffSec('Altered Views', diffs.altered_views.length, diffs.altered_views.map(v => `<div>• ${esc(v.view)}</div>`).join(''));
-    if (diffs.missing_columns?.length > 0) html += makeDiffSec('Missing Columns', diffs.missing_columns.length, diffs.missing_columns.map(c => `<div>• ${esc(c.table)}: ${esc(c.column.COLUMN_NAME)} (${esc(c.column.COLUMN_TYPE)})</div>`).join(''));
-    if (diffs.column_changes?.length > 0) html += makeDiffSec('Modified Columns', diffs.column_changes.length, diffs.column_changes.map(c => `<div>• ${esc(c.table)}.${esc(c.column)}</div>`).join(''));
-    if (diffs.missing_indexes?.length > 0) html += makeDiffSec('Missing Indexes', diffs.missing_indexes.length, diffs.missing_indexes.map(i => `<div>• ${esc(i.table)}: ${esc(i.index.Key_name)}</div>`).join(''));
-    if (diffs.missing_constraints?.length > 0) html += makeDiffSec('Missing Foreign Keys', diffs.missing_constraints.length, diffs.missing_constraints.map(fk => `<div>• ${esc(fk.table)}: ${esc(fk.constraint.CONSTRAINT_NAME)}</div>`).join(''));
+    document.getElementById('btnGenerateSql').style.display = 'flex';
+    const sec = (title, items, fmt) => items?.length
+      ? `<details class="st-subcard" open><summary><span class="sum-left">${this.esc(title)}</span><span class="chip running">${items.length}</span></summary><div style="margin-top:6px;">${items.map(fmt).join('')}</div></details>`
+      : '';
 
-    content.innerHTML = html;
-}
+    content.innerHTML =
+      sec('Missing Tables', diffs.missing_tables, t => `<div class="st-subitem"><span>${this.esc(t)}</span></div>`) +
+      sec('Missing Views', diffs.missing_views, v => `<div class="st-subitem"><span>${this.esc(v)}</span></div>`) +
+      sec('Altered Views', diffs.altered_views, v => `<div class="st-subitem"><span>${this.esc(v.view)}</span></div>`) +
+      sec('Missing Columns', diffs.missing_columns, c => `<div class="st-subitem"><span>${this.esc(c.table)}.<strong>${this.esc(c.column.COLUMN_NAME)}</strong></span><span style="color:var(--text-dim);">${this.esc(c.column.COLUMN_TYPE)}</span></div>`) +
+      sec('Modified Columns', diffs.column_changes, c => `<div class="st-subitem"><span>${this.esc(c.table)}.<strong>${this.esc(c.column)}</strong></span></div>`) +
+      sec('Missing Indexes', diffs.missing_indexes, i => `<div class="st-subitem"><span>${this.esc(i.table)}: ${this.esc(i.index.Key_name)}</span></div>`) +
+      sec('Missing Foreign Keys', diffs.missing_constraints, fk => `<div class="st-subitem"><span>${this.esc(fk.table)}: ${this.esc(fk.constraint.CONSTRAINT_NAME)}</span></div>`);
+  },
 
-function makeDiffSec(title, count, inner) {
-    return `
-      <div class="diff-section">
-        <div class="diff-header" onclick="this.nextElementSibling.classList.toggle('show')">
-          <span>${esc(title)} <span class="bp-card-header-badge" style="margin-left:8px;">${count}</span></span>
-          <span style="color:var(--bp-dim);">▼</span>
-        </div>
-        <div class="diff-body">${inner}</div>
-      </div>
-    `;
-}
-
-function generateMigrationSql() {
-    if (!currentComparison) return;
+  async generateMigrationSql() {
+    if (!this.currentComparison) return;
     const btn = document.getElementById('btnGenerateSql');
-    const origHTML = btn.innerHTML;
-    btn.innerHTML = '<span class="bp-spinner"></span>Generating...';
+    const orig = btn.innerHTML;
+    btn.innerHTML = '<span class="spinner-inline"></span> Generating...';
     btn.disabled = true;
+    try {
+      const data = await this.apiPost('generate_migration', { comparison: this.currentComparison });
+      if (data.status === 'ok') {
+        this.currentStatements = data.statements || [];
+        this.displayMigrationPlan();
+        document.getElementById('migrationPlan').scrollIntoView({ behavior: 'smooth' });
+      } else {
+        this.toast('Failed: ' + (data.message || 'Error'), 'error');
+      }
+    } catch(e) {
+      this.toast('Error: ' + e.message, 'error');
+    } finally {
+      btn.innerHTML = orig;
+      btn.disabled = false;
+    }
+  },
 
-    fetch('db_migration_api.php?action=generate_migration', {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({ comparison: currentComparison })
-    })
-    .then(r => r.json())
-    .then(data => {
-        btn.innerHTML = origHTML; btn.disabled = false;
-        if (data.status === 'ok') {
-            currentStatements = data.statements;
-            displayMigrationPlan();
-            document.getElementById('migrationPlan').scrollIntoView({ behavior: 'smooth' });
-        } else {
-            Toast.show('Failed: ' + (data.message || 'Error'), 'error');
-        }
-    })
-    .catch(err => { btn.innerHTML = origHTML; btn.disabled = false; Toast.show('Network error', 'error'); });
-}
+  displayMigrationPlan() {
+    document.getElementById('migrationPlan').style.display = 'block';
+    document.getElementById('planStats').textContent = `${this.currentStatements.length} step(s)`;
+    document.getElementById('migrationSteps').innerHTML = this.currentStatements.map((stmt, idx) => {
+      const cls = stmt.safe ? 'done' : (stmt.warning ? 'warning' : 'failed');
+      return `
+        <div class="stage-row ${cls}">
+          <div class="stage-top">
+            <span class="stage-title">${idx + 1}. ${this.esc(stmt.type)} <span style="color:var(--text-dim);font-weight:400;">on ${this.esc(stmt.table || 'N/A')}</span></span>
+            <span class="chip ${stmt.safe ? 'done' : 'warning'}">${stmt.safe ? 'Safe' : 'Caution'}</span>
+          </div>
+          ${stmt.warning ? `<div style="font-family:var(--mono);font-size:0.7rem;color:var(--amber);">⚠️ ${this.esc(stmt.warning)}</div>` : ''}
+          <pre class="st-sublog">${this.esc(stmt.sql)}</pre>
+        </div>
+      `;
+    }).join('');
+  },
 
-function displayMigrationPlan() {
-    const plan = document.getElementById('migrationPlan');
-    plan.style.display = 'flex';
-    document.getElementById('planStats').textContent = currentStatements.length + ' steps';
-    
-    let html = '';
-    currentStatements.forEach((stmt, idx) => {
-        const cls = stmt.safe ? 'safe' : (stmt.warning ? 'warning' : 'danger');
-        html += `
-        <div class="migration-step ${cls}">
-            <div style="display:flex; justify-content:space-between; align-items:center;">
-                <strong style="font-size:0.85rem;">${idx+1}. ${esc(stmt.type)}</strong>
-                <span class="bp-card-header-badge" style="background:${stmt.safe?'rgba(58,184,127,0.15)':'rgba(245,166,35,0.15)'}; color:${stmt.safe?'var(--bp-green)':'var(--bp-amber)'};">${stmt.safe?'Safe':'Caution'}</span>
-            </div>
-            <div style="font-size:0.75rem; color:var(--bp-dim); margin:4px 0;">Table: <strong style="color:var(--bp-text);">${esc(stmt.table||'N/A')}</strong></div>
-            ${stmt.warning ? `<div style="font-size:0.75rem; color:var(--bp-amber); margin-bottom:4px;">⚠️ ${esc(stmt.warning)}</div>` : ''}
-            <div class="sql-preview">${esc(stmt.sql)}</div>
-        </div>`;
-    });
-    document.getElementById('migrationSteps').innerHTML = html;
-}
-
-function executeMigration() {
-    if (!currentStatements || currentStatements.length === 0) return;
+  async executeMigration() {
+    if (!this.currentStatements?.length) return;
     const dryRun = document.getElementById('dryRun').checked;
-    if (!dryRun && !confirm('This will modify the target database. Are you absolutely sure?')) return;
-    
+    if (!dryRun && !confirm('This will modify the target database. Continue?')) return;
+
     const btn = document.getElementById('btnExecute');
-    const origHTML = btn.innerHTML;
-    btn.innerHTML = '<span class="bp-spinner"></span>Executing...';
+    const orig = btn.innerHTML;
+    btn.innerHTML = '<span class="spinner-inline"></span> Executing...';
     btn.disabled = true;
+    try {
+      const data = await this.apiPost('execute_migration', {
+        statements: this.currentStatements,
+        dry_run: dryRun,
+        target_db: this.currentComparison.target_db
+      });
+      if (data.status === 'ok') {
+        this.displayExecutionResults(data, dryRun);
+        this.toast(dryRun ? 'Dry run finished safely' : 'Migration executed', 'info');
+      } else {
+        this.toast('Execution failed: ' + (data.message || 'Error'), 'error');
+      }
+    } catch(e) {
+      this.toast('Error: ' + e.message, 'error');
+    } finally {
+      btn.innerHTML = orig;
+      btn.disabled = false;
+    }
+  },
 
-    fetch('db_migration_api.php?action=execute_migration', {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({ 
-            statements: currentStatements, 
-            dry_run: dryRun, 
-            target_db: currentComparison.target_db 
-        })
-    })
-    .then(r => r.json())
-    .then(data => {
-        btn.innerHTML = origHTML; btn.disabled = false;
-        if (data.status === 'ok') {
-            displayExecutionResults(data, dryRun);
-            Toast.show(dryRun ? 'Dry run finished safely' : 'Migration executed successfully', dryRun ? 'info' : 'success');
-        } else {
-            Toast.show('Execution failed: ' + (data.message || 'Error'), 'error');
-        }
-    })
-    .catch(err => { btn.innerHTML = origHTML; btn.disabled = false; Toast.show('Network error', 'error'); });
-}
-
-function displayExecutionResults(data, dryRun) {
+  displayExecutionResults(data, dryRun) {
     const card = document.getElementById('executionResults');
-    card.style.display = 'flex';
+    card.style.display = 'block';
     const r = data.results || {};
     const ex = r.executed || [];
     const fa = r.failed || [];
-    
-    let html = `<div style="display:flex; gap:12px; font-size:0.85rem; margin-bottom:12px; align-items:center;">
-        <span class="bp-card-header-badge" style="background:${r.success?'rgba(58,184,127,0.15)':'rgba(246,102,102,0.15)'}; color:${r.success?'var(--bp-green)':'var(--bp-red)'}; font-size:0.8rem; padding:4px 10px;">${r.success?'✓ Success':'✗ Failed'}</span>
-        ${dryRun ? `<span class="bp-card-header-badge" style="background:rgba(58,181,200,0.15); color:var(--bp-teal); font-size:0.8rem; padding:4px 10px;">Dry Run Mode</span>` : ''}
-        <span style="color:var(--bp-dim);">${ex.length} executed, ${fa.length} failed.</span>
-    </div>`;
-    
+
+    let html = `
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px;font-family:var(--mono);font-size:0.75rem;">
+        <span class="chip ${r.success ? 'done' : 'failed'}">${r.success ? '✓ Success' : '✗ Failed'}</span>
+        ${dryRun ? '<span class="chip running">Dry Run</span>' : ''}
+        <span style="color:var(--text-dim);">${ex.length} executed, ${fa.length} failed</span>
+      </div>`;
+
     if (fa.length > 0) {
-        html += makeDiffSec('Failed Statements', fa.length, fa.map(f => `
-            <div class="migration-step danger">
-                <strong>${esc(f.statement.type)}</strong>
-                <div style="color:var(--bp-red); margin:4px 0; font-size:0.75rem;">${esc(f.error)}</div>
-                <div class="sql-preview">${esc(f.statement.sql)}</div>
-            </div>`).join(''));
+      html += fa.map(f => `
+        <div class="stage-row failed" style="margin-top:8px;">
+          <div class="stage-top"><span class="stage-title">${this.esc(f.statement.type)}</span></div>
+          <div style="font-family:var(--mono);font-size:0.72rem;color:var(--red);">${this.esc(f.error)}</div>
+          <pre class="st-sublog">${this.esc(f.statement.sql)}</pre>
+        </div>
+      `).join('');
     }
     document.getElementById('executionContent').innerHTML = html;
     card.scrollIntoView({ behavior: 'smooth' });
-}
+  },
 
-function downloadParallelSql() {
-    if (!currentStatements || !currentStatements.length) return;
-    const txt = currentStatements.map(s => `-- ${s.type} on ${s.table||'?'}\n${s.sql}\n`).join('\n');
-    downloadBlob(txt, `migration_${currentComparison.source_db}_to_${currentComparison.target_db}.sql`);
-}
+  downloadParallelSql() {
+    if (!this.currentStatements?.length) return;
+    const txt = this.currentStatements.map(s => `-- ${s.type} on ${s.table || '?'}\n${s.sql}\n`).join('\n');
+    this.downloadBlob(txt, `migration_${this.currentComparison.source_db}_to_${this.currentComparison.target_db}.sql`);
+  },
 
-// ── FULL ROLLOUT SQL LOGIC ───────────────────────────────────────────────
-let currentFullSql = '';
+  init() {
+    const t = localStorage.getItem('spw_theme');
+    const btn = document.getElementById('btnTheme');
+    if (btn) btn.textContent = t === 'light' ? '☀️' : '🌙';
+    this.loadRolloutInfo();
+    this.loadSeedTableConfig();
+  }
+};
 
-function generateFullRollout() {
-    const db = document.getElementById('fullRolloutDb').value;
-    if (!db) return Toast.show('Select a database first', 'warn');
-    
-    const btn = document.getElementById('btnGenFull');
-    const orig = btn.innerHTML;
-    btn.innerHTML = '<span class="bp-spinner"></span>Generating...';
-    btn.disabled = true;
-
-    fetch('db_migration_api.php?action=generate_full_rollout_sql', {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({ db_name: db })
-    })
-    .then(r => r.json())
-    .then(data => {
-        btn.innerHTML = orig; btn.disabled = false;
-        if (data.status === 'ok') {
-            currentFullSql = data.sql;
-            document.getElementById('fullRolloutText').value = currentFullSql;
-            document.getElementById('fullRolloutResults').style.display = 'flex';
-            Toast.show('Full SQL generated successfully', 'success');
-        } else {
-            Toast.show('Error: ' + data.message, 'error');
-        }
-    })
-    .catch(() => { btn.innerHTML = orig; btn.disabled = false; Toast.show('Network error', 'error'); });
-}
-
-function downloadFullRollout() {
-    const db = document.getElementById('fullRolloutDb').value;
-    if (currentFullSql) downloadBlob(currentFullSql, `full_rollout_${db}.sql`);
-}
-
-// ── UPDATE ROLLOUT SQL LOGIC ─────────────────────────────────────────────
-let currentUpdateSql = '';
-
-function generateUpdateRollout() {
-    const liveDb = document.getElementById('updateLiveDb').value;
-    const baselineDb = document.getElementById('updateBaselineDb').value;
-    
-    if (!liveDb || !baselineDb) return Toast.show('Source and Target databases are required', 'warn');
-    if (liveDb === baselineDb) return Toast.show('Source and Target must be different', 'warn');
-    
-    const btn = document.getElementById('btnGenUpdate');
-    const orig = btn.innerHTML;
-    btn.innerHTML = '<span class="bp-spinner"></span>Reading Baseline...';
-    btn.disabled = true;
-
-    // Step 1: Generate Full SQL for the baseline (Staging) DB
-    fetch('db_migration_api.php?action=generate_full_rollout_sql', {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({ db_name: baselineDb })
-    })
-    .then(r => r.json())
-    .then(data => {
-        if (data.status !== 'ok') throw new Error(data.message || 'Failed to read baseline DB');
-        
-        btn.innerHTML = '<span class="bp-spinner"></span>Comparing...';
-        
-        // Step 2: Pass that generated baseline to compare against the Live DB
-        return fetch('db_migration_api.php?action=generate_update_rollout_sql', {
-            method: 'POST',
-            headers: {'Content-Type': 'application/json'},
-            body: JSON.stringify({ live_db: liveDb, baseline_sql: data.sql })
-        }).then(r => r.json());
-    })
-    .then(data => {
-        btn.innerHTML = orig; btn.disabled = false;
-        if (data.status === 'ok') {
-            currentUpdateSql = data.full_sql;
-            document.getElementById('updateRolloutText').value = currentUpdateSql;
-            document.getElementById('updateRolloutResults').style.display = 'flex';
-            Toast.show('Update SQL generated successfully', 'success');
-        } else {
-            Toast.show('Error: ' + data.message, 'error');
-        }
-    })
-    .catch(err => { 
-        btn.innerHTML = orig; btn.disabled = false; 
-        Toast.show(err.message || 'Network error', 'error'); 
-    });
-}
-
-
-function downloadUpdateRollout() {
-    const liveDb = document.getElementById('updateLiveDb').value;
-    if (currentUpdateSql) downloadBlob(currentUpdateSql, `update_rollout_${liveDb}.sql`);
-}
-
+document.addEventListener('click', (e) => {
+  const wrap = document.getElementById('stMenuWrap');
+  if (wrap && !wrap.contains(e.target)) DBM.closeMenu();
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') { DBM.closeMenu(); DBM.closeSeedTablesModal(); }
+});
+document.addEventListener('DOMContentLoaded', () => DBM.init());
 </script>
-<?php
-//require_once "forge_tool.php";
-$content = ob_get_clean();
-$spw->renderLayout($content, $pageTitle);
-?>
+</body>
+</html>

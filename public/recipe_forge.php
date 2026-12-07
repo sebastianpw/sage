@@ -83,6 +83,60 @@ if (isset($_GET['api']) || isset($_POST['api'])) {
                 rf_json(true, null);
                 break;
 
+            // ── save_text_file ────────────────────────────────────────────
+            // Writes arbitrary pasted text to a path relative to PROJECT_ROOT.
+            // Parent directories are created automatically. Path traversal ("../")
+            // is blocked at the string level; symlinks *inside* PROJECT_ROOT are
+            // intentionally followed (single-user dev tool — e.g. a download/
+            // symlink pointing to a shared folder is legitimate).
+            case 'save_text_file':
+                $relPath = trim($req['path'] ?? '');
+                $content = $req['content'] ?? '';
+
+                if ($relPath === '') {
+                    throw new Exception('Missing file path');
+                }
+
+                // Normalise separators and strip any leading slashes.
+                $relPath = str_replace('\\', '/', $relPath);
+                $relPath = ltrim($relPath, '/');
+
+                // Block path traversal via ".." path components (but allow e.g. "a..b.txt").
+                if ($relPath === ''
+                    || $relPath === '..'
+                    || str_starts_with($relPath, '../')
+                    || str_contains($relPath, '/../')
+                    || str_ends_with($relPath, '/..')) {
+                    throw new Exception('Invalid path (must be relative and stay inside project)');
+                }
+
+                // Canonicalise PROJECT_ROOT once (handles trailing slashes / relative defs).
+                $realRoot = realpath(PROJECT_ROOT);
+                if ($realRoot === false) {
+                    throw new Exception('PROJECT_ROOT is not a valid directory: ' . PROJECT_ROOT);
+                }
+
+                $absPath = $realRoot . '/' . $relPath;
+                $dir     = dirname($absPath);
+
+                if (!is_dir($dir) && !mkdir($dir, 0755, true) && !is_dir($dir)) {
+                    throw new Exception('Failed to create directory: ' . dirname($relPath));
+                }
+
+                // Defense-in-depth: the string-form path must be inside realRoot.
+                // (Always true after the ".." check above; kept as future-proofing.)
+                if (strpos($absPath, $realRoot . '/') !== 0) {
+                    throw new Exception('Path escapes project root');
+                }
+
+                $bytes = file_put_contents($absPath, $content);
+                if ($bytes === false) {
+                    throw new Exception('Failed to write file to: ' . $relPath);
+                }
+
+                rf_json(true, ['path' => $relPath, 'bytes' => $bytes]);
+                break;
+
             default:
                 throw new Exception('Unknown action: ' . htmlspecialchars($action));
         }
@@ -288,6 +342,96 @@ html, body { height: 100%; background: var(--bg); color: var(--text); font-famil
 .btn-icon-sm { width: 36px; height: 36px; border-radius: var(--radius); border: 1px solid var(--border); background: var(--card); color: var(--text-dim); cursor: pointer; transition: all 0.15s; display: flex; align-items: center; justify-content: center; font-size: 15px; text-decoration: none; }
 .btn-icon-sm:hover { border-color: var(--amber); color: var(--amber); background: var(--amber-dim); }
 
+/* ── MODAL ── */
+.forge-modal-backdrop {
+    position: fixed; inset: 0;
+    background: rgba(0,0,0,0.7);
+    z-index: 1000;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+}
+.forge-modal-backdrop.open { display: flex; }
+
+.forge-modal {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    width: 100%;
+    max-width: 720px;
+    max-height: 90vh;
+    display: flex;
+    flex-direction: column;
+    animation: modalIn 0.2s ease;
+    box-shadow: 0 10px 40px rgba(0,0,0,0.6);
+}
+.forge-modal-header {
+    padding: 14px 18px;
+    border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between;
+    background: var(--surface);
+    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+}
+.forge-modal-title {
+    font-family: var(--mono);
+    font-size: 0.8rem; font-weight: 700;
+    color: var(--amber);
+    text-transform: uppercase; letter-spacing: 1.5px;
+}
+.forge-modal-close {
+    background: transparent; border: none;
+    color: var(--text-dim);
+    font-size: 20px; line-height: 1;
+    cursor: pointer; padding: 2px 6px;
+    border-radius: var(--radius);
+    transition: all 0.15s;
+}
+.forge-modal-close:hover { color: var(--red); background: var(--red-dim); }
+
+.forge-modal-body {
+    padding: 18px;
+    overflow-y: auto;
+    display: flex; flex-direction: column; gap: 14px;
+}
+.forge-modal-label {
+    display: block;
+    font-family: var(--mono);
+    font-size: 0.66rem;
+    color: var(--text-dim);
+    text-transform: uppercase; letter-spacing: 1px;
+    margin-bottom: 6px;
+}
+.forge-modal-input,
+.forge-modal-textarea {
+    width: 100%;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    color: var(--text);
+    font-family: var(--mono);
+    font-size: 0.8rem;
+    padding: 8px 10px;
+    transition: border-color 0.15s;
+}
+.forge-modal-input:focus,
+.forge-modal-textarea:focus {
+    outline: none;
+    border-color: var(--amber);
+}
+.forge-modal-textarea {
+    min-height: 260px;
+    resize: vertical;
+    line-height: 1.55;
+}
+.forge-modal-footer {
+    padding: 12px 18px;
+    border-top: 1px solid var(--border);
+    display: flex; justify-content: flex-end; gap: 8px;
+    background: var(--surface);
+    border-radius: 0 0 var(--radius-lg) var(--radius-lg);
+}
+
 /* ── TOAST ── */
 .forge-toast-container { position: fixed; bottom: 20px; right: 20px; z-index: 9999; display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
 .forge-toast { padding: 10px 16px; border-radius: var(--radius); background: var(--card); border: 1px solid var(--border); font-family: var(--mono); font-size: 0.8rem; color: var(--text); box-shadow: 0 4px 20px rgba(0,0,0,0.5); animation: toastIn 0.25s ease; pointer-events: all; cursor: pointer; max-width: 320px; display: flex; align-items: center; gap: 8px; }
@@ -309,6 +453,17 @@ html, body { height: 100%; background: var(--bg); color: var(--text); font-famil
 @media (max-width: 480px) {
     .info-grid { grid-template-columns: 1fr; }
 }
+@media (max-width: 600px) {
+    /* Mobile-first: full-screen modal on phones so textarea gets the whole screen */
+    .forge-modal-backdrop { padding: 0; align-items: stretch; }
+    .forge-modal { max-width: none; max-height: 100vh; height: 100vh; border-radius: 0; border-left: none; border-right: none; }
+    .forge-modal-header { border-radius: 0; }
+    .forge-modal-footer { border-radius: 0; }
+    .forge-modal-textarea { min-height: 200px; }
+    /* Prevent Chrome-on-Android zoom-on-focus for sub-16px font-size inputs */
+    .forge-modal-input,
+    .forge-modal-textarea { font-size: 16px; }
+}
 </style>
 </head>
 <body>
@@ -328,6 +483,10 @@ html, body { height: 100%; background: var(--bg); color: var(--text); font-famil
             <div class="forge-header-stat" id="statFiltered" style="display:none;" title="Filtered count">
                 <span id="statFilteredCount">—</span> shown
             </div>
+            <button class="btn-icon-sm" id="btnPasteFile" title="Paste text to file">
+                <i class="bi bi-file-earmark-arrow-up"></i>
+            </button>
+            <button class="btn-icon-sm" id="btnScheduler89" title="Trigger Scheduler #89">🌀</button>
             <a href="/dashboard.php" class="btn-icon-sm" title="Back to Dashboard" style="text-decoration:none;">
                 <i class="bi bi-house"></i>
             </a>
@@ -375,6 +534,34 @@ html, body { height: 100%; background: var(--bg); color: var(--text); font-famil
     </main>
 
 </div><!-- /forge-layout -->
+
+<!-- ── PASTE-TO-FILE MODAL ── -->
+<div class="forge-modal-backdrop" id="pasteModalBackdrop">
+    <div class="forge-modal">
+        <div class="forge-modal-header">
+            <div class="forge-modal-title">Paste Text to File</div>
+            <button class="forge-modal-close" id="pasteModalClose" title="Close">&times;</button>
+        </div>
+        <div class="forge-modal-body">
+            <div>
+                <label class="forge-modal-label" for="pasteFilePath">Relative Path (from PROJECT_ROOT)</label>
+                <input type="text" class="forge-modal-input" id="pasteFilePath"
+                       value="download/gemcode01.txt"
+                       placeholder="e.g. download/gemcode01.txt"
+                       autocomplete="off" spellcheck="false">
+            </div>
+            <div>
+                <label class="forge-modal-label" for="pasteFileContent">Content</label>
+                <textarea class="forge-modal-textarea" id="pasteFileContent"
+                          placeholder="Paste any text here…" spellcheck="false"></textarea>
+            </div>
+        </div>
+        <div class="forge-modal-footer">
+            <button class="btn-forge-secondary" id="pasteModalCancel">Cancel</button>
+            <button class="btn-forge-primary"   id="pasteModalSave">Save</button>
+        </div>
+    </div>
+</div>
 
 <!-- ── TOAST CONTAINER ── -->
 <div class="forge-toast-container" id="toastContainer"></div>
@@ -703,6 +890,69 @@ const RecipeForge = (() => {
         }
     }
 
+    // ── paste-to-file modal ───────────────────────────────────────────────────
+
+    const DEFAULT_FILE_PATH = 'download/gemcode01.txt';
+
+    function openPasteModal() {
+        document.getElementById('pasteFilePath').value = DEFAULT_FILE_PATH;
+        document.getElementById('pasteFileContent').value = '';
+        document.getElementById('pasteModalBackdrop').classList.add('open');
+        setTimeout(() => document.getElementById('pasteFileContent').focus(), 60);
+    }
+
+    function closePasteModal() {
+        document.getElementById('pasteModalBackdrop').classList.remove('open');
+    }
+
+    async function savePasteFile() {
+        const path    = document.getElementById('pasteFilePath').value.trim();
+        const content = document.getElementById('pasteFileContent').value;
+        const btn     = document.getElementById('pasteModalSave');
+
+        if (!path) { toast('File path is required', 'error'); return; }
+
+        btn.disabled = true;
+        const original = btn.innerHTML;
+        btn.innerHTML = 'Saving…';
+
+        try {
+            const r = await api('save_text_file', { path, content });
+            if (!r.ok) throw new Error(r.error || 'Save failed');
+            toast(`Saved ${r.data.bytes} bytes → ${r.data.path}`, 'success', 4000);
+            closePasteModal();
+        } catch (e) {
+            toast(e.message, 'error', 5000);
+        } finally {
+            btn.disabled = false;
+            btn.innerHTML = original;
+        }
+    }
+
+    // ── scheduler #89 trigger ─────────────────────────────────────────────────
+
+    async function triggerScheduler89() {
+        const btn = document.getElementById('btnScheduler89');
+        btn.disabled = true;
+        try {
+            const res = await fetch('scheduler_view.php', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                body: 'action=run_now&id=89'
+            });
+            const text = (await res.text()).trim();
+            if (res.ok && text === 'success') {
+                toast('Scheduler #89 triggered!', 'success');
+            } else {
+                toast('Scheduler trigger failed', 'error');
+            }
+        } catch (e) {
+            toast('Network error triggering scheduler', 'error');
+        } finally {
+            btn.disabled = false;
+        }
+    }
+
     // ── events ────────────────────────────────────────────────────────────────
 
     function bindEvents() {
@@ -719,6 +969,26 @@ const RecipeForge = (() => {
             clearTimeout(_searchTimeout);
             _searchTimeout = setTimeout(() => applySearch(e.target.value), 150);
         });
+
+        // Paste-to-file modal
+        document.getElementById('btnPasteFile')  .addEventListener('click', openPasteModal);
+        document.getElementById('pasteModalClose').addEventListener('click', closePasteModal);
+        document.getElementById('pasteModalCancel').addEventListener('click', closePasteModal);
+        document.getElementById('pasteModalSave') .addEventListener('click', savePasteFile);
+
+        // Click outside → close; Escape → close
+        document.getElementById('pasteModalBackdrop').addEventListener('click', e => {
+            if (e.target.id === 'pasteModalBackdrop') closePasteModal();
+        });
+        document.addEventListener('keydown', e => {
+            if (e.key === 'Escape' &&
+                document.getElementById('pasteModalBackdrop').classList.contains('open')) {
+                closePasteModal();
+            }
+        });
+
+        // Scheduler #89 trigger
+        document.getElementById('btnScheduler89').addEventListener('click', triggerScheduler89);
     }
 
     return { init };

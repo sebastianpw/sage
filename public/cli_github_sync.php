@@ -253,6 +253,15 @@ function runGitHubSync(array $cfg, bool $isQueueJob = false): array
     $allowEmpty = parseBool($cfg['allow_empty'] ?? false, false);
     $dryRun     = parseBool($cfg['dry_run'] ?? false, false);
     $forcePush  = parseBool($cfg['force_push'] ?? false, false);
+    $purgeAfterPush = parseBool($cfg['purge_after_push'] ?? false, false);
+    $sparseKeep     = $cfg['sparse_keep'] ?? ['content_hub'];
+    if (!is_array($sparseKeep) || empty($sparseKeep)) {
+        $sparseKeep = ['content_hub'];
+    }
+    $sparseKeep = array_values(array_filter(array_map('strval', $sparseKeep), fn($s) => trim($s) !== ''));
+    if (empty($sparseKeep)) {
+        $sparseKeep = ['content_hub'];
+    }
 
     $gitUserName  = trim((string)($cfg['git_user_name'] ?? (getenv('GIT_BOT_NAME') ?: 'Post Bot')));
     $gitUserEmail = trim((string)($cfg['git_user_email'] ?? (getenv('GIT_BOT_EMAIL') ?: 'post-bot@example.invalid')));
@@ -471,6 +480,34 @@ $env = [
             if ($pushRes['code'] !== 0) {
                 throw new RuntimeException("git push failed");
             }
+        }
+    }
+
+    if ($purgeAfterPush && $doPush && !$dryRun) {
+        $sparseCheckCmd = buildGitCommand($repoPath, ['config', '--bool', '--get', 'core.sparseCheckout']);
+        $sparseCheckRes = runCommand($sparseCheckCmd, $repoPath, $env);
+        if (trim($sparseCheckRes['stdout']) === 'true') {
+            $keepArgs = array_merge(['sparse-checkout', 'set'], $sparseKeep);
+            $purgeCmd = buildGitCommand($repoPath, $keepArgs);
+            $purgeRes = runCommand($purgeCmd, $repoPath, $env);
+            $steps[] = [
+                'name'    => 'sparse-purge',
+                'command' => $purgeCmd,
+                'code'    => $purgeRes['code'],
+                'stdout'  => $purgeRes['stdout'],
+                'stderr'  => $purgeRes['stderr'],
+            ];
+            if ($purgeRes['code'] !== 0) {
+                throw new RuntimeException("git sparse-checkout set failed during post-push purge");
+            }
+        } else {
+            $steps[] = [
+                'name'    => 'sparse-purge',
+                'command' => '(skipped - sparseCheckout not enabled)',
+                'code'    => 0,
+                'stdout'  => 'Repository is not in sparse-checkout mode.',
+                'stderr'  => '',
+            ];
         }
     }
 

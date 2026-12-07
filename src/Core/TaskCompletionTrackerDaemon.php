@@ -70,6 +70,7 @@ class TaskCompletionTrackerDaemon extends AbstractScheduler
                 tr.id as run_id,
                 tr.task_id,
                 tr.pid,
+                tr.status as run_status,
                 tr.lock_id,
                 tr.lock_owner_token,
                 tr.started_at,
@@ -78,6 +79,7 @@ class TaskCompletionTrackerDaemon extends AbstractScheduler
                 tr.entity_type,
                 tr.entity_id,
                 st.name as task_name,
+                st.require_lock,
                 st.lock_scope,
                 st.lock_timeout_minutes
             FROM task_runs tr
@@ -120,15 +122,25 @@ class TaskCompletionTrackerDaemon extends AbstractScheduler
 
         $pid = (int)($task['pid'] ?? 0);
         $runId = (int)$task['run_id'];
+        $runStatus = (string)($task['run_status'] ?? 'running');
         $lockId = isset($task['lock_id']) && $task['lock_id'] !== null ? (int)$task['lock_id'] : null;
         $ownerToken = $task['lock_owner_token'] ?? null;
         $taskName = $task['task_name'] ?? 'unknown';
+        $requireLock = !empty($task['require_lock']);
         $lockScope = $task['lock_scope'] ?? 'global';
         $entityType = $task['entity_type'] ?? null;
         $entityId = isset($task['entity_id']) && $task['entity_id'] !== '' ? (int)$task['entity_id'] : null;
-        $lockTimeoutMinutes = (int)($task['lock_timeout_minutes'] ?? 60);
+        $lockTimeoutMinutes = max(1, (int)($task['lock_timeout_minutes'] ?? 60));
 
         if ($pid <= 0) {
+            // Give freshly inserted 'pending' runs a brief grace period while TaskRunnerScheduler spawns the process
+            if ($runStatus === 'pending' && !empty($task['started_at'])) {
+                $ageSeconds = time() - strtotime($task['started_at'] . ' UTC');
+                if ($ageSeconds >= 0 && $ageSeconds < 30) {
+                    return;
+                }
+            }
+
             $logger->log('WARNING', [
                 "Task run $runId has no PID, marking as failed",
                 "task_name" => $taskName
@@ -142,7 +154,10 @@ class TaskCompletionTrackerDaemon extends AbstractScheduler
 
         // If process is alive, we must ensure the lock remains active (renew or re-create)
         if ($isRunning) {
-            $lockKey = $this->lockManager->generateLockKey($task['task_id'], $lockScope, $entityType, $entityId);
+            // Do not create or renew locks for tasks that explicitly bypass locking
+            if (!$requireLock || $lockScope === 'none') {
+                return;
+            }
 
             // If lock id exists and is active try to renew it (prefer owner token)
             if ($lockId && $this->lockManager->isLockActive($lockId)) {
@@ -167,6 +182,10 @@ class TaskCompletionTrackerDaemon extends AbstractScheduler
                 ]);
             }
 
+            // Preserve slotted lock_key if this run already had a lock_id; otherwise compute base key
+            $lockKey = ($lockId ? $this->lockManager->getLockKeyById($lockId) : null)
+                ?? $this->lockManager->generateLockKey($task['task_id'], $lockScope, $entityType, $entityId);
+
             // Ensure or create lock row for the running PID (trusted tracker does this)
             $this->lockManager->ensureLockForRun(
                 $task['task_id'],
@@ -175,7 +194,7 @@ class TaskCompletionTrackerDaemon extends AbstractScheduler
                 $ownerToken,
                 $pid,
                 gethostname(),
-                max(1, $lockTimeoutMinutes)
+                $lockTimeoutMinutes
             );
 
             $logger->log('INFO', [
@@ -204,7 +223,7 @@ class TaskCompletionTrackerDaemon extends AbstractScheduler
         // Update task_runs
         $stmt = $pdo->prepare("
             UPDATE task_runs
-            SET finished_at = NOW(),
+            SET finished_at = UTC_TIMESTAMP(),
                 exit_code = :exit_code,
                 status = :status
             WHERE id = :id
@@ -280,7 +299,7 @@ class TaskCompletionTrackerDaemon extends AbstractScheduler
 
         $stmt = $pdo->prepare("
             UPDATE task_runs
-            SET finished_at = NOW(),
+            SET finished_at = UTC_TIMESTAMP(),
                 exit_code = :exit_code,
                 status = 'failed'
             WHERE id = :id
@@ -403,8 +422,8 @@ class TaskCompletionTrackerDaemon extends AbstractScheduler
     protected function updateExecutionStats(int $taskId, string $status, string $startedAt): void
     {
         $pdo = $this->spw->getPDO();
-        $date = date('Y-m-d', strtotime($startedAt));
-        $duration = time() - strtotime($startedAt);
+        $date = gmdate('Y-m-d', strtotime($startedAt . ' UTC'));
+        $duration = max(0, time() - strtotime($startedAt . ' UTC'));
 
         // Check if stats record exists for today
         $stmt = $pdo->prepare("
@@ -490,7 +509,7 @@ class TaskCompletionTrackerDaemon extends AbstractScheduler
         $stmt = $pdo->query("
             DELETE FROM task_runs
             WHERE status IN ('completed', 'failed', 'stale')
-            AND finished_at < DATE_SUB(NOW(), INTERVAL 30 DAY)
+            AND finished_at < DATE_SUB(UTC_TIMESTAMP(), INTERVAL 30 DAY)
         ");
         $deletedRuns = $stmt->rowCount();
 
@@ -498,7 +517,7 @@ class TaskCompletionTrackerDaemon extends AbstractScheduler
         $stmt = $pdo->query("
             DELETE FROM task_locks
             WHERE status IN ('released', 'expired')
-            AND acquired_at < DATE_SUB(NOW(), INTERVAL 7 DAY)
+            AND acquired_at < DATE_SUB(UTC_TIMESTAMP(), INTERVAL 7 DAY)
         ");
         $deletedLocks = $stmt->rowCount();
 

@@ -14,7 +14,7 @@ $message = '';
 
 // Default redirect shown in the form is rendered by AccessManager::renderHiddenRedirectInput()
 // The final redirect after login comes from the posted hidden input (preserves GET-only selection)
-$defaultRedirect = '/dashboard.php';
+$defaultRedirect = '/index.php';
 
 // If already logged in, send user straight away to safe redirect (use GET redirect if present)
 if (\AccessManager::isAuthenticated()) {

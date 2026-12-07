@@ -302,7 +302,6 @@ html, body {
     background: transparent; color: var(--text-dim);
     display: flex; align-items: center; justify-content: center;
     font-size: 13px; cursor: pointer; transition: all 0.15s;
-    /* prevent card click from firing when tapping the button */
 }
 .gen-card-toggle:hover { border-color: var(--amber); color: var(--amber); background: var(--amber-dim); }
 .gen-card-toggle.is-active { border-color: var(--green); color: var(--green); background: var(--green-dim); }
@@ -356,7 +355,7 @@ html, body {
 /* Generator workspace */
 .forge-workspace {
     flex: 1; display: flex; flex-direction: column; overflow: hidden;
-    display: none; /* shown via JS when generator selected */
+    display: none;
 }
 
 /* Workspace header */
@@ -424,6 +423,34 @@ html, body {
 
 .form-hint { font-size: 0.72rem; color: var(--text-dim); margin-top: 4px; font-family: var(--mono); }
 
+/* JSON Validator Status Box */
+.json-status-box {
+    font-family: var(--mono);
+    font-size: 0.72rem;
+    font-weight: 700;
+    padding: 6px 10px;
+    margin-top: 6px;
+    border-radius: var(--radius);
+    border: 1px solid transparent;
+    transition: all 0.15s;
+    word-break: break-word;
+}
+.json-status-box.valid {
+    background: var(--green-dim);
+    color: var(--green);
+    border-color: var(--green);
+}
+.json-status-box.invalid {
+    background: var(--red-dim);
+    color: var(--red);
+    border-color: var(--red);
+}
+.json-status-box.empty {
+    background: var(--amber-dim);
+    color: var(--amber);
+    border-color: var(--amber);
+}
+
 /* Enum options as pills */
 .enum-pills { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 2px; }
 .enum-pill {
@@ -441,7 +468,7 @@ html, body {
 .generate-bar {
     padding: 16px 20px; border-top: 1px solid var(--border);
     background: var(--surface); flex-shrink: 0;
-    grid-column: 1; /* only in params column */
+    grid-column: 1;
     display: flex; gap: 8px; align-items: center;
 }
 .btn-generate {
@@ -672,6 +699,12 @@ html, body {
     text-transform: uppercase; letter-spacing: 1px; transition: all 0.15s;
 }
 .btn-forge-primary:hover { filter: brightness(1.1); }
+.btn-forge-primary:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+    filter: grayscale(0.5);
+    pointer-events: none;
+}
 .btn-forge-secondary {
     padding: 8px 18px; background: transparent; color: var(--text-dim);
     border: 1px solid var(--border); border-radius: var(--radius);
@@ -970,8 +1003,9 @@ html, body {
                     </span>
                 </label>
                 <textarea id="editConfigJson" class="form-textarea"
-                          style="min-height:280px; font-size:0.75rem;" spellcheck="false"></textarea>
-                <div class="form-hint" id="jsonValidHint"></div>
+                          style="min-height:280px; font-size:0.75rem;" spellcheck="false"
+                          oninput="Forge.validateConfigJson()"></textarea>
+                <div class="json-status-box empty" id="jsonValidHint">Waiting for Config JSON input...</div>
             </div>
             <div style="display:flex; align-items:center; gap:20px; flex-wrap:wrap;">
                 <label style="display:flex; align-items:center; gap:6px; cursor:pointer; font-family:var(--mono); font-size:0.75rem; color:var(--text-dim);">
@@ -1017,7 +1051,7 @@ html, body {
                 <i class="bi bi-trash"></i> Delete
             </button>
             <button class="btn-forge-secondary" onclick="Forge.closeModal('genEditModal')">Cancel</button>
-            <button class="btn-forge-primary" onclick="Forge.saveGenerator()">
+            <button class="btn-forge-primary" id="btnSaveGen" onclick="Forge.saveGenerator()">
                 <i class="bi bi-check-lg"></i> Save Generator
             </button>
         </div>
@@ -1039,7 +1073,7 @@ const Forge = (() => {
 
     let _generators    = [];
     let _areas         = [];
-    let _models        =[];
+    let _models        = [];
     let _dictionaries  = [];     // [{id, title}, …] for Oracle select
     let _currentGen    = null;   // full generator record
     let _currentResult = null;   // last generate() response
@@ -1075,6 +1109,52 @@ const Forge = (() => {
         setTimeout(() => dismiss(el), duration);
     }
 
+    // ── Live JSON Validation ─────────────────────────────────────────────
+    function validateConfigJson() {
+        const ta      = document.getElementById('editConfigJson');
+        const hint    = document.getElementById('jsonValidHint');
+        const saveBtn = document.getElementById('btnSaveGen');
+        if (!ta || !hint) return false;
+
+        const val = ta.value.trim();
+        if (!val) {
+            hint.className   = 'json-status-box empty';
+            hint.textContent = 'Waiting for Config JSON input...';
+            if (saveBtn) saveBtn.disabled = true;
+            return false;
+        }
+
+        try {
+            const parsed = JSON.parse(val);
+
+            if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+                hint.className   = 'json-status-box invalid';
+                hint.textContent = '✕ Error: Root must be a JSON object {...}';
+                if (saveBtn) saveBtn.disabled = true;
+                return false;
+            }
+
+            const paramCount = parsed.parameters ? Object.keys(parsed.parameters).length : 0;
+            const instrCount = Array.isArray(parsed.system?.instructions) ? parsed.system.instructions.length : 0;
+            const hasOutput  = !!parsed.output;
+            const details    = [];
+            if (paramCount > 0) details.push(`${paramCount} parameter${paramCount === 1 ? '' : 's'}`);
+            if (instrCount > 0) details.push(`${instrCount} instruction${instrCount === 1 ? '' : 's'}`);
+            if (hasOutput) details.push('output schema');
+
+            const detailsStr = details.length > 0 ? ` (${details.join(', ')})` : '';
+            hint.className   = 'json-status-box valid';
+            hint.textContent = `✓ Valid JSON structure detected${detailsStr}`;
+            if (saveBtn) saveBtn.disabled = false;
+            return true;
+        } catch (e) {
+            hint.className   = 'json-status-box invalid';
+            hint.textContent = `✕ Syntax Error: ${e.message}`;
+            if (saveBtn) saveBtn.disabled = true;
+            return false;
+        }
+    }
+
     // ── Init ─────────────────────────────────────────────────────────────
     async function init() {
         await Promise.all([
@@ -1089,7 +1169,7 @@ const Forge = (() => {
     async function loadAreas() {
         const r = await api('get_areas');
         if (r.ok) {
-            _areas = r.data ||[];
+            _areas = r.data || [];
             renderAreaChips();
         }
     }
@@ -1097,7 +1177,7 @@ const Forge = (() => {
     async function loadDictionaries() {
         try {
             const r = await api('get_dictionaries');
-            if (r.ok) _dictionaries = r.data ||[];
+            if (r.ok) _dictionaries = r.data || [];
         } catch(e) { /* non-fatal — oracle section just shows empty */ }
     }
 
@@ -1106,7 +1186,7 @@ const Forge = (() => {
         if (!r.ok) return;
         const catalog      = r.data?.catalog || {};
         const defaultModel = r.data?.default || '';
-        _models =[];
+        _models = [];
 
         // Flat list for internal use
         for (const models of Object.values(catalog)) {
@@ -1130,7 +1210,7 @@ const Forge = (() => {
     async function loadGenerators() {
         const r = await api('list', { filter_area: _activeArea });
         if (r.ok) {
-            _generators = r.data ||[];
+            _generators = r.data || [];
             renderSidebar(_generators);
             document.getElementById('statCount').textContent = _generators.length;
         } else {
@@ -1173,7 +1253,7 @@ const Forge = (() => {
 
         container.innerHTML = filtered.map(g => {
             const isActive = _currentGen && _currentGen.id === g.id;
-            const badges =[];
+            const badges = [];
             if (g.is_public) badges.push('<span class="gen-badge public">PUB</span>');
             if (g.oracle_config) badges.push('<span class="gen-badge oracle">⚙ Oracle</span>');
             badges.push(`<span class="gen-badge model">${escHtml(g.model)}</span>`);
@@ -1211,7 +1291,7 @@ const Forge = (() => {
         _currentGen = r.data;
         clearResult();
         renderWorkspace();
-        renderSidebar(_generators); // Update active state
+        renderSidebar(_generators);
     }
 
     function renderWorkspace() {
@@ -1225,7 +1305,6 @@ const Forge = (() => {
 
         // Meta badges
         const meta = document.getElementById('wsMeta');
-        const statusCol = g.active ? 'var(--green)' : 'var(--red)';
         meta.innerHTML = `
             <span class="gen-badge ${g.active ? 'active' : 'inactive'}">${g.active ? 'ACTIVE' : 'INACTIVE'}</span>
             <span class="gen-badge model">${escHtml(g.model)}</span>
@@ -1458,7 +1537,7 @@ const Forge = (() => {
 
     function renderKeySelector(data, prefix = '') {
         if (!data || typeof data !== 'object') return '';
-        const rows =[];
+        const rows = [];
         flattenKeys(data, '', rows);
 
         if (rows.length === 0) {
@@ -1489,7 +1568,8 @@ const Forge = (() => {
         }
     }
 
-    function activateResultView(view) {['viewFriendly', 'viewKeys', 'viewJson', 'viewRaw'].forEach(id => {
+    function activateResultView(view) {
+        ['viewFriendly', 'viewKeys', 'viewJson', 'viewRaw'].forEach(id => {
             const el = document.getElementById(id);
             el.style.display = (id === 'view' + capitalize(view)) ? 'block' : 'none';
         });
@@ -1621,7 +1701,7 @@ const Forge = (() => {
     }
 
     function clearHistory() {
-        _history =[];
+        _history = [];
         renderHistoryList();
         toast('History cleared', 'info', 1500);
     }
@@ -1636,7 +1716,6 @@ const Forge = (() => {
 
         const nowActive = r.active;
 
-        // Update the button in-place — no full re-render needed
         if (nowActive) {
             btnEl.classList.add('is-active');
             btnEl.innerHTML = '<i class="bi bi-pause-fill"></i>';
@@ -1647,11 +1726,9 @@ const Forge = (() => {
             btnEl.title = 'Inactive — click to activate';
         }
 
-        // Also update the local _generators list so filter re-renders stay correct
         const idx = _generators.findIndex(g => g.id === id);
         if (idx !== -1) _generators[idx].active = nowActive;
 
-        // If this is the currently open generator, refresh its workspace meta
         if (_currentGen && _currentGen.id === id) {
             _currentGen.active = nowActive;
             renderWorkspace();
@@ -1675,7 +1752,6 @@ const Forge = (() => {
 
         toast('Duplicated! Opening copy…', 'success');
         await loadGenerators();
-        // Open the new copy immediately so the user can rename/edit it
         _currentGen = null;
         await selectGenerator(r.data.new_id);
     }
@@ -1712,7 +1788,7 @@ const Forge = (() => {
         populateOracleDicts([], null);
         document.getElementById('editOracleNumWords').value = 200;
         document.getElementById('editOracleErrorRate').value = 0.01;
-        document.getElementById('jsonValidHint').textContent = '';
+        validateConfigJson();
         document.getElementById('genEditModal').classList.add('open');
     }
 
@@ -1728,21 +1804,20 @@ const Forge = (() => {
         document.getElementById('editListOrder').value  = g.list_order ?? 0;
         document.getElementById('btnDeleteGen').style.display = 'inline-flex';
         document.getElementById('editConfigJson').value = g.config_json || '{}';
-        const selectedAreaIds = (g.display_area_keys ||[]).map(a => String(a.id));
+        const selectedAreaIds = (g.display_area_keys || []).map(a => String(a.id));
         populateAreasSelect(selectedAreaIds);
 
         // Oracle
         const oracle = g.oracle_config || null;
         document.getElementById('editOracleNumWords').value  = oracle?.num_words  ?? 200;
         document.getElementById('editOracleErrorRate').value = oracle?.error_rate ?? 0.01;
-        populateOracleDicts(oracle?.dictionary_ids ||[], null);
+        populateOracleDicts(oracle?.dictionary_ids || [], null);
 
-        document.getElementById('jsonValidHint').textContent = '';
+        validateConfigJson();
         document.getElementById('genEditModal').classList.add('open');
     }
 
-    // Renders the Display Areas as a tap-friendly checkbox list — works
-    // reliably on mobile Chrome where <select multiple> is a trap.
+    // Renders the Display Areas as a tap-friendly checkbox list
     function populateAreasSelect(selectedIds) {
         const sel = document.getElementById('editAreas');
         if (!sel) return;
@@ -1760,15 +1835,13 @@ const Forge = (() => {
         }).join('') || `<div style="padding:8px;color:var(--text-dim);font-size:0.75rem;">No areas configured</div>`;
     }
 
-    // Bulk-toggle every display-area checkbox. Called from the All/None links.
+    // Bulk-toggle every display-area checkbox.
     function selectAllAreas(check) {
         document.querySelectorAll('#editAreas input[type="checkbox"]')
             .forEach(cb => { cb.checked = !!check; });
     }
 
-    // Renders the Oracle source dictionaries as a tap-friendly checkbox list,
-    // matching the Display Areas pattern. Avoids the flaky Android native
-    // multi-select picker (which has its own "Select all" that doesn't propagate).
+    // Renders the Oracle source dictionaries as a tap-friendly checkbox list
     function populateOracleDicts(selectedIds, _unused) {
         const sel = document.getElementById('editOracleDicts');
         if (!sel) return;
@@ -1786,7 +1859,7 @@ const Forge = (() => {
         }
     }
 
-    // Bulk-toggle every oracle-dictionary checkbox. Called from the All/None links.
+    // Bulk-toggle every oracle-dictionary checkbox.
     function selectAllOracleDicts(check) {
         document.querySelectorAll('#editOracleDicts input[type="checkbox"]')
             .forEach(cb => { cb.checked = !!check; });
@@ -1806,12 +1879,8 @@ const Forge = (() => {
 
         if (!title) { toast('Title is required', 'error'); return; }
 
-        // Validate JSON
-        try {
-            JSON.parse(configJson);
-            document.getElementById('jsonValidHint').innerHTML = '<span style="color:var(--green);">✓ Valid JSON</span>';
-        } catch(e) {
-            document.getElementById('jsonValidHint').innerHTML = `<span style="color:var(--red);">✕ ${escHtml(e.message)}</span>`;
+        // Live validation check
+        if (!validateConfigJson()) {
             toast('Config JSON is invalid', 'error');
             return;
         }
@@ -1846,10 +1915,8 @@ const Forge = (() => {
             closeModal('genEditModal');
             await loadGenerators();
 
-            // Determine which generator to (re)load into workspace
             const targetId = r.data?.id ? r.data.id : (id ? parseInt(id) : null);
             if (targetId) {
-                // Force a fresh fetch so the workspace reflects the saved state
                 _currentGen = null;
                 await selectGenerator(targetId);
             }
@@ -1912,15 +1979,7 @@ const Forge = (() => {
         });
 
         // Config JSON live validation
-        document.getElementById('editConfigJson').addEventListener('input', () => {
-            const hint = document.getElementById('jsonValidHint');
-            try {
-                JSON.parse(document.getElementById('editConfigJson').value);
-                hint.innerHTML = '<span style="color:var(--green);">✓ Valid JSON</span>';
-            } catch(e) {
-                hint.innerHTML = `<span style="color:var(--red);">✕ Invalid JSON</span>`;
-            }
-        });
+        document.getElementById('editConfigJson').addEventListener('input', validateConfigJson);
 
         // Close modals on overlay click
         document.querySelectorAll('.forge-modal-overlay').forEach(overlay => {
@@ -1969,6 +2028,7 @@ const Forge = (() => {
         deleteCurrentGenerator,
         selectAllAreas,
         selectAllOracleDicts,
+        validateConfigJson,
         closeModal,
     };
 })();

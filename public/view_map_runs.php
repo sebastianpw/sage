@@ -88,54 +88,67 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
 
 // --- 1. Setup, Search & Pagination ---
 
+$embedMode = !empty($_GET['embed']);
+$singleMapRunId = filter_input(INPUT_GET, 'map_run_id', FILTER_VALIDATE_INT) ?: 0;
 $page = filter_input(INPUT_GET, 'page', FILTER_VALIDATE_INT) ?: 1;
 $search = trim(filter_input(INPUT_GET, 'search', FILTER_DEFAULT) ?? '');
 $limit = 5;
 $offset = ($page - 1) * $limit;
 
-// Base Condition
-$whereClause = "WHERE mr.entity_type = :entity";
-$params = [':entity' => $entity];
+if ($singleMapRunId > 0) {
+    $stmt = $pdo->prepare("SELECT mr.id, mr.created_at, mr.note, mr.entity_type FROM map_runs mr WHERE mr.id = :mid LIMIT 1");
+    $stmt->execute([':mid' => $singleMapRunId]);
+    $map_runs = $stmt->fetchAll(PDO::FETCH_ASSOC);
+    if (!empty($map_runs[0]['entity_type']) && in_array($map_runs[0]['entity_type'], $allowedEntities, true)) {
+        $entity = $map_runs[0]['entity_type'];
+    }
+    $total_runs = count($map_runs);
+    $total_pages = 1;
+} else {
+    // Base Condition
+    $whereClause = "WHERE mr.entity_type = :entity";
+    $params = [':entity' => $entity];
 
-// Search Logic
-if ($search !== '') {
-    $whereClause .= " AND (
-        mr.id = :search_int 
-        OR mr.note LIKE :search_wild 
-        OR EXISTS (
-            SELECT 1 FROM frames f 
-            WHERE f.map_run_id = mr.id 
-            AND (f.prompt LIKE :search_wild OR f.name LIKE :search_wild)
-        )
-    )";
-    $params[':search_int'] = (int)$search;
-    $params[':search_wild'] = "%$search%";
-}
+    // Search Logic
+    if ($search !== '') {
+        $whereClause .= " AND (
+            mr.id = :search_int 
+            OR mr.note LIKE :search_wild 
+            OR EXISTS (
+                SELECT 1 FROM frames f 
+                WHERE f.map_run_id = mr.id 
+                AND (f.prompt LIKE :search_wild OR f.name LIKE :search_wild)
+            )
+        )";
+        $params[':search_int'] = (int)$search;
+        $params[':search_wild'] = "%$search%";
+    }
 
-// Count Total
-$countSql = "SELECT COUNT(*) FROM map_runs mr $whereClause";
-$stmt = $pdo->prepare($countSql);
-foreach ($params as $key => $val) { $stmt->bindValue($key, $val); }
-$stmt->execute();
-$total_runs = $stmt->fetchColumn();
-$total_pages = ceil($total_runs / $limit);
-if ($total_pages < 1) $total_pages = 1;
+    // Count Total
+    $countSql = "SELECT COUNT(*) FROM map_runs mr $whereClause";
+    $stmt = $pdo->prepare($countSql);
+    foreach ($params as $key => $val) { $stmt->bindValue($key, $val); }
+    $stmt->execute();
+    $total_runs = $stmt->fetchColumn();
+    $total_pages = ceil($total_runs / $limit);
+    if ($total_pages < 1) $total_pages = 1;
 
-// Fetch Map Runs
-$sql = <<<SQL
-    SELECT mr.id, mr.created_at, mr.note 
-    FROM map_runs mr
-    $whereClause
-    ORDER BY mr.id DESC 
-    LIMIT :limit OFFSET :offset
+    // Fetch Map Runs
+    $sql = <<<SQL
+        SELECT mr.id, mr.created_at, mr.note 
+        FROM map_runs mr
+        $whereClause
+        ORDER BY mr.id DESC 
+        LIMIT :limit OFFSET :offset
 SQL;
 
-$stmt = $pdo->prepare($sql);
-foreach ($params as $key => $val) { $stmt->bindValue($key, $val); }
-$stmt->bindValue(':limit', $limit, PDO::PARAM_INT);
-$stmt->bindValue(':offset', $offset, PDO::PARAM_INT);
-$stmt->execute();
-$map_runs = $stmt->fetchAll(PDO::FETCH_ASSOC);
+    $stmt = $pdo->prepare($sql);
+    foreach ($params as $key => $val) { $stmt->bindValue($key, $val); }
+    $stmt->bindValue(':limit', $limit, PDO::PARAM_INT);
+    $stmt->bindValue(':offset', $offset, PDO::PARAM_INT);
+    $stmt->execute();
+    $map_runs = $stmt->fetchAll(PDO::FETCH_ASSOC);
+}
 
 // Icon Selection & Scheduler
 $iconChar = $entityIcons[$entity] ?? '📦';
@@ -460,10 +473,18 @@ function getPaginationUrl($page, $search, $entity = 'sketches') {
             .search-input { width: 100%; }
         }
         .sb-menu { position: absolute !important; }
+        body.embed-mode { margin: 0; padding: 0; overflow-x: hidden; }
+        body.embed-mode .container { max-width: 100%; padding: 0; margin: 0; }
+        body.embed-mode .map-run-section { padding: 10px 0 8px; border-bottom: none; }
+        body.embed-mode .map-run-header { padding: 0 12px 6px; flex-wrap: wrap; gap: 8px; }
+        body.embed-mode .map-run-note-input { width: 180px; }
+        body.embed-mode .frame-chain-swiper { padding: 8px 0 14px; }
+        body.embed-mode .swiper-slide { width: 245px; }
     </style>
 </head>
-<body>
+<body<?= $embedMode ? ' class="embed-mode"' : '' ?>>
 
+    <?php if (!$embedMode): ?>
     <!-- Header Section -->
     <div class="header-compact">
         <a href="cruzz.php?entity=<?= urlencode($entity) ?>" class="entity-icon-link" title="<?= htmlspecialchars(ucfirst($entity)) ?> CRUD"><?php echo $iconChar; ?></a>
@@ -498,6 +519,7 @@ function getPaginationUrl($page, $search, $entity = 'sketches') {
             <?php endif; ?>
         </form>
     </div>
+    <?php endif; ?>
 
     <div class="container">
         
@@ -596,6 +618,7 @@ function getPaginationUrl($page, $search, $entity = 'sketches') {
                 <?php endforeach; ?>
             </div>
 
+            <?php if (!$embedMode && $singleMapRunId <= 0): ?>
             <!-- Pagination -->
             <div class="pagination-container">
                 <a href="<?= $page > 1 ? getPaginationUrl($page - 1, $search, $entity) : '#' ?>" class="pagination-btn <?= $page <= 1 ? 'disabled' : '' ?>">Previous</a>
@@ -604,11 +627,12 @@ function getPaginationUrl($page, $search, $entity = 'sketches') {
                 </div>
                 <a href="<?= $page < $total_pages ? getPaginationUrl($page + 1, $search, $entity) : '#' ?>" class="pagination-btn <?= $page >= $total_pages ? 'disabled' : '' ?>">Next</a>
             </div>
+            <?php endif; ?>
 
         <?php else: ?>
             <div class="empty-state" style="text-align:center; padding:40px; color:var(--text-muted);">
                 <p>No map runs found for <?= htmlspecialchars(ucwords(str_replace('_', ' ', $entity))) ?>.</p>
-                <?php if($search): ?><a href="?<?= $entity !== 'sketches' ? 'entity=' . urlencode($entity) : '' ?>" class="btn-sm" style="text-decoration:none;">Clear Search</a><?php endif; ?>
+                <?php if($search && !$embedMode): ?><a href="?<?= $entity !== 'sketches' ? 'entity=' . urlencode($entity) : '' ?>" class="btn-sm" style="text-decoration:none;">Clear Search</a><?php endif; ?>
             </div>
         <?php endif; ?>
     </div>
@@ -638,14 +662,15 @@ function getPaginationUrl($page, $search, $entity = 'sketches') {
             <div id="desc-modal-body" style="white-space: pre-wrap; font-family: monospace; font-size:0.9rem;"></div>
         </div>
     </div>
+    
 
-    <?= $eruda ?? '' ?>
+    <?php // echo $eruda ?? ''; ?>
     <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
     <script src="/js/gear_menu_globals.js"></script>
     <?= $gearMenu->render() ?>
     <?= $imageEditor->render() ?>
     <?= $frameDetailsModal ?>
-    <script src="/js/sage-home-button.js" data-home="/dashboard.php"></script>
+    <?php if (!$embedMode): ?><script src="/js/sage-home-button.js" data-home="/dashboard.php"></script><?php endif; ?>
 
     <!-- PhotoSwipe -->
     <script type="module">
@@ -849,6 +874,6 @@ function getPaginationUrl($page, $search, $entity = 'sketches') {
     </script>
 <link rel="stylesheet" href="/css/toast.css">
 <script src="/js/toast.js"></script>
-<?php require_once "forge_tool.php"; ?>
+<?php if (!$embedMode) { require_once "forge_tool.php"; } ?>
 </body>
 </html>

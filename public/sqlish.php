@@ -378,11 +378,11 @@ html, body {
     <div class="sq-modal-body">
       <input type="hidden" id="startRunTplId" value="">
       <div class="ctx-group">
-        <label class="ctx-label">Source Text (Lore / Prose)</label>
+        <label class="ctx-label">Source Text (Lore / Prose) <button type="button" style="float:right; background:none; border:1px solid var(--border); color:var(--text-dim); border-radius:4px; padding:1px 7px; font-family:var(--mono); font-size:0.62rem; cursor:pointer; text-transform:none; letter-spacing:0;" onclick="SQ.attachFileToField('startRunSource', this)">📎 Attach File</button></label>
         <textarea class="ctx-textarea tall" id="startRunSource" placeholder="Paste the text the AI should extract values from..."></textarea>
       </div>
       <div class="ctx-group">
-        <label class="ctx-label">Extra Context (JSON)</label>
+        <label class="ctx-label">Extra Context (JSON) <button type="button" style="float:right; background:none; border:1px solid var(--border); color:var(--text-dim); border-radius:4px; padding:1px 7px; font-family:var(--mono); font-size:0.62rem; cursor:pointer; text-transform:none; letter-spacing:0;" onclick="SQ.attachFileToField('startRunContext', this, true)">📎 Attach JSON</button></label>
         <textarea class="ctx-textarea" id="startRunContext" placeholder='{"episode_id": 42}'></textarea>
         <div class="hint">Provide any variables needed for 'Context Source Key' columns.</div>
       </div>
@@ -744,6 +744,58 @@ window.SQ = (function() {
     renderPager('runsList');
   }
 
+  function attachFileToField(targetId, btnEl, asJsonMerge = false) {
+    const inp = document.createElement('input');
+    inp.type = 'file';
+    inp.multiple = true;
+    inp.accept = '.txt,.json,.md,.sql,.csv,.log,.xml,text/*';
+    inp.onchange = () => {
+      const files = Array.from(inp.files || []);
+      if (!files.length) return;
+      const ta = document.getElementById(targetId);
+      if (!ta) return;
+      let loaded = 0;
+      files.forEach(file => {
+        if (file.size > 5 * 1024 * 1024) {
+          if (typeof toast === 'function') toast(`File ${file.name} exceeds 5MB limit.`, 'error');
+          else alert(`File ${file.name} exceeds 5MB limit.`);
+          return;
+        }
+        const reader = new FileReader();
+        reader.onload = (e) => {
+          const text = String(e.target.result || '');
+          if (asJsonMerge) {
+            try {
+              const obj = JSON.parse(text);
+              let cur = {};
+              try { cur = JSON.parse(ta.value.trim() || '{}'); } catch (_) {}
+              if (typeof obj === 'object' && obj !== null && !Array.isArray(obj) && typeof cur === 'object' && cur !== null && !Array.isArray(cur)) {
+                ta.value = JSON.stringify(Object.assign(cur, obj), null, 2);
+              } else {
+                ta.value = text;
+              }
+            } catch (_) {
+              ta.value = text;
+            }
+          } else {
+            ta.value = ta.value.trim() === '' ? text : (ta.value.replace(/\s+$/, '') + '\n\n' + text);
+          }
+          loaded++;
+          if (loaded === files.length) {
+            if (typeof toast === 'function') toast(`Loaded ${files.length} file(s)`, 'success');
+            else if (btnEl) {
+              const old = btnEl.textContent;
+              btnEl.textContent = '✓ Loaded';
+              setTimeout(() => { btnEl.textContent = old; }, 1800);
+            }
+          }
+        };
+        reader.readAsText(file);
+      });
+    };
+    inp.click();
+  }
+
   function openStartRunModal(tplId) {
     document.getElementById('startRunTplId').value = tplId;
     document.getElementById('startRunSource').value = '';
@@ -921,7 +973,7 @@ window.SQ = (function() {
     init, toggleFlyout, closeFlyouts, closeModal,
     openNewTemplateModal, openEditTemplateModal, saveTemplate, deleteTemplate,
     handleTableChange, handleOpChange, addColEditorRow, toggleColAi,
-    openStartRunModal, confirmStartRun, openRun
+    openStartRunModal, confirmStartRun, attachFileToField, openRun
   };
 })();
 

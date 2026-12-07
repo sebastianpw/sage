@@ -57,7 +57,7 @@ public static function authenticate(array $options = []): void
         // prefer explicit ?redirect=... from GET, otherwise use the actual requested URI (preserves query)
         $redirect = $_GET['redirect'] ?? $requestUri;
         if (!self::isValidLocalPath($redirect)) {
-            $redirect = '/dashboard.php';
+            $redirect = '/index.php';
         }
 
         if ($isAjax) {
@@ -100,7 +100,7 @@ public static function authenticate(array $options = []): void
     /**
      * Render a hidden input for the redirect in forms.
      */
-    public static function renderHiddenRedirectInput(string $default = '/dashboard.php'): string
+    public static function renderHiddenRedirectInput(string $default = '/index.php'): string
     {
         $redirect = $_GET['redirect'] ?? $default;
         if (!self::isValidLocalPath($redirect)) {
@@ -114,7 +114,7 @@ public static function authenticate(array $options = []): void
      * Return a URL for $path with the current safe GET redirect appended.
      * Example: AccessManager::urlWithRedirect('/google_login.php')
      */
-    public static function urlWithRedirect(string $path, string $default = '/dashboard.php'): string
+    public static function urlWithRedirect(string $path, string $default = '/index.php'): string
     {
         $redirect = $_GET['redirect'] ?? self::getPendingRedirect() ?? $default;
         if (!self::isValidLocalPath($redirect)) {
@@ -123,7 +123,7 @@ public static function authenticate(array $options = []): void
         return $path . '?redirect=' . rawurlencode($redirect);
     }
 
-public static function storePendingRedirectFromGet(string $default = '/dashboard.php'): void
+public static function storePendingRedirectFromGet(string $default = '/index.php'): void
 {
     if (session_status() === PHP_SESSION_NONE) {
         session_start();
@@ -169,7 +169,7 @@ public static function storePendingRedirectFromGet(string $default = '/dashboard
      * Consume and return pending redirect (clear it afterwards).
      * Returns $default if none found or invalid.
      */
-    public static function consumePendingRedirect(string $default = '/dashboard.php'): string
+    public static function consumePendingRedirect(string $default = '/index.php'): string
     {
         if (session_status() === PHP_SESSION_NONE) {
             session_start();

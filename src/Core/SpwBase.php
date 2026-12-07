@@ -64,6 +64,10 @@ class SpwBase extends AbstractProjectBase
     private string $framesDir;
     private string $framesDirRel;
 
+    /** Configured content roots, mirrored from the *_ROOT vars in .env.local. */
+    private array $contentDirs = [];
+    private array $contentDirsRel = [];
+
     private string $appLogLevel = 'INFO'; // default
 
     public function setAppLogLevel(string $level): void
@@ -187,7 +191,7 @@ class SpwBase extends AbstractProjectBase
                     ]
                 );
                 $this->pdoRoot->exec("SET time_zone = '+00:00'");
-            } catch (PDOException $e) {
+            } catch (\PDOException $e) {
                 error_log("Failed to create root PDO connection: " . $e->getMessage());
                 return null;
             }
@@ -200,14 +204,14 @@ class SpwBase extends AbstractProjectBase
     /**
      * Get PDO connection for a specific database
      */
-    public function getPDOForDatabase(string $dbName): PDO
+    public function getPDOForDatabase(string $dbName, bool $useRoot = false): PDO
     {
-        // TODO: update .env.local for dbName specific credentials
-        $host = $this->dbParams['host'];
-        $user = $this->dbParams['user'];
-        $pass = $this->dbParams['password'];
-        $port = $this->dbParams['port'] ?? 3306;
-        $charset = $this->dbParamsSys['charset'] ?? 'utf8mb4';
+        $params = ($useRoot && !empty($this->dbParamsRoot)) ? $this->dbParamsRoot : $this->dbParams;
+        $host = $params['host'];
+        $user = $params['user'];
+        $pass = $params['password'];
+        $port = $params['port'] ?? 3306;
+        $charset = $params['charset'] ?? ($this->dbParamsSys['charset'] ?? 'utf8mb4');
 
         $dsn = "mysql:host={$host};dbname={$dbName};port={$port};charset={$charset}";
 
@@ -216,6 +220,7 @@ class SpwBase extends AbstractProjectBase
             PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
             PDO::ATTR_EMULATE_PREPARES => false,
         ]);
+        $pdo->exec("SET time_zone = '+00:00'");
 
         return $pdo;
     }
@@ -369,6 +374,9 @@ class SpwBase extends AbstractProjectBase
         // Load root paths
         require $this->getProjectPath() . '/public/load_root.php'; // must define PROJECT_ROOT and FRAMES_ROOT
 
+        // Env first: the *_ROOT vars below are only visible in $_ENV after Dotenv runs.
+        $this->loadEnv();
+
         // Directories
         $this->framesDir = FRAMES_ROOT . '/'; // absolute, safe
         $this->framesDirRel = str_replace(PROJECT_ROOT . '/public/', '', FRAMES_ROOT); // dynamic relative
@@ -378,7 +386,30 @@ class SpwBase extends AbstractProjectBase
             mkdir($this->framesDir, 0777, true);
         }
 
-        $this->loadEnv();
+        // Mirror the frames derivation for every other configured content root.
+        // Names are derived from config, never hardcoded, so a renamed/symlinked
+        // directory (e.g. media -> media_<tenant>) stays correct automatically.
+        $roots = [
+            'frames'       => 'FRAMES_ROOT',
+            'media'        => 'MEDIA_ROOT',
+            'audios'       => 'AUDIOS_ROOT',
+            'videos'       => 'VIDEOS_ROOT',
+            'storyboards'  => 'STORYBOARDS_ROOT',
+            'editorial'    => 'EDITORIAL_ROOT',
+        ];
+        foreach ($roots as $key => $envKey) {
+            $abs = $_ENV[$envKey] ?? null;
+            if ($abs === null || $abs === '') :
+                continue; // optional root not configured
+            endif;
+            $abs = rtrim($abs, '/');
+            $this->contentDirs[$key]    = $abs . '/';
+            $this->contentDirsRel[$key] = str_replace(PROJECT_ROOT . '/public/', '', $abs);
+        }
+
+        // Frames is mandatory and already resolved above; keep the map authoritative.
+        $this->contentDirs['frames']    = $this->framesDir;
+        $this->contentDirsRel['frames'] = $this->framesDirRel;
     }
 
     public function getPublicPath(): string
@@ -394,6 +425,97 @@ class SpwBase extends AbstractProjectBase
     public function getFramesDirRel(): string
     {
         return $this->framesDirRel;
+    }
+
+    /**
+     * Absolute path (with trailing slash) for a configured content root.
+     * Mirrors getFramesDir() for: media, audios, videos, storyboards, editorial.
+     */
+    public function getContentDir(string $key): ?string
+    {
+        $key = strtolower(trim($key));
+        return $this->contentDirs[$key] ?? null;
+    }
+
+    /**
+     * Web-relative name for a configured content root, derived from config
+     * (e.g. "media_starlightguardians_nu"). Mirrors getFramesDirRel().
+     */
+    public function getContentDirRel(string $key): ?string
+    {
+        $key = strtolower(trim($key));
+        return $this->contentDirsRel[$key] ?? null;
+    }
+
+    /**
+     * Map of key => relative dir name for every configured root.
+     * Keys: frames, media, audios, videos, storyboards, editorial.
+     *
+     * @return array<string,string>
+     */
+    public function getContentDirRels(): array
+    {
+        return $this->contentDirsRel;
+    }
+
+    /**
+     * Map of key => absolute dir (trailing slash) for every configured root.
+     *
+     * @return array<string,string>
+     */
+    public function getContentDirs(): array
+    {
+        return $this->contentDirs;
+    }
+
+    public function getMediaDir(): string
+    {
+        return $this->contentDirs['media'] ?? '';
+    }
+
+    public function getMediaDirRel(): string
+    {
+        return $this->contentDirsRel['media'] ?? '';
+    }
+
+    public function getAudiosDir(): string
+    {
+        return $this->contentDirs['audios'] ?? '';
+    }
+
+    public function getAudiosDirRel(): string
+    {
+        return $this->contentDirsRel['audios'] ?? '';
+    }
+
+    public function getVideosDir(): string
+    {
+        return $this->contentDirs['videos'] ?? '';
+    }
+
+    public function getVideosDirRel(): string
+    {
+        return $this->contentDirsRel['videos'] ?? '';
+    }
+
+    public function getStoryboardsDir(): string
+    {
+        return $this->contentDirs['storyboards'] ?? '';
+    }
+
+    public function getStoryboardsDirRel(): string
+    {
+        return $this->contentDirsRel['storyboards'] ?? '';
+    }
+
+    public function getEditorialDir(): string
+    {
+        return $this->contentDirs['editorial'] ?? '';
+    }
+
+    public function getEditorialDirRel(): string
+    {
+        return $this->contentDirsRel['editorial'] ?? '';
     }
 
     public function getProjectPath(): string

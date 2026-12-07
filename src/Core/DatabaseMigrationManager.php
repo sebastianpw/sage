@@ -5,45 +5,59 @@ use PDO;
 use Exception;
 
 /**
- * DatabaseMigrationManager - Automated Schema Migration Service
- * 
- * Handles two primary use cases:
- * 1. Syncing parallel instances (e.g., starlight_guardians_nu → starlight_guardians_test)
- * 2. Version-to-version updates (e.g., v0.3 → v0.4)
- * 
- * Features:
- * - Schema comparison using information_schema
- * - Safe migration script generation
- * - Rollback support
- * - GitHub rollout SQL generation (full + incremental update)
- * - Comprehensive logging
+ * DatabaseMigrationManager - Automated Schema Migration & Rollout Baseline Service
+ *
+ * Handles:
+ * 1. Syncing parallel instances
+ * 2. Version-to-version updates
+ * 3. GitHub rollout SQL generation (init_main_structure.sql + seed_update.sql)
+ * 4. Seed table configuration & idempotent seed application
  */
 class DatabaseMigrationManager
 {
     private PDO $pdo;
     private ?FileLogger $logger;
     private array $migrationLog = [];
-    
-    // Migration types
+
     public const TYPE_PARALLEL_SYNC = 'parallel_sync';
     public const TYPE_VERSION_UPDATE = 'version_update';
-    
+
     public function __construct(PDO $pdo, ?FileLogger $logger = null)
     {
         $this->pdo = $pdo;
         $this->logger = $logger;
     }
-    
+
     /**
-     * Compare two databases and generate migration plan
+     * Resolve the canonical structure file path in rollout/.
+     * Prefers rollout/init_main_structure.sql, falling back to rollout/schema_canonical.sql if present.
      */
-    public function compareSchemas(string $sourceDb, string $targetDb): array
+    public static function resolveCanonicalStructurePath(): string
     {
+        $projectRoot = defined('PROJECT_ROOT') ? PROJECT_ROOT : dirname(__DIR__, 2);
+        $primary = $projectRoot . '/rollout/init_main_structure.sql';
+        if (file_exists($primary)) {
+            return $primary;
+        }
+        $legacy = $projectRoot . '/rollout/schema_canonical.sql';
+        if (file_exists($legacy)) {
+            return $legacy;
+        }
+        return $primary;
+    }
+
+    /**
+     * Compare two databases (same server/PDO or cross-PDO) and generate migration plan
+     */
+    public function compareSchemas(string $sourceDb, string $targetDb, ?PDO $targetPdo = null): array
+    {
+        $targetPdo = $targetPdo ?: $this->pdo;
+
         $this->log('info', 'Starting schema comparison', [
             'source' => $sourceDb,
             'target' => $targetDb
         ]);
-        
+
         $differences = [
             'missing_tables' => [],
             'missing_columns' => [],
@@ -52,50 +66,49 @@ class DatabaseMigrationManager
             'missing_constraints' => [],
             'missing_views' => [],
             'altered_views' => [],
-            'extra_tables' => [], // Tables in target but not in source
-            'extra_views' => [],  // Views in target but not in source
+            'extra_tables' => [],
+            'extra_views' => [],
             'stats' => [
                 'source_table_count' => 0,
                 'target_table_count' => 0,
                 'migration_needed' => false
             ]
         ];
-        
-        // Get all tables from both databases
-        $sourceTables = $this->getTables($sourceDb);
-        $targetTables = $this->getTables($targetDb);
-        
+
+        $sourceTables = $this->getTables($sourceDb, $this->pdo);
+        $targetTables = $this->getTables($targetDb, $targetPdo);
+
         $differences['stats']['source_table_count'] = count($sourceTables);
         $differences['stats']['target_table_count'] = count($targetTables);
-        
-        // Find missing tables
+
         foreach ($sourceTables as $table) {
-            if (!in_array($table, $targetTables)) {
+            if (!in_array($table, $targetTables, true)) {
                 $differences['missing_tables'][] = $table;
                 $differences['stats']['migration_needed'] = true;
             }
         }
-        
-        // Find extra tables (in target but not source)
+
         foreach ($targetTables as $table) {
-            if (!in_array($table, $sourceTables)) {
+            if (!in_array($table, $sourceTables, true)) {
                 $differences['extra_tables'][] = $table;
             }
         }
-        
-        // Compare columns for existing tables
+
+        $sourceColsByTable = $this->getAllColumnsByTable($sourceDb, $this->pdo);
+        $targetColsByTable = $this->getAllColumnsByTable($targetDb, $targetPdo);
+        $sourceFksByTable  = $this->getAllForeignKeysByTable($sourceDb, $this->pdo);
+        $targetFksByTable  = $this->getAllForeignKeysByTable($targetDb, $targetPdo);
+
         $commonTables = array_intersect($sourceTables, $targetTables);
         foreach ($commonTables as $table) {
-            $sourceColumns = $this->getColumns($sourceDb, $table);
-            $targetColumns = $this->getColumns($targetDb, $table);
-            
-            // Find missing columns
+            $sourceColumns = $sourceColsByTable[$table] ?? [];
+            $targetColumns = $targetColsByTable[$table] ?? [];
+
             foreach ($sourceColumns as $column) {
                 $found = false;
                 foreach ($targetColumns as $targetCol) {
                     if ($targetCol['COLUMN_NAME'] === $column['COLUMN_NAME']) {
                         $found = true;
-                        // Check for column differences
                         if ($this->columnsAreDifferent($column, $targetCol)) {
                             $differences['column_changes'][] = [
                                 'table' => $table,
@@ -108,7 +121,7 @@ class DatabaseMigrationManager
                         break;
                     }
                 }
-                
+
                 if (!$found) {
                     $differences['missing_columns'][] = [
                         'table' => $table,
@@ -117,31 +130,27 @@ class DatabaseMigrationManager
                     $differences['stats']['migration_needed'] = true;
                 }
             }
-            
-            // Compare indexes
-            $sourceIndexes = $this->getIndexes($sourceDb, $table);
-            $targetIndexes = $this->getIndexes($targetDb, $table);
-            
-            // Group indexes by name (for composite indexes)
+
+            $sourceIndexes = $this->getIndexes($sourceDb, $table, $this->pdo);
+            $targetIndexes = $this->getIndexes($targetDb, $table, $targetPdo);
+
             $sourceIndexGroups = $this->groupIndexesByName($sourceIndexes);
             $targetIndexGroups = $this->groupIndexesByName($targetIndexes);
-            
+
             foreach ($sourceIndexGroups as $indexName => $indexCols) {
                 if (!isset($targetIndexGroups[$indexName])) {
-                    // Only add the first column entry - we'll reconstruct the full index
                     $differences['missing_indexes'][] = [
                         'table' => $table,
-                        'index' => $indexCols[0], // Use first column as reference
-                        'all_columns' => $indexCols // Store all columns for composite indexes
+                        'index' => $indexCols[0],
+                        'all_columns' => $indexCols
                     ];
                     $differences['stats']['migration_needed'] = true;
                 }
             }
-            
-            // Compare foreign keys
-            $sourceFKs = $this->getForeignKeys($sourceDb, $table);
-            $targetFKs = $this->getForeignKeys($targetDb, $table);
-            
+
+            $sourceFKs = $sourceFksByTable[$table] ?? [];
+            $targetFKs = $targetFksByTable[$table] ?? [];
+
             foreach ($sourceFKs as $fk) {
                 if (!$this->foreignKeyExists($fk, $targetFKs)) {
                     $differences['missing_constraints'][] = [
@@ -152,28 +161,27 @@ class DatabaseMigrationManager
                 }
             }
         }
-        
-        // Compare Views
-        $sourceViews = $this->getViews($sourceDb);
-        $targetViews = $this->getViews($targetDb);
+
+        $sourceViews = $this->getViews($sourceDb, $this->pdo);
+        $targetViews = $this->getViews($targetDb, $targetPdo);
 
         foreach ($sourceViews as $view) {
-            if (!in_array($view, $targetViews)) {
+            if (!in_array($view, $targetViews, true)) {
                 $differences['missing_views'][] = $view;
                 $differences['stats']['migration_needed'] = true;
             }
         }
 
         foreach ($targetViews as $view) {
-            if (!in_array($view, $sourceViews)) {
+            if (!in_array($view, $sourceViews, true)) {
                 $differences['extra_views'][] = $view;
             }
         }
 
         $commonViews = array_intersect($sourceViews, $targetViews);
         foreach ($commonViews as $view) {
-            $sourceDef = $this->getCreateViewStatement($sourceDb, $view);
-            $targetDef = $this->getCreateViewStatement($targetDb, $view);
+            $sourceDef = $this->getCreateViewStatement($sourceDb, $view, $this->pdo);
+            $targetDef = $this->getCreateViewStatement($targetDb, $view, $targetPdo);
 
             if ($this->viewDefinitionsAreDifferent($sourceDef, $targetDef, $sourceDb, $targetDb)) {
                 $differences['altered_views'][] = [
@@ -184,7 +192,7 @@ class DatabaseMigrationManager
                 $differences['stats']['migration_needed'] = true;
             }
         }
-        
+
         $this->log('info', 'Schema comparison complete', [
             'differences_found' => $differences['stats']['migration_needed'],
             'missing_tables' => count($differences['missing_tables']),
@@ -193,56 +201,58 @@ class DatabaseMigrationManager
             'missing_views' => count($differences['missing_views']),
             'altered_views' => count($differences['altered_views']),
         ]);
-        
+
         return $differences;
     }
-    
+
     /**
-     * Generate migration SQL statements from comparison results
+     * Generate migration SQL statements from comparison results.
+     * Set $omitTargetDbPrefix = true to emit portable SQL without `` `db`. `` qualifiers.
      */
-    public function generateMigrationSQL(string $sourceDb, string $targetDb, array $differences): array
+    public function generateMigrationSQL(string $sourceDb, string $targetDb, array $differences, bool $omitTargetDbPrefix = false): array
     {
         $statements = [];
-        
-        // Create missing tables (split FK constraints out)
+        $sqlTargetDb = $omitTargetDbPrefix ? '' : $targetDb;
+        $dbPrefix = $sqlTargetDb !== '' ? "`{$sqlTargetDb}`." : '';
+
         foreach ($differences['missing_tables'] as $table) {
             $createSQL = $this->getCreateTableStatement($sourceDb, $table);
             if ($createSQL) {
-                // Extract and separate foreign key constraints
-                $parsedSQL = $this->splitForeignKeysFromCreateTable($createSQL, $targetDb, $table);
-                
-                // Add the CREATE TABLE without FKs
+                $parsedSQL = $this->splitForeignKeysFromCreateTable($createSQL, $sqlTargetDb, $table);
+                if ($omitTargetDbPrefix) {
+                    $parsedSQL['create_table'] = preg_replace('/^CREATE\s+TABLE\s+`/', 'CREATE TABLE IF NOT EXISTS `', $parsedSQL['create_table']);
+                    $parsedSQL['create_table'] = preg_replace('/\s+AUTO_INCREMENT=\d+\b/i', '', $parsedSQL['create_table']);
+                }
+
                 $statements[] = [
                     'type' => 'CREATE_TABLE',
                     'table' => $table,
-                    'sql' => $parsedSQL['create_table'],
+                    'sql' => rtrim($parsedSQL['create_table'], ';') . ';',
                     'safe' => true,
                     'reversible' => true,
-                    'rollback' => "DROP TABLE IF EXISTS `{$targetDb}`.`{$table}`;",
-                    'priority' => 1 // Tables first
+                    'rollback' => "DROP TABLE IF EXISTS {$dbPrefix}`{$table}`;",
+                    'priority' => 1
                 ];
-                
-                // Add FK constraints as separate statements
+
                 foreach ($parsedSQL['foreign_keys'] as $fk) {
                     $statements[] = [
                         'type' => 'ADD_FOREIGN_KEY',
                         'table' => $table,
                         'constraint' => $fk['name'],
-                        'sql' => "ALTER TABLE `{$targetDb}`.`{$table}` ADD " . $fk['definition'] . ";",
+                        'sql' => "ALTER TABLE {$dbPrefix}`{$table}` ADD " . $fk['definition'] . ";",
                         'safe' => true,
                         'reversible' => true,
-                        'rollback' => "ALTER TABLE `{$targetDb}`.`{$table}` DROP FOREIGN KEY `{$fk['name']}`;",
-                        'priority' => 5, // Foreign keys LAST
+                        'rollback' => "ALTER TABLE {$dbPrefix}`{$table}` DROP FOREIGN KEY `{$fk['name']}`;",
+                        'priority' => 5,
                         'referenced_table' => $fk['referenced_table']
                     ];
                 }
             }
         }
-        
-        // Add missing columns
+
         foreach ($differences['missing_columns'] as $missing) {
             $col = $missing['column'];
-            $sql = $this->generateAddColumnSQL($targetDb, $missing['table'], $col);
+            $sql = $this->generateAddColumnSQL($sqlTargetDb, $missing['table'], $col);
             $statements[] = [
                 'type' => 'ADD_COLUMN',
                 'table' => $missing['table'],
@@ -250,32 +260,30 @@ class DatabaseMigrationManager
                 'sql' => $sql,
                 'safe' => true,
                 'reversible' => true,
-                'rollback' => "ALTER TABLE `{$targetDb}`.`{$missing['table']}` DROP COLUMN `{$col['COLUMN_NAME']}`;",
-                'priority' => 2 // Columns second
+                'rollback' => "ALTER TABLE {$dbPrefix}`{$missing['table']}` DROP COLUMN `{$col['COLUMN_NAME']}`;",
+                'priority' => 2
             ];
         }
-        
-        // Modify changed columns (requires caution)
+
         foreach ($differences['column_changes'] as $change) {
-            $sql = $this->generateModifyColumnSQL($targetDb, $change['table'], $change['source']);
+            $sql = $this->generateModifyColumnSQL($sqlTargetDb, $change['table'], $change['source']);
             $statements[] = [
                 'type' => 'MODIFY_COLUMN',
                 'table' => $change['table'],
                 'column' => $change['column'],
                 'sql' => $sql,
-                'safe' => false, // Data might be affected
+                'safe' => false,
                 'reversible' => true,
-                'rollback' => $this->generateModifyColumnSQL($targetDb, $change['table'], $change['target']),
+                'rollback' => $this->generateModifyColumnSQL($sqlTargetDb, $change['table'], $change['target']),
                 'warning' => 'Column modification may affect existing data',
-                'priority' => 3 // Column changes third
+                'priority' => 3
             ];
         }
-        
-        // Add missing indexes
+
         foreach ($differences['missing_indexes'] as $missing) {
             $allColumns = $missing['all_columns'] ?? [$missing['index']];
-            $sql = $this->generateAddIndexSQL($targetDb, $missing['table'], $missing['index'], $allColumns);
-            
+            $sql = $this->generateAddIndexSQL($sqlTargetDb, $missing['table'], $missing['index'], $allColumns);
+
             $statements[] = [
                 'type' => 'ADD_INDEX',
                 'table' => $missing['table'],
@@ -283,14 +291,13 @@ class DatabaseMigrationManager
                 'sql' => $sql,
                 'safe' => true,
                 'reversible' => true,
-                'rollback' => "ALTER TABLE `{$targetDb}`.`{$missing['table']}` DROP INDEX `{$missing['index']['Key_name']}`;",
-                'priority' => 4 // Indexes fourth
+                'rollback' => "ALTER TABLE {$dbPrefix}`{$missing['table']}` DROP INDEX `{$missing['index']['Key_name']}`;",
+                'priority' => 4
             ];
         }
-        
-        // Add missing foreign keys
+
         foreach ($differences['missing_constraints'] as $missing) {
-            $sql = $this->generateAddForeignKeySQL($targetDb, $missing['table'], $missing['constraint']);
+            $sql = $this->generateAddForeignKeySQL($sqlTargetDb, $missing['table'], $missing['constraint']);
             $statements[] = [
                 'type' => 'ADD_FOREIGN_KEY',
                 'table' => $missing['table'],
@@ -298,39 +305,34 @@ class DatabaseMigrationManager
                 'sql' => $sql,
                 'safe' => true,
                 'reversible' => true,
-                'rollback' => "ALTER TABLE `{$targetDb}`.`{$missing['table']}` DROP FOREIGN KEY `{$missing['constraint']['CONSTRAINT_NAME']}`;",
-                'priority' => 5, // Foreign keys LAST
+                'rollback' => "ALTER TABLE {$dbPrefix}`{$missing['table']}` DROP FOREIGN KEY `{$missing['constraint']['CONSTRAINT_NAME']}`;",
+                'priority' => 5,
                 'referenced_table' => $missing['constraint']['REFERENCED_TABLE_NAME']
             ];
         }
 
-        // Create missing views
         foreach ($differences['missing_views'] as $view) {
             $createSQL = $this->getCreateViewStatement($sourceDb, $view);
             if ($createSQL) {
-                $sql = $this->rebuildCreateViewSQL($createSQL, $sourceDb, $targetDb, $view, false);
+                $sql = $this->rebuildCreateViewSQL($createSQL, $sourceDb, $sqlTargetDb, $view, $omitTargetDbPrefix);
                 $statements[] = [
                     'type' => 'CREATE_VIEW',
-                    'table' => $view, // Use 'table' key for UI consistency
+                    'table' => $view,
                     'sql' => $sql,
                     'safe' => true,
                     'reversible' => true,
-                    'rollback' => "DROP VIEW IF EXISTS `{$targetDb}`.`{$view}`;",
-                    'priority' => 6 // Views after all table structures
+                    'rollback' => "DROP VIEW IF EXISTS {$dbPrefix}`{$view}`;",
+                    'priority' => 6
                 ];
             }
         }
 
-        // Alter/Replace views
         foreach ($differences['altered_views'] as $change) {
             $view = $change['view'];
             $createSQL = $change['source_definition'];
             if ($createSQL) {
-                // Rebuild with CREATE OR REPLACE
-                $sql = $this->rebuildCreateViewSQL($createSQL, $sourceDb, $targetDb, $view, true); 
-                
-                // For rollback, we need the old definition
-                $oldCreateSQL = $this->rebuildCreateViewSQL($change['target_definition'], $targetDb, $targetDb, $view, true);
+                $sql = $this->rebuildCreateViewSQL($createSQL, $sourceDb, $sqlTargetDb, $view, true);
+                $oldCreateSQL = $this->rebuildCreateViewSQL($change['target_definition'], $targetDb, $sqlTargetDb, $view, true);
 
                 $statements[] = [
                     'type' => 'REPLACE_VIEW',
@@ -343,88 +345,74 @@ class DatabaseMigrationManager
                 ];
             }
         }
-        
-        // Sort by priority to ensure proper execution order
-        usort($statements, function($a, $b) {
-            return ($a['priority'] ?? 99) <=> ($b['priority'] ?? 99);
-        });
-        
+
+        usort($statements, fn($a, $b) => ($a['priority'] ?? 99) <=> ($b['priority'] ?? 99));
+
         return $statements;
     }
-    
-    /**
-     * Split foreign key constraints from CREATE TABLE statement
-     */
+
     private function splitForeignKeysFromCreateTable(string $createSQL, string $targetDb, string $table): array
     {
         $foreignKeys = [];
-        
-        // Replace database name in CREATE TABLE if targetDb is provided
+
         if ($targetDb !== '') {
             $createSQL = str_replace("CREATE TABLE `{$table}`", "CREATE TABLE `{$targetDb}`.`{$table}`", $createSQL);
         }
-        
-        // Extract all CONSTRAINT lines with foreign keys
+
         $lines = explode("\n", $createSQL);
         $filteredLines = [];
         $inTableDef = false;
-        
+
         foreach ($lines as $line) {
             $trimmed = trim($line);
-            
+
             if (stripos($trimmed, 'CREATE TABLE') !== false) {
                 $inTableDef = true;
                 $filteredLines[] = $line;
                 continue;
             }
-            
+
             if (!$inTableDef) {
                 $filteredLines[] = $line;
                 continue;
             }
-            
-            // Check if this line contains a CONSTRAINT with FOREIGN KEY
-            if (preg_match('/CONSTRAINT\s+`([^`]+)`\s+FOREIGN KEY\s*\(`([^`]+)`\)\s+REFERENCES\s+`([^`]+)`\s*\(`([^`]+)`\)(.*?)(?:,?\s*)$/i', 
+
+            if (preg_match('/CONSTRAINT\s+`([^`]+)`\s+FOREIGN KEY\s*\(([^)]+)\)\s+REFERENCES\s+`([^`]+)`\s*\(([^)]+)\)(.*?)(?:,?\s*)$/i',
                           $trimmed, $matches)) {
-                
+
                 $constraintName = $matches[1];
-                $column = $matches[2];
+                $columns = $matches[2];
                 $refTable = $matches[3];
-                $refColumn = $matches[4];
-                $extra = $matches[5]; // ON DELETE CASCADE, etc.
-                
-                // Store the FK for later
+                $refColumns = $matches[4];
+                $extra = $matches[5];
+
                 $foreignKeys[] = [
                     'name' => $constraintName,
-                    'column' => $column,
+                    'column' => trim($columns, '` '),
                     'referenced_table' => $refTable,
-                    'referenced_column' => $refColumn,
-                    'definition' => "CONSTRAINT `{$constraintName}` FOREIGN KEY (`{$column}`) REFERENCES `{$refTable}` (`{$refColumn}`)" . $extra
+                    'referenced_column' => trim($refColumns, '` '),
+                    'definition' => "CONSTRAINT `{$constraintName}` FOREIGN KEY ({$columns}) REFERENCES `{$refTable}` ({$refColumns})" . $extra
                 ];
-                
-                // Skip this line (remove from CREATE TABLE)
                 continue;
             }
-            
+
             $filteredLines[] = $line;
         }
-        
-        // Reconstruct CREATE TABLE without FKs
+
         $cleanSQL = implode("\n", $filteredLines);
-        
-        // Clean up any trailing commas before closing parenthesis
         $cleanSQL = preg_replace('/,(\s*)\)(\s*ENGINE)/i', '$1)$2', $cleanSQL);
-        
+
         return [
             'create_table' => $cleanSQL,
             'foreign_keys' => $foreignKeys
         ];
     }
-    
+
     /**
-     * Execute migration
+     * Execute migration statements.
+     * MySQL/MariaDB DDL triggers implicit commits, so we do NOT wrap DDL in PDO transactions.
      */
-    public function executeMigration(string $targetDb, array $statements, bool $dryRun = false): array
+    public function executeMigration(string $targetDb, array $statements, bool $dryRun = false, bool $continueOnError = false): array
     {
         $results = [
             'success' => true,
@@ -433,184 +421,135 @@ class DatabaseMigrationManager
             'skipped' => [],
             'warnings' => []
         ];
-        
+
         if ($dryRun) {
             $this->log('info', 'Dry run mode - no changes will be made');
+            foreach ($statements as $idx => $statement) {
+                $results['executed'][] = [
+                    'index' => $idx,
+                    'statement' => $statement,
+                    'status' => 'dry_run'
+                ];
+            }
             return $results;
         }
-        
-        // Validate foreign key constraints before execution
+
         $fkValidation = $this->validateForeignKeyConstraints($targetDb, $statements);
         if (!empty($fkValidation)) {
             $results['warnings'] = array_merge($results['warnings'], $fkValidation);
         }
-        
-        // Execute statements
-        $transactionActive = false;
-        
+
         try {
-            $this->pdo->beginTransaction();
-            $transactionActive = true;
-            
-            foreach ($statements as $idx => $statement) {
-                try {
-                    $this->log('info', 'Executing migration', [
-                        'type' => $statement['type'],
-                        'table' => $statement['table'] ?? null
-                    ]);
-                    
-                    $this->pdo->exec($statement['sql']);
-                    
-                    $results['executed'][] = [
-                        'index' => $idx,
-                        'statement' => $statement,
-                        'status' => 'success'
-                    ];
-                    
-                    $this->migrationLog[] = [
-                        'timestamp' => date('Y-m-d H:i:s'),
-                        'type' => $statement['type'],
-                        'sql' => $statement['sql'],
-                        'status' => 'executed'
-                    ];
-                    
-                } catch (Exception $e) {
-                    $errorMsg = $e->getMessage();
-                    
-                    // Enhanced error reporting for foreign key issues
-                    if (strpos($errorMsg, 'errno: 150') !== false || strpos($errorMsg, 'foreign key constraint') !== false) {
-                        $fkDetails = $this->analyzeForeignKeyError($targetDb, $statement);
-                        $errorMsg .= "\n\nDiagnostics:\n" . implode("\n", $fkDetails);
-                    }
-                    
-                    $this->log('error', 'Migration statement failed', [
-                        'statement' => $statement,
-                        'error' => $errorMsg
-                    ]);
-                    
-                    $results['failed'][] = [
-                        'index' => $idx,
-                        'statement' => $statement,
-                        'error' => $errorMsg
-                    ];
-                    
-                    $this->migrationLog[] = [
-                        'timestamp' => date('Y-m-d H:i:s'),
-                        'type' => $statement['type'],
-                        'sql' => $statement['sql'],
-                        'status' => 'failed',
-                        'error' => $errorMsg
-                    ];
-                    
-                    // Rollback and exit
-                    throw $e;
-                }
-            }
-            
-            if ($transactionActive) {
-                $this->pdo->commit();
-                $transactionActive = false;
-            }
-            $this->log('info', 'Migration completed successfully');
-            
+            $this->pdo->exec("SET FOREIGN_KEY_CHECKS = 0;");
         } catch (Exception $e) {
-            if ($transactionActive) {
-                try {
-                    $this->pdo->rollBack();
-                    $transactionActive = false;
-                } catch (Exception $rollbackErr) {
-                    // Transaction may already be rolled back - this is OK
-                    $this->log('debug', 'Transaction already inactive during rollback', [
-                        'error' => $rollbackErr->getMessage()
-                    ]);
+            // ignore
+        }
+
+        foreach ($statements as $idx => $statement) {
+            try {
+                $this->log('info', 'Executing migration', [
+                    'type' => $statement['type'] ?? 'SQL',
+                    'table' => $statement['table'] ?? null
+                ]);
+
+                $this->pdo->exec($statement['sql']);
+
+                $results['executed'][] = [
+                    'index' => $idx,
+                    'statement' => $statement,
+                    'status' => 'success'
+                ];
+
+                $this->migrationLog[] = [
+                    'timestamp' => date('Y-m-d H:i:s'),
+                    'type' => $statement['type'] ?? 'SQL',
+                    'sql' => $statement['sql'],
+                    'status' => 'executed'
+                ];
+            } catch (Exception $e) {
+                $errorMsg = $e->getMessage();
+
+                if (strpos($errorMsg, 'errno: 150') !== false || stripos($errorMsg, 'foreign key constraint') !== false) {
+                    $fkDetails = $this->analyzeForeignKeyError($targetDb, $statement);
+                    $errorMsg .= "\n\nDiagnostics:\n" . implode("\n", $fkDetails);
+                }
+
+                $this->log('error', 'Migration statement failed', [
+                    'statement' => $statement,
+                    'error' => $errorMsg
+                ]);
+
+                $results['failed'][] = [
+                    'index' => $idx,
+                    'statement' => $statement,
+                    'error' => $errorMsg
+                ];
+
+                $this->migrationLog[] = [
+                    'timestamp' => date('Y-m-d H:i:s'),
+                    'type' => $statement['type'] ?? 'SQL',
+                    'sql' => $statement['sql'],
+                    'status' => 'failed',
+                    'error' => $errorMsg
+                ];
+
+                $results['success'] = false;
+
+                if (!$continueOnError) {
+                    break;
                 }
             }
-            
-            // Only mark as failure if we actually failed to execute statements
-            if (!empty($results['failed'])) {
-                $results['success'] = false;
-            }
-            
-            $this->log('error', 'Migration encountered an error', [
-                'error' => $e->getMessage(),
-                'failed_count' => count($results['failed']),
-                'executed_count' => count($results['executed'])
-            ]);
         }
-        
-        // Ensure no active transaction before returning
-        if ($transactionActive) {
-            try {
-                $this->pdo->rollBack();
-            } catch (Exception $e) {
-                // Ignore - transaction may already be rolled back
-            }
+
+        try {
+            $this->pdo->exec("SET FOREIGN_KEY_CHECKS = 1;");
+        } catch (Exception $e) {
+            // ignore
         }
-        
-        // If all statements executed successfully, mark as success regardless of transaction warnings
-        if (count($results['failed']) === 0 && count($results['executed']) > 0) {
-            $results['success'] = true;
-        }
-        
+
         return $results;
     }
-    
-    /**
-     * Validate foreign key constraints before execution
-     */
+
     private function validateForeignKeyConstraints(string $targetDb, array $statements): array
     {
         $warnings = [];
-        
-        // Create a fresh PDO connection for validation
         try {
-            $host = $_ENV['DB_HOST'] ?? 'localhost';
-            $user = $_ENV['DB_USER'] ?? 'root';
-            $pass = $_ENV['DB_PASS'] ?? '';
-            
-            $dsn = "mysql:host={$host};dbname={$targetDb};charset=utf8mb4";
-            $valPdo = new PDO($dsn, $user, $pass, [
-                PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
-                PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
-            ]);
+            $valPdo = SpwBase::getInstance()->getPDOForDatabase($targetDb);
         } catch (Exception $e) {
-            return [['type' => 'validation_error', 'message' => 'Could not create validation connection: ' . $e->getMessage()]];
+            $valPdo = $this->pdo;
         }
-        
+
         foreach ($statements as $stmt) {
-            if ($stmt['type'] === 'ADD_FOREIGN_KEY' || strpos($stmt['sql'], 'FOREIGN KEY') !== false) {
-                // Extract referenced table and column
+            if (($stmt['type'] ?? '') === 'ADD_FOREIGN_KEY' || stripos($stmt['sql'] ?? '', 'FOREIGN KEY') !== false) {
                 if (preg_match('/REFERENCES\s+`?(\w+)`?\s*\(`?(\w+)`?\)/i', $stmt['sql'], $matches)) {
                     $refTable = $matches[1];
                     $refColumn = $matches[2];
-                    
-                    // Check if referenced table exists
+
                     try {
                         $checkTable = $valPdo->query("
-                            SELECT COUNT(*) as cnt 
-                            FROM information_schema.TABLES 
-                            WHERE TABLE_SCHEMA = " . $valPdo->quote($targetDb) . " 
+                            SELECT COUNT(*) as cnt
+                            FROM information_schema.TABLES
+                            WHERE TABLE_SCHEMA = " . $valPdo->quote($targetDb) . "
                             AND TABLE_NAME = " . $valPdo->quote($refTable)
-                        )->fetch();
-                        
-                        if ($checkTable['cnt'] == 0) {
+                        )->fetch(PDO::FETCH_ASSOC);
+
+                        if ((int)($checkTable['cnt'] ?? 0) === 0) {
                             $warnings[] = [
                                 'type' => 'missing_referenced_table',
                                 'table' => $stmt['table'] ?? 'unknown',
                                 'referenced_table' => $refTable,
-                                'message' => "Referenced table '{$refTable}' does not exist in target database"
+                                'message' => "Referenced table '{$refTable}' does not yet exist in target database (may be created in an earlier step)."
                             ];
                         } else {
-                            // Check if referenced column exists
                             $checkColumn = $valPdo->query("
-                                SELECT COUNT(*) as cnt 
-                                FROM information_schema.COLUMNS 
-                                WHERE TABLE_SCHEMA = " . $valPdo->quote($targetDb) . " 
+                                SELECT COUNT(*) as cnt
+                                FROM information_schema.COLUMNS
+                                WHERE TABLE_SCHEMA = " . $valPdo->quote($targetDb) . "
                                 AND TABLE_NAME = " . $valPdo->quote($refTable) . "
                                 AND COLUMN_NAME = " . $valPdo->quote($refColumn)
-                            )->fetch();
-                            
-                            if ($checkColumn['cnt'] == 0) {
+                            )->fetch(PDO::FETCH_ASSOC);
+
+                            if ((int)($checkColumn['cnt'] ?? 0) === 0) {
                                 $warnings[] = [
                                     'type' => 'missing_referenced_column',
                                     'table' => $stmt['table'] ?? 'unknown',
@@ -629,145 +568,99 @@ class DatabaseMigrationManager
                 }
             }
         }
-        
+
         return $warnings;
     }
-    
-    /**
-     * Analyze foreign key error and provide diagnostics
-     */
+
     private function analyzeForeignKeyError(string $targetDb, array $statement): array
     {
         $diagnostics = [];
-        
-        // Create a fresh PDO connection for diagnostics (don't use transaction PDO)
         try {
-            $host = $_ENV['DB_HOST'] ?? 'localhost';
-            $user = $_ENV['DB_USER'] ?? 'root';
-            $pass = $_ENV['DB_PASS'] ?? '';
-            
-            $dsn = "mysql:host={$host};dbname={$targetDb};charset=utf8mb4";
-            $diagPdo = new PDO($dsn, $user, $pass, [
-                PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
-                PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
-            ]);
+            $diagPdo = SpwBase::getInstance()->getPDOForDatabase($targetDb);
         } catch (Exception $e) {
-            return ['Could not create diagnostic connection: ' . $e->getMessage()];
+            $diagPdo = $this->pdo;
         }
-        
-        // Extract table names and columns from the SQL
-        if (preg_match('/(?:TABLE|INTO)\s+`?(\w+)`?/i', $statement['sql'], $matches)) {
-            $tableName = $matches[1];
-            $diagnostics[] = "Table: {$tableName}";
+
+        if (preg_match('/(?:TABLE|INTO)\s+(?:`?\w+`?\.)?`?(\w+)`?/i', $statement['sql'], $matches)) {
+            $diagnostics[] = "Table: {$matches[1]}";
         }
-        
-        // Extract foreign key details
-        if (preg_match('/FOREIGN KEY\s*\(`?(\w+)`?\)\s*REFERENCES\s+`?(\w+)`?\s*\(`?(\w+)`?\)/i', 
+
+        if (preg_match('/FOREIGN KEY\s*\(`?(\w+)`?\)\s*REFERENCES\s+`?(\w+)`?\s*\(`?(\w+)`?\)/i',
                        $statement['sql'], $matches)) {
             $fkColumn = $matches[1];
             $refTable = $matches[2];
             $refColumn = $matches[3];
-            
             $diagnostics[] = "FK Column: {$fkColumn} -> {$refTable}.{$refColumn}";
-            
-            // Check if referenced table exists
+
             try {
                 $result = $diagPdo->query("
-                    SELECT COUNT(*) as cnt 
-                    FROM information_schema.TABLES 
-                    WHERE TABLE_SCHEMA = " . $diagPdo->quote($targetDb) . " 
+                    SELECT COUNT(*) as cnt
+                    FROM information_schema.TABLES
+                    WHERE TABLE_SCHEMA = " . $diagPdo->quote($targetDb) . "
                     AND TABLE_NAME = " . $diagPdo->quote($refTable)
-                )->fetch();
-                
-                if ($result['cnt'] == 0) {
+                )->fetch(PDO::FETCH_ASSOC);
+
+                if ((int)($result['cnt'] ?? 0) === 0) {
                     $diagnostics[] = "❌ Referenced table '{$refTable}' does NOT exist";
                 } else {
                     $diagnostics[] = "✓ Referenced table '{$refTable}' exists";
-                    
-                    // Check column
                     $colResult = $diagPdo->query("
-                        SELECT COLUMN_TYPE, COLUMN_KEY 
-                        FROM information_schema.COLUMNS 
-                        WHERE TABLE_SCHEMA = " . $diagPdo->quote($targetDb) . " 
+                        SELECT COLUMN_TYPE, COLUMN_KEY
+                        FROM information_schema.COLUMNS
+                        WHERE TABLE_SCHEMA = " . $diagPdo->quote($targetDb) . "
                         AND TABLE_NAME = " . $diagPdo->quote($refTable) . "
                         AND COLUMN_NAME = " . $diagPdo->quote($refColumn)
-                    )->fetch();
-                    
+                    )->fetch(PDO::FETCH_ASSOC);
+
                     if (!$colResult) {
                         $diagnostics[] = "❌ Referenced column '{$refColumn}' does NOT exist in '{$refTable}'";
                     } else {
                         $diagnostics[] = "✓ Referenced column exists: {$refColumn} ({$colResult['COLUMN_TYPE']})";
-                        
-                        if (strpos($colResult['COLUMN_KEY'], 'PRI') === false && 
-                            strpos($colResult['COLUMN_KEY'], 'UNI') === false) {
+                        if (strpos((string)$colResult['COLUMN_KEY'], 'PRI') === false &&
+                            strpos((string)$colResult['COLUMN_KEY'], 'UNI') === false) {
                             $diagnostics[] = "❌ Referenced column is NOT indexed (PRIMARY or UNIQUE key required)";
-                        } else {
-                            $diagnostics[] = "✓ Referenced column has proper index";
                         }
                     }
                 }
-                
-                // Get table engine
-                $engineResult = $diagPdo->query("
-                    SELECT ENGINE 
-                    FROM information_schema.TABLES 
-                    WHERE TABLE_SCHEMA = " . $diagPdo->quote($targetDb) . " 
-                    AND TABLE_NAME = " . $diagPdo->quote($refTable)
-                )->fetch();
-                
-                if ($engineResult && $engineResult['ENGINE'] !== 'InnoDB') {
-                    $diagnostics[] = "❌ Table engine is {$engineResult['ENGINE']} (should be InnoDB for FK support)";
-                }
-                
             } catch (Exception $e) {
                 $diagnostics[] = "Error during diagnostics: " . $e->getMessage();
             }
         }
-        
-        $diagnostics[] = "\nCommon FK Error Causes:";
-        $diagnostics[] = "1. Referenced table doesn't exist (create it first)";
-        $diagnostics[] = "2. Referenced column doesn't exist";
-        $diagnostics[] = "3. Referenced column is not indexed (needs PRIMARY or UNIQUE key)";
-        $diagnostics[] = "4. Data types don't match exactly";
-        $diagnostics[] = "5. Table engine is not InnoDB";
-        $diagnostics[] = "6. Charset/collation mismatch";
-        
+
         return $diagnostics;
     }
-    
+
     // ============================================================================
-    // GITHUB ROLLOUT SQL METHODS
+    // GITHUB ROLLOUT BASELINE & SEED PUBLISHING (rollout/init_main_structure.sql + seed_update.sql)
     // ============================================================================
 
-    /**
-     * Generate a full rollout SQL script for a database (structure only, no data).
-     * This is suitable for use as a GitHub repo structure baseline.
-     * Output is ordered: tables without FKs first, then FK constraints, then views.
-     */
-    public function generateFullRolloutSQL(string $dbName): string
+    public function generateFullRolloutSQL(string $dbName, bool $stripAutoIncrement = true): string
     {
         $lines = [];
         $lines[] = "-- ============================================================";
         $lines[] = "-- Full Structure Rollout SQL";
         $lines[] = "-- Database : {$dbName}";
-        $lines[] = "-- Generated: " . date('Y-m-d H:i:s');
+        $lines[] = "-- Generated: " . gmdate('Y-m-d H:i:s') . " UTC";
         $lines[] = "-- ============================================================";
         $lines[] = "";
         $lines[] = "SET FOREIGN_KEY_CHECKS = 0;";
         $lines[] = "";
 
         $tables = $this->getTables($dbName);
-        $allForeignKeys = []; // collected separately so FKs come after all tables
+        $allForeignKeys = [];
 
         foreach ($tables as $table) {
+            if ($table === '_sage_migration_packages') {
+                continue;
+            }
             $createSQL = $this->getCreateTableStatement($dbName, $table);
             if (!$createSQL) continue;
 
-            // Strip FKs out for cleaner ordering
             $parsed = $this->splitForeignKeysFromCreateTable($createSQL, $dbName, $table);
-
-            // Remove db-qualified name: `db`.`table` → `table`
             $tableSQL = preg_replace("/`{$dbName}`\./", '', $parsed['create_table']);
+            if ($stripAutoIncrement) {
+                $tableSQL = preg_replace('/\s+AUTO_INCREMENT=\d+\b/i', '', $tableSQL);
+            }
 
             $lines[] = "-- Table: {$table}";
             $lines[] = "DROP TABLE IF EXISTS `{$table}`;";
@@ -782,7 +675,6 @@ class DatabaseMigrationManager
             }
         }
 
-        // Foreign key constraints block
         if (!empty($allForeignKeys)) {
             $lines[] = "-- ---- Foreign Key Constraints ----";
             foreach ($allForeignKeys as $entry) {
@@ -793,7 +685,6 @@ class DatabaseMigrationManager
             $lines[] = "";
         }
 
-        // Views
         $views = $this->getViews($dbName);
         if (!empty($views)) {
             $lines[] = "-- ---- Views ----";
@@ -801,7 +692,6 @@ class DatabaseMigrationManager
                 $createViewSQL = $this->getCreateViewStatement($dbName, $view);
                 if (!$createViewSQL) continue;
                 $rebuilt = $this->rebuildCreateViewSQL($createViewSQL, $dbName, '', $view, true);
-                // Remove any remaining db qualifier
                 $rebuilt = preg_replace("/`{$dbName}`\./", '', $rebuilt);
                 $lines[] = $rebuilt;
                 $lines[] = "";
@@ -814,15 +704,45 @@ class DatabaseMigrationManager
         return implode("\n", $lines);
     }
 
-    /**
-     * Parse a rollout SQL baseline string into a set of table/view definitions.
-     * Returns ['tables' => [name => create_sql], 'views' => [name => create_sql]]
-     */
+    public function generateFullSeedSQL(string $dbName, array $tables): string
+    {
+        $cleanTables = [];
+        foreach ($tables as $t) {
+            $t = trim((string)$t);
+            if ($t !== '' && preg_match('/^[a-zA-Z0-9_]+$/', $t) && !in_array($t, $cleanTables, true)) {
+                $cleanTables[] = $t;
+            }
+        }
+
+        $body = !empty($cleanTables) ? $this->exportTablesSeedSQL($dbName, $cleanTables) : '';
+
+        $lines = [];
+        $lines[] = "-- ============================================================";
+        $lines[] = "-- Full Seed Data Rollout SQL";
+        $lines[] = "-- Database : {$dbName}";
+        $lines[] = "-- Tables   : " . (!empty($cleanTables) ? implode(', ', $cleanTables) : '(none)');
+        $lines[] = "-- Generated: " . gmdate('Y-m-d H:i:s') . " UTC";
+        $lines[] = "-- ============================================================";
+        $lines[] = "";
+        $lines[] = "SET FOREIGN_KEY_CHECKS = 0;";
+        $lines[] = "";
+        if (trim($body) !== '') {
+            $lines[] = rtrim($body);
+            $lines[] = "";
+        } else {
+            $lines[] = "-- (No rows found in selected seed tables)";
+            $lines[] = "";
+        }
+        $lines[] = "SET FOREIGN_KEY_CHECKS = 1;";
+        $lines[] = "";
+
+        return implode("\n", $lines);
+    }
+
     public function parseRolloutSQL(string $sql): array
     {
-        $result = ['tables' => [], 'views' => []];
+        $result = ['tables' => [], 'views' => [], 'foreign_keys' => []];
 
-        // Extract CREATE TABLE blocks
         preg_match_all(
             '/CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?`([^`]+)`\s*\(.*?\)\s*(?:ENGINE[^;]*)?;/is',
             $sql,
@@ -833,7 +753,19 @@ class DatabaseMigrationManager
             $result['tables'][$m[1]] = $m[0];
         }
 
-        // Extract CREATE OR REPLACE VIEW / CREATE VIEW blocks
+        preg_match_all(
+            '/ALTER\s+TABLE\s+`([^`]+)`\s+ADD\s+(CONSTRAINT\s+`([^`]+)`\s+FOREIGN\s+KEY[^;]+);/is',
+            $sql,
+            $fkMatches,
+            PREG_SET_ORDER
+        );
+        foreach ($fkMatches as $m) {
+            $result['foreign_keys'][$m[1]][] = [
+                'name' => $m[3],
+                'sql'  => $m[0],
+            ];
+        }
+
         preg_match_all(
             '/CREATE\s+(?:OR\s+REPLACE\s+)?(?:ALGORITHM\s*=\s*\w+\s+)?(?:DEFINER\s*=\s*[^\s]+\s+)?(?:SQL\s+SECURITY\s+\w+\s+)?VIEW\s+`([^`]+)`\s+AS\s+SELECT[^;]+;/is',
             $sql,
@@ -847,16 +779,6 @@ class DatabaseMigrationManager
         return $result;
     }
 
-    /**
-     * Compare a baseline rollout SQL against a live database and generate
-     * an incremental UPDATE SQL that brings the baseline up to the live schema.
-     *
-     * Use-case: you have your GitHub rollout SQL, you've been developing on the
-     * live DB, and now you want to update your repo's SQL to match.
-     *
-     * Returns an array of statement objects (same shape as generateMigrationSQL)
-     * plus a 'full_sql' string ready to download.
-     */
     public function generateUpdateRolloutSQL(string $baselineSQL, string $liveDb): array
     {
         $baseline = $this->parseRolloutSQL($baselineSQL);
@@ -868,21 +790,24 @@ class DatabaseMigrationManager
 
         $statements = [];
 
-        // ── NEW TABLES (in live but not in baseline) ──────────────────────────
         foreach ($liveTables as $table) {
-            if (!in_array($table, $baselineTables)) {
+            if ($table === '_sage_migration_packages') {
+                continue;
+            }
+            if (!in_array($table, $baselineTables, true)) {
                 $createSQL = $this->getCreateTableStatement($liveDb, $table);
                 if (!$createSQL) continue;
                 $parsed = $this->splitForeignKeysFromCreateTable($createSQL, '', $table);
-                // Remove db qualifier
                 $tableSQL = preg_replace("/`{$liveDb}`\./", '', $parsed['create_table']);
+                $tableSQL = preg_replace('/\s+AUTO_INCREMENT=\d+\b/i', '', $tableSQL);
+                $tableSQL = preg_replace('/^CREATE\s+TABLE\s+`/', 'CREATE TABLE IF NOT EXISTS `', $tableSQL);
 
                 $statements[] = [
                     'type'       => 'CREATE_TABLE',
                     'table'      => $table,
-                    'sql'        => "DROP TABLE IF EXISTS `{$table}`;\n" . $tableSQL . ";",
+                    'sql'        => $tableSQL . ";",
                     'safe'       => true,
-                    'reversible' => false,
+                    'reversible' => true,
                     'priority'   => 1,
                 ];
 
@@ -893,7 +818,7 @@ class DatabaseMigrationManager
                         'constraint'       => $fk['name'],
                         'sql'              => "ALTER TABLE `{$table}` ADD " . $fk['definition'] . ";",
                         'safe'             => true,
-                        'reversible'       => false,
+                        'reversible'       => true,
                         'priority'         => 5,
                         'referenced_table' => $fk['referenced_table'],
                     ];
@@ -901,44 +826,34 @@ class DatabaseMigrationManager
             }
         }
 
-        // ── TABLES IN BASELINE BUT NOT LIVE (dropped) ─────────────────────────
         foreach ($baselineTables as $table) {
-            if (!in_array($table, $liveTables)) {
+            if (!in_array($table, $liveTables, true)) {
                 $statements[] = [
                     'type'       => 'DROP_TABLE',
                     'table'      => $table,
                     'sql'        => "DROP TABLE IF EXISTS `{$table}`;",
                     'safe'       => false,
                     'reversible' => false,
-                    'warning'    => 'Table exists in baseline but not in live DB — will be removed from rollout SQL',
+                    'warning'    => 'Table exists in baseline but not in live DB',
                     'priority'   => 9,
                 ];
             }
         }
 
-        // ── COLUMN / INDEX / FK DIFFS for common tables ───────────────────────
-        // We re-use compareSchemas between a virtual "baseline db" and live db.
-        // Since we cannot load baseline SQL into a real DB here, we do a
-        // structural parse approach: compare live columns against what the
-        // baseline CREATE TABLE declares.
         foreach ($liveTables as $table) {
-            if (!in_array($table, $baselineTables)) continue; // already handled above
+            if (!in_array($table, $baselineTables, true)) continue;
 
             $baselineCreate = $baseline['tables'][$table] ?? '';
             $liveColumns    = $this->getColumns($liveDb, $table);
-
-            // Parse column names from baseline CREATE TABLE
             $baselineColNames = $this->parseColumnNamesFromCreateSQL($baselineCreate);
 
             foreach ($liveColumns as $col) {
-                if (!in_array($col['COLUMN_NAME'], $baselineColNames)) {
-                    // New column in live — add to rollout
-                    $sql = $this->generateAddColumnSQLNoDb($table, $col);
+                if (!in_array($col['COLUMN_NAME'], $baselineColNames, true)) {
                     $statements[] = [
                         'type'       => 'ADD_COLUMN',
                         'table'      => $table,
                         'column'     => $col['COLUMN_NAME'],
-                        'sql'        => $sql,
+                        'sql'        => $this->generateAddColumnSQLNoDb($table, $col),
                         'safe'       => true,
                         'reversible' => false,
                         'priority'   => 2,
@@ -946,16 +861,14 @@ class DatabaseMigrationManager
                 }
             }
 
-            // Columns in baseline but not in live (dropped)
             $liveColNames = array_column($liveColumns, 'COLUMN_NAME');
             foreach ($baselineColNames as $bcName) {
-                if (!in_array($bcName, $liveColNames)) {
+                if (!in_array($bcName, $liveColNames, true)) {
                     $statements[] = [
                         'type'       => 'DROP_COLUMN',
                         'table'      => $table,
                         'column'     => $bcName,
                         'sql'        => "ALTER TABLE `{$table}` DROP COLUMN IF EXISTS `{$bcName}`;",
-
                         'safe'       => false,
                         'reversible' => false,
                         'warning'    => 'Column exists in baseline but not in live DB',
@@ -965,14 +878,13 @@ class DatabaseMigrationManager
             }
         }
 
-        // ── NEW VIEWS ──────────────────────────────────────────────────────────
         foreach ($liveViews as $view) {
             $createViewSQL = $this->getCreateViewStatement($liveDb, $view);
             if (!$createViewSQL) continue;
             $rebuilt = $this->rebuildCreateViewSQL($createViewSQL, $liveDb, '', $view, true);
             $rebuilt = preg_replace("/`{$liveDb}`\./", '', $rebuilt);
 
-            if (!in_array($view, $baselineViews)) {
+            if (!in_array($view, $baselineViews, true)) {
                 $statements[] = [
                     'type'       => 'CREATE_VIEW',
                     'table'      => $view,
@@ -982,7 +894,6 @@ class DatabaseMigrationManager
                     'priority'   => 6,
                 ];
             } else {
-                // View exists in both — check if definition changed
                 $baselineDef = $baseline['views'][$view] ?? '';
                 $norm1 = preg_replace('/\s+/', ' ', trim(preg_replace('/CREATE\s+(OR\s+REPLACE\s+)?VIEW\s+`[^`]+`\s+AS\s+/i', '', $rebuilt)));
                 $norm2 = preg_replace('/\s+/', ' ', trim(preg_replace('/CREATE\s+(OR\s+REPLACE\s+)?VIEW\s+`[^`]+`\s+AS\s+/i', '', $baselineDef)));
@@ -999,9 +910,8 @@ class DatabaseMigrationManager
             }
         }
 
-        // Views dropped
         foreach ($baselineViews as $view) {
-            if (!in_array($view, $liveViews)) {
+            if (!in_array($view, $liveViews, true)) {
                 $statements[] = [
                     'type'       => 'DROP_VIEW',
                     'table'      => $view,
@@ -1013,19 +923,503 @@ class DatabaseMigrationManager
             }
         }
 
-        // Sort by priority
         usort($statements, fn($a, $b) => ($a['priority'] ?? 99) <=> ($b['priority'] ?? 99));
-
         return $statements;
     }
 
     /**
-     * Parse column names from a raw CREATE TABLE SQL string (no live DB needed)
+     * Preview or publish the GitHub rollout baseline:
+     * - Compares source_db against rollout/init_main_structure.sql (via ShadowDB with parser fallback)
+     * - Produces rollout/init_main_structure.sql (canonical structure)
+     * - Produces rollout/seed_update.sql (idempotent seed rows + optional custom SQL)
      */
+    public function publishRolloutBaseline(array $options): array
+    {
+        $projectRoot = defined('PROJECT_ROOT') ? PROJECT_ROOT : dirname(__DIR__, 2);
+        $sourceDb    = trim((string)($options['source_db'] ?? ''));
+        if ($sourceDb === '') {
+            throw new Exception('source_db is required');
+        }
+
+        $seedTables      = is_array($options['seed_tables'] ?? null) ? $options['seed_tables'] : [];
+        $customSeedSql   = trim((string)($options['custom_seed_sql'] ?? ''));
+        $overrideStructSql = $options['override_structure_sql'] ?? null;
+        $overrideSeedSql   = $options['override_seed_sql'] ?? null;
+        $includeModify     = (bool)($options['include_modify_column'] ?? false);
+        $writeToRepo       = (bool)($options['write_to_repo'] ?? false);
+        $writeStructure    = array_key_exists('write_structure', $options) ? (bool)$options['write_structure'] : $writeToRepo;
+        $writeSeed         = array_key_exists('write_seed', $options) ? (bool)$options['write_seed'] : $writeToRepo;
+
+        $structureTargetPath = $projectRoot . '/rollout/init_main_structure.sql';
+        $baselineReadPath    = self::resolveCanonicalStructurePath();
+        $baselineSql         = file_exists($baselineReadPath) ? (string)file_get_contents($baselineReadPath) : '';
+
+        $diffEngine  = 'initial_full';
+        $differences = [];
+        $statements  = [];
+
+        if (trim($baselineSql) === '') {
+            $tables = $this->getTables($sourceDb);
+            $views  = $this->getViews($sourceDb);
+            $differences = [
+                'missing_tables'      => array_values(array_filter($tables, fn($t) => $t !== '_sage_migration_packages')),
+                'missing_columns'     => [],
+                'column_changes'      => [],
+                'missing_indexes'     => [],
+                'missing_constraints' => [],
+                'missing_views'       => $views,
+                'altered_views'       => [],
+            ];
+            $statements = $this->generateMigrationSQL($sourceDb, '', $differences, true);
+        } else {
+            $shadowResult = $this->diffAgainstSqlViaShadowDb($sourceDb, $baselineSql, $includeModify);
+            if ($shadowResult !== null) {
+                $diffEngine  = 'shadow_db';
+                $differences = $shadowResult['differences'];
+                $statements  = $shadowResult['statements'];
+            } else {
+                $diffEngine = 'sql_parser_fallback';
+                $statements = $this->generateUpdateRolloutSQL($baselineSql, $sourceDb);
+                if (!$includeModify) {
+                    $statements = array_values(array_filter($statements, fn($s) => ($s['type'] ?? '') !== 'MODIFY_COLUMN'));
+                }
+                $statements = array_values(array_filter($statements, fn($s) => !in_array($s['type'] ?? '', ['DROP_TABLE', 'DROP_COLUMN'], true)));
+            }
+        }
+
+        $structureSql = (is_string($overrideStructSql) && trim($overrideStructSql) !== '')
+            ? (rtrim($overrideStructSql) . "\n")
+            : $this->generateFullRolloutSQL($sourceDb, true);
+
+        if (is_string($overrideSeedSql) && trim($overrideSeedSql) !== '') {
+            $seedUpdateSql = rtrim($overrideSeedSql) . "\n";
+        } else {
+            $seedBody = '';
+            if (!empty($seedTables)) {
+                $seedBody .= $this->exportTablesSeedSQL($sourceDb, $seedTables);
+            }
+            if ($customSeedSql !== '') {
+                $seedBody .= "\n-- ---- Custom Seed SQL ----\n"
+                          . rtrim($customSeedSql) . (substr(rtrim($customSeedSql), -1) === ';' ? '' : ';') . "\n";
+            }
+
+            if (trim($seedBody) !== '') {
+                $seedUpdateSql = "-- ============================================================\n"
+                               . "-- SAGE Idempotent Seed Update SQL\n"
+                               . "-- Source DB : {$sourceDb}\n"
+                               . "-- Generated : " . gmdate('Y-m-d H:i:s') . " UTC\n"
+                               . "-- ============================================================\n\n"
+                               . "SET FOREIGN_KEY_CHECKS = 0;\n\n"
+                               . $seedBody . "\n"
+                               . "SET FOREIGN_KEY_CHECKS = 1;\n";
+            } else {
+                $seedUpdateSql = "-- ============================================================\n"
+                               . "-- SAGE Idempotent Seed Update SQL (none configured)\n"
+                               . "-- Generated : " . gmdate('Y-m-d H:i:s') . " UTC\n"
+                               . "-- ============================================================\n";
+            }
+        }
+
+        $stats = [
+            'schema_diff_statements' => count($statements),
+            'missing_tables'         => count($differences['missing_tables'] ?? []),
+            'missing_columns'        => count($differences['missing_columns'] ?? []),
+            'column_changes'         => count($differences['column_changes'] ?? []),
+            'missing_indexes'        => count($differences['missing_indexes'] ?? []),
+            'missing_constraints'    => count($differences['missing_constraints'] ?? []),
+            'missing_views'          => count($differences['missing_views'] ?? []),
+            'altered_views'          => count($differences['altered_views'] ?? []),
+            'seed_tables'            => array_values($seedTables),
+        ];
+
+        $writtenFiles = [];
+        if ($writeToRepo || $writeStructure || $writeSeed) {
+            $rolloutDir = $projectRoot . '/rollout';
+            if (!is_dir($rolloutDir) && !mkdir($rolloutDir, 0775, true)) {
+                throw new Exception("Failed to create rollout directory");
+            }
+            if ($writeToRepo || $writeStructure) {
+                file_put_contents($structureTargetPath, $structureSql);
+                @chmod($structureTargetPath, 0664);
+                $writtenFiles[] = 'rollout/init_main_structure.sql';
+            }
+            if ($writeToRepo || $writeSeed) {
+                $seedTargetPath = $rolloutDir . '/init_main_data.sql';
+                file_put_contents($seedTargetPath, $seedUpdateSql);
+                @chmod($seedTargetPath, 0664);
+                $writtenFiles[] = 'rollout/init_main_data.sql';
+            }
+        }
+
+        return [
+            'source_db'       => $sourceDb,
+            'baseline_file'   => str_replace($projectRoot . '/', '', $baselineReadPath),
+            'diff_engine'     => $diffEngine,
+            'stats'           => $stats,
+            'diff_statements' => $statements,
+            'structure_sql'   => $structureSql,
+            'seed_update_sql' => $seedUpdateSql,
+            'written'         => $writeToRepo,
+            'written_files'   => $writtenFiles,
+        ];
+    }
+
+    /**
+     * Apply rollout/seed_update.sql to $targetDb.
+     */
+    public function applySeedUpdateFile(string $targetDb, bool $dryRun = false): array
+    {
+        $projectRoot = defined('PROJECT_ROOT') ? PROJECT_ROOT : dirname(__DIR__, 2);
+        $seedPath = $projectRoot . '/rollout/init_main_data.sql';
+        if (!is_file($seedPath)) {
+            return [
+                'found'   => false,
+                'dry_run' => $dryRun,
+                'results' => ['success' => true, 'executed' => [], 'failed' => [], 'skipped' => [], 'warnings' => []],
+            ];
+        }
+
+        $raw = (string)file_get_contents($seedPath);
+        $rawStatements = self::splitSqlStatements($raw);
+        $statements = [];
+        foreach ($rawStatements as $sql) {
+            $trimmed = trim($sql);
+            if ($trimmed === '') continue;
+            if (preg_match('/^(SET\s+FOREIGN_KEY_CHECKS|START\s+TRANSACTION|COMMIT|USE\s+)/i', $trimmed)) {
+                continue;
+            }
+            $type = self::classifySqlStatement($trimmed);
+            if (in_array($type, ['DROP_TABLE', 'DROP_COLUMN'], true)) {
+                continue;
+            }
+            $table = null;
+            if (preg_match('/(?:TABLE|VIEW|INTO|UPDATE)\s+(?:IF\s+(?:NOT\s+)?EXISTS\s+)?(?:`?\w+`?\.)?`?(\w+)`?/i', $trimmed, $m)) {
+                $table = $m[1];
+            }
+            $statements[] = [
+                'type'  => $type,
+                'table' => $table,
+                'sql'   => $trimmed . ';',
+                'safe'  => true,
+            ];
+        }
+
+        $targetPdo = SpwBase::getInstance()->getPDOForDatabase($targetDb);
+        $mgr = new self($targetPdo, $this->logger);
+        $results = $mgr->executeMigration($targetDb, $statements, $dryRun, false);
+
+        return [
+            'found'   => true,
+            'dry_run' => $dryRun,
+            'results' => $results,
+        ];
+    }
+
+    private function diffAgainstSqlViaShadowDb(string $sourceDb, string $baselineSql, bool $includeModify): ?array
+    {
+        $projectRoot = defined('PROJECT_ROOT') ? PROJECT_ROOT : dirname(__DIR__, 2);
+        $importScript = $projectRoot . '/bash/shadow_db_import.sh';
+        if (!file_exists($importScript)) {
+            return null;
+        }
+
+        $tmpSql = tempnam(sys_get_temp_dir(), 'sage_base_');
+        if ($tmpSql === false) {
+            return null;
+        }
+        file_put_contents($tmpSql, $baselineSql);
+
+        $shadowDb = '_sage_pkg_base_' . substr(md5(uniqid((string)mt_rand(), true)), 0, 8);
+        $cmdCreate = 'sh ' . escapeshellarg($importScript) . ' create_and_source ' . escapeshellarg($shadowDb) . ' ' . escapeshellarg($tmpSql);
+        exec($cmdCreate . ' 2>&1', $out, $ret);
+        @unlink($tmpSql);
+
+        if ($ret !== 0) {
+            exec('sh ' . escapeshellarg($importScript) . ' drop ' . escapeshellarg($shadowDb) . ' 2>&1');
+            return null;
+        }
+
+        try {
+            $spw = SpwBase::getInstance();
+            $shadowPdo = $spw->getRootPDO();
+            if (!$shadowPdo) {
+                try {
+                    $shadowPdo = $spw->getPDOForDatabase($shadowDb, true);
+                } catch (Exception $e) {
+                    $shadowPdo = $spw->getPDOForDatabase($shadowDb, false);
+                }
+            }
+
+            $differences = $this->compareSchemas($sourceDb, $shadowDb, $shadowPdo);
+            if (!$includeModify) {
+                $differences['column_changes'] = [];
+            }
+            $statements = $this->generateMigrationSQL($sourceDb, $shadowDb, $differences, true);
+            return [
+                'differences' => $differences,
+                'statements'  => $statements,
+            ];
+        } catch (Exception $e) {
+            return null;
+        } finally {
+            exec('sh ' . escapeshellarg($importScript) . ' drop ' . escapeshellarg($shadowDb) . ' 2>&1');
+        }
+    }
+
+    public function listDatabaseTables(string $dbName): array
+    {
+        $stmt = $this->pdo->prepare("
+            SELECT TABLE_NAME as name,
+                   COALESCE(TABLE_ROWS, 0) as row_count,
+                   COALESCE(DATA_LENGTH, 0) as data_length,
+                   ENGINE as engine
+            FROM information_schema.TABLES
+            WHERE TABLE_SCHEMA = ?
+              AND TABLE_TYPE = 'BASE TABLE'
+              AND TABLE_NAME <> '_sage_migration_packages'
+            ORDER BY TABLE_NAME ASC
+        ");
+        $stmt->execute([$dbName]);
+        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    public function getSeedTableConfig(): array
+    {
+        $projectRoot = defined('PROJECT_ROOT') ? PROJECT_ROOT : dirname(__DIR__, 2);
+        $configPath = $projectRoot . '/rollout/seed_tables.json';
+        $defaults = [
+            'sources' => ['sage_settings', 'sage_task_wrappers', 'scheduled_tasks', 'agent_tools', 'agent_recipes'],
+            'checked' => [],
+        ];
+
+        if (!is_file($configPath)) {
+            return $defaults;
+        }
+
+        $decoded = json_decode((string)file_get_contents($configPath), true);
+        if (!is_array($decoded)) {
+            return $defaults;
+        }
+
+        $sanitize = function($arr) {
+            if (!is_array($arr)) return [];
+            $out = [];
+            foreach ($arr as $t) {
+                $t = trim((string)$t);
+                if ($t !== '' && preg_match('/^[a-zA-Z0-9_]+$/', $t) && !in_array($t, $out, true)) {
+                    $out[] = $t;
+                }
+            }
+            return $out;
+        };
+
+        $sources = $sanitize($decoded['sources'] ?? $defaults['sources']);
+        $checked = $sanitize($decoded['checked'] ?? []);
+        foreach ($checked as $ct) {
+            if (!in_array($ct, $sources, true)) {
+                $sources[] = $ct;
+            }
+        }
+
+        return [
+            'sources' => $sources,
+            'checked' => $checked,
+            'updated_at' => $decoded['updated_at'] ?? null,
+        ];
+    }
+
+    public function saveSeedTableConfig(array $sources, array $checked): array
+    {
+        $projectRoot = defined('PROJECT_ROOT') ? PROJECT_ROOT : dirname(__DIR__, 2);
+        $rolloutDir = $projectRoot . '/rollout';
+        if (!is_dir($rolloutDir) && !mkdir($rolloutDir, 0775, true)) {
+            throw new Exception("Failed to create rollout directory");
+        }
+
+        $sanitize = function(array $arr): array {
+            $out = [];
+            foreach ($arr as $t) {
+                $t = trim((string)$t);
+                if ($t !== '' && preg_match('/^[a-zA-Z0-9_]+$/', $t) && !in_array($t, $out, true)) {
+                    $out[] = $t;
+                }
+            }
+            return $out;
+        };
+
+        $cleanSources = $sanitize($sources);
+        $cleanChecked = $sanitize($checked);
+        foreach ($cleanChecked as $ct) {
+            if (!in_array($ct, $cleanSources, true)) {
+                $cleanSources[] = $ct;
+            }
+        }
+
+        $payload = [
+            'sources'    => $cleanSources,
+            'checked'    => $cleanChecked,
+            'updated_at' => gmdate('Y-m-d\TH:i:s\Z'),
+        ];
+
+        $configPath = $rolloutDir . '/seed_tables.json';
+        if (file_put_contents($configPath, json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . "\n") === false) {
+            throw new Exception("Failed to write rollout/seed_tables.json");
+        }
+        @chmod($configPath, 0664);
+
+
+        return $payload;
+    }
+
+    private function exportTablesSeedSQL(string $dbName, array $tables): string
+    {
+        $allowedTables = $this->getTables($dbName);
+        $colsByTable = $this->getAllColumnsByTable($dbName, $this->pdo);
+        $lines = [];
+        foreach ($tables as $table) {
+            if (!in_array($table, $allowedTables, true)) {
+                continue;
+            }
+
+            $cols = [];
+            foreach (($colsByTable[$table] ?? []) as $colMeta) {
+                if (stripos((string)($colMeta['EXTRA'] ?? ''), 'GENERATED') !== false) {
+                    continue;
+                }
+                $cols[] = $colMeta['COLUMN_NAME'];
+            }
+            if (empty($cols)) {
+                continue;
+            }
+
+            $selectCols = implode(', ', array_map(fn($c) => "`{$c}`", $cols));
+            $rows = $this->pdo->query("SELECT {$selectCols} FROM `{$dbName}`.`{$table}`")->fetchAll(PDO::FETCH_ASSOC);
+            if (empty($rows)) {
+                continue;
+            }
+
+            $lines[] = "-- Seed rows for `{$table}` (" . count($rows) . " rows)";
+            $colList = $selectCols;
+            $updateCols = array_filter($cols, fn($c) => $c !== 'id');
+            $updateClause = implode(', ', array_map(fn($c) => "`{$c}` = VALUES(`{$c}`)", $updateCols));
+
+            foreach ($rows as $row) {
+                $vals = array_map(function($v) {
+                    return $v === null ? 'NULL' : $this->pdo->quote((string)$v);
+                }, array_values($row));
+                $valList = implode(', ', $vals);
+                if ($updateClause !== '') {
+                    $lines[] = "INSERT INTO `{$table}` ({$colList}) VALUES ({$valList}) ON DUPLICATE KEY UPDATE {$updateClause};";
+                } else {
+                    $lines[] = "INSERT IGNORE INTO `{$table}` ({$colList}) VALUES ({$valList});";
+                }
+            }
+            $lines[] = "";
+        }
+        return implode("\n", $lines);
+    }
+
+    public static function splitSqlStatements(string $sql): array
+    {
+        $statements = [];
+        $current = '';
+        $len = strlen($sql);
+        $inSingle = false;
+        $inDouble = false;
+        $inBacktick = false;
+        $inLineComment = false;
+        $inBlockComment = false;
+
+        for ($i = 0; $i < $len; $i++) {
+            $ch = $sql[$i];
+            $next = ($i + 1 < $len) ? $sql[$i + 1] : '';
+
+            if ($inLineComment) {
+                if ($ch === "\n") {
+                    $inLineComment = false;
+                }
+                continue;
+            }
+            if ($inBlockComment) {
+                if ($ch === '*' && $next === '/') {
+                    $inBlockComment = false;
+                    $i++;
+                }
+                continue;
+            }
+
+            if (!$inSingle && !$inDouble && !$inBacktick) {
+                if ($ch === '-' && $next === '-' && ($i + 2 >= $len || ctype_space($sql[$i + 2]))) {
+                    $inLineComment = true;
+                    $i++;
+                    continue;
+                }
+                if ($ch === '#') {
+                    $inLineComment = true;
+                    continue;
+                }
+                if ($ch === '/' && $next === '*') {
+                    if ($i + 2 < $len && $sql[$i + 2] === '!') {
+                        $current .= $ch;
+                        continue;
+                    }
+                    $inBlockComment = true;
+                    $i++;
+                    continue;
+                }
+                if ($ch === ';') {
+                    if (trim($current) !== '') {
+                        $statements[] = trim($current);
+                    }
+                    $current = '';
+                    continue;
+                }
+            }
+
+            if ($ch === "'" && !$inDouble && !$inBacktick) {
+                $escaped = ($i > 0 && $sql[$i - 1] === '\\');
+                if (!$escaped) {
+                    $inSingle = !$inSingle;
+                }
+            } elseif ($ch === '"' && !$inSingle && !$inBacktick) {
+                $escaped = ($i > 0 && $sql[$i - 1] === '\\');
+                if (!$escaped) {
+                    $inDouble = !$inDouble;
+                }
+            } elseif ($ch === '`' && !$inSingle && !$inDouble) {
+                $inBacktick = !$inBacktick;
+            }
+
+            $current .= $ch;
+        }
+
+        if (trim($current) !== '') {
+            $statements[] = trim($current);
+        }
+
+        return $statements;
+    }
+
+    private static function classifySqlStatement(string $sql): string
+    {
+        if (preg_match('/^CREATE\s+TABLE/i', $sql)) return 'CREATE_TABLE';
+        if (preg_match('/^CREATE\s+(?:OR\s+REPLACE\s+)?VIEW/i', $sql)) return 'CREATE_VIEW';
+        if (preg_match('/^ALTER\s+TABLE.*ADD\s+COLUMN/i', $sql)) return 'ADD_COLUMN';
+        if (preg_match('/^ALTER\s+TABLE.*MODIFY\s+COLUMN/i', $sql)) return 'MODIFY_COLUMN';
+        if (preg_match('/^ALTER\s+TABLE.*DROP\s+COLUMN/i', $sql)) return 'DROP_COLUMN';
+        if (preg_match('/^ALTER\s+TABLE.*ADD\s+(?:UNIQUE\s+|FULLTEXT\s+|SPATIAL\s+)?(?:INDEX|KEY|PRIMARY\s+KEY)/i', $sql)) return 'ADD_INDEX';
+        if (preg_match('/^ALTER\s+TABLE.*ADD\s+CONSTRAINT/i', $sql)) return 'ADD_FOREIGN_KEY';
+        if (preg_match('/^ALTER\s+TABLE/i', $sql)) return 'ALTER_TABLE';
+        if (preg_match('/^DROP\s+TABLE/i', $sql)) return 'DROP_TABLE';
+        if (preg_match('/^DROP\s+VIEW/i', $sql)) return 'DROP_VIEW';
+        if (preg_match('/^INSERT\s+/i', $sql)) return 'INSERT_DATA';
+        if (preg_match('/^UPDATE\s+/i', $sql)) return 'UPDATE_DATA';
+        return 'SQL';
+    }
+
     private function parseColumnNamesFromCreateSQL(string $createSQL): array
     {
         $names = [];
-        // Match lines like:  `column_name` type ...
         preg_match_all('/^\s*`([^`]+)`\s+\w/m', $createSQL, $matches);
         foreach ($matches[1] as $name) {
             $names[] = $name;
@@ -1033,48 +1427,21 @@ class DatabaseMigrationManager
         return $names;
     }
 
-    /**
-     * generateAddColumnSQL without database qualifier (for rollout SQL output)
-     */
     private function generateAddColumnSQLNoDb(string $tableName, array $column): string
     {
-        $sql = "ALTER TABLE `{$tableName}` ADD COLUMN IF NOT EXISTS `{$column['COLUMN_NAME']}` {$column['COLUMN_TYPE']}";
-
-
-        if ($column['IS_NULLABLE'] === 'NO') {
-            $sql .= ' NOT NULL';
-        } else {
-            $sql .= ' NULL';
-        }
-
-        if ($column['COLUMN_DEFAULT'] !== null) {
-            $sql .= $this->formatDefaultValue($column['COLUMN_DEFAULT'], $column['COLUMN_TYPE']);
-        } elseif ($column['IS_NULLABLE'] === 'YES') {
-            $sql .= ' DEFAULT NULL';
-        }
-
-        if ($column['EXTRA']) {
-            $sql .= ' ' . $column['EXTRA'];
-        }
-
-        return $sql . ';';
+        return $this->generateAddColumnSQL('', $tableName, $column);
     }
 
-    /**
-     * Build a single downloadable SQL string from an array of update statements
-     */
     public function renderUpdateRolloutSQL(array $statements, string $liveDb): string
     {
         $lines = [];
         $lines[] = "-- ============================================================";
         $lines[] = "-- Incremental Update Rollout SQL";
         $lines[] = "-- Source DB : {$liveDb}";
-        $lines[] = "-- Generated : " . date('Y-m-d H:i:s');
-        $lines[] = "-- Apply this patch to your baseline rollout SQL in your repo.";
+        $lines[] = "-- Generated : " . gmdate('Y-m-d H:i:s') . " UTC";
         $lines[] = "-- ============================================================";
         $lines[] = "";
         $lines[] = "SET FOREIGN_KEY_CHECKS = 0;";
-        $lines[] = "START TRANSACTION;";
         $lines[] = "";
 
         foreach ($statements as $stmt) {
@@ -1086,47 +1453,83 @@ class DatabaseMigrationManager
             $lines[] = "";
         }
 
-        $lines[] = "COMMIT;";
         $lines[] = "SET FOREIGN_KEY_CHECKS = 1;";
         $lines[] = "";
 
         return implode("\n", $lines);
     }
 
-
     // ============================================================================
     // SCHEMA INTROSPECTION METHODS
     // ============================================================================
-    
-    private function getTables(string $dbName): array
+
+    private function getTables(string $dbName, ?PDO $pdo = null): array
     {
-        $stmt = $this->pdo->prepare("
-            SELECT TABLE_NAME 
-            FROM information_schema.TABLES 
-            WHERE TABLE_SCHEMA = ? 
+        $pdo = $pdo ?: $this->pdo;
+        $stmt = $pdo->prepare("
+            SELECT TABLE_NAME
+            FROM information_schema.TABLES
+            WHERE TABLE_SCHEMA = ?
             AND TABLE_TYPE = 'BASE TABLE'
             ORDER BY TABLE_NAME
         ");
         $stmt->execute([$dbName]);
         return $stmt->fetchAll(PDO::FETCH_COLUMN);
     }
-    
-    private function getViews(string $dbName): array
+
+    private function getViews(string $dbName, ?PDO $pdo = null): array
     {
-        $stmt = $this->pdo->prepare("
-            SELECT TABLE_NAME 
-            FROM information_schema.TABLES 
-            WHERE TABLE_SCHEMA = ? 
+        $pdo = $pdo ?: $this->pdo;
+        $stmt = $pdo->prepare("
+            SELECT TABLE_NAME
+            FROM information_schema.TABLES
+            WHERE TABLE_SCHEMA = ?
             AND TABLE_TYPE = 'VIEW'
             ORDER BY TABLE_NAME
         ");
         $stmt->execute([$dbName]);
         return $stmt->fetchAll(PDO::FETCH_COLUMN);
     }
-    
-    private function getColumns(string $dbName, string $tableName): array
+
+    private function getAllColumnsByTable(string $dbName, ?PDO $pdo = null): array
     {
-        $stmt = $this->pdo->prepare("
+        $pdo = $pdo ?: $this->pdo;
+        $stmt = $pdo->prepare("
+            SELECT *
+            FROM information_schema.COLUMNS
+            WHERE TABLE_SCHEMA = ?
+            ORDER BY TABLE_NAME, ORDINAL_POSITION
+        ");
+        $stmt->execute([$dbName]);
+        $grouped = [];
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $grouped[$row['TABLE_NAME']][] = $row;
+        }
+        return $grouped;
+    }
+
+    private function getAllForeignKeysByTable(string $dbName, ?PDO $pdo = null): array
+    {
+        $pdo = $pdo ?: $this->pdo;
+        $stmt = $pdo->prepare("
+            SELECT *
+            FROM information_schema.KEY_COLUMN_USAGE
+            WHERE TABLE_SCHEMA = ?
+            AND REFERENCED_TABLE_NAME IS NOT NULL
+            ORDER BY TABLE_NAME, ORDINAL_POSITION
+        ");
+        $stmt->execute([$dbName]);
+        $grouped = [];
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $grouped[$row['TABLE_NAME']][] = $row;
+        }
+        return $grouped;
+    }
+
+    private function getColumns(string $dbName, string $tableName, ?PDO $pdo = null): array
+    {
+        $pdo = $pdo ?: $this->pdo;
+        $stmt = $pdo->prepare("
             SELECT *
             FROM information_schema.COLUMNS
             WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?
@@ -1135,191 +1538,178 @@ class DatabaseMigrationManager
         $stmt->execute([$dbName, $tableName]);
         return $stmt->fetchAll(PDO::FETCH_ASSOC);
     }
-    
-    private function getIndexes(string $dbName, string $tableName): array
+
+    private function getIndexes(string $dbName, string $tableName, ?PDO $pdo = null): array
     {
-        $stmt = $this->pdo->prepare("
-            SHOW INDEX FROM `{$dbName}`.`{$tableName}`
-        ");
+        $pdo = $pdo ?: $this->pdo;
+        $stmt = $pdo->prepare("SHOW INDEX FROM `{$dbName}`.`{$tableName}`");
         $stmt->execute();
         return $stmt->fetchAll(PDO::FETCH_ASSOC);
     }
-    
-    private function getForeignKeys(string $dbName, string $tableName): array
+
+    private function getCreateTableStatement(string $dbName, string $tableName, ?PDO $pdo = null): ?string
     {
-        $stmt = $this->pdo->prepare("
-            SELECT *
-            FROM information_schema.KEY_COLUMN_USAGE
-            WHERE TABLE_SCHEMA = ? 
-            AND TABLE_NAME = ?
-            AND REFERENCED_TABLE_NAME IS NOT NULL
-        ");
-        $stmt->execute([$dbName, $tableName]);
-        return $stmt->fetchAll(PDO::FETCH_ASSOC);
-    }
-    
-    private function getCreateTableStatement(string $dbName, string $tableName): ?string
-    {
-        $stmt = $this->pdo->query("SHOW CREATE TABLE `{$dbName}`.`{$tableName}`");
+        $pdo = $pdo ?: $this->pdo;
+        $stmt = $pdo->query("SHOW CREATE TABLE `{$dbName}`.`{$tableName}`");
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
         return $row['Create Table'] ?? null;
     }
-    
-    private function getCreateViewStatement(string $dbName, string $viewName): ?string
+
+    private function getCreateViewStatement(string $dbName, string $viewName, ?PDO $pdo = null): ?string
     {
-        $stmt = $this->pdo->query("SHOW CREATE VIEW `{$dbName}`.`{$viewName}`");
+        $pdo = $pdo ?: $this->pdo;
+        $stmt = $pdo->query("SHOW CREATE VIEW `{$dbName}`.`{$viewName}`");
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
         return $row['Create View'] ?? null;
     }
-    
+
     // ============================================================================
     // SQL GENERATION HELPERS
     // ============================================================================
-    
+
     private function generateAddColumnSQL(string $dbName, string $tableName, array $column): string
     {
-        $sql = "ALTER TABLE `{$dbName}`.`{$tableName}` ADD COLUMN `{$column['COLUMN_NAME']}` {$column['COLUMN_TYPE']}";
-        
-        if ($column['IS_NULLABLE'] === 'NO') {
-            $sql .= ' NOT NULL';
-        } else {
-            $sql .= ' NULL';
-        }
-        
+        $prefix = $dbName !== '' ? "`{$dbName}`." : '';
+        $sql = "ALTER TABLE {$prefix}`{$tableName}` ADD COLUMN `{$column['COLUMN_NAME']}` {$column['COLUMN_TYPE']}";
+        $sql .= ($column['IS_NULLABLE'] === 'NO') ? ' NOT NULL' : ' NULL';
+
         if ($column['COLUMN_DEFAULT'] !== null) {
-            $sql .= $this->formatDefaultValue($column['COLUMN_DEFAULT'], $column['COLUMN_TYPE']);
+            $sql .= $this->formatDefaultValue((string)$column['COLUMN_DEFAULT'], (string)$column['COLUMN_TYPE']);
         } elseif ($column['IS_NULLABLE'] === 'YES') {
-            // Explicitly set NULL as default for nullable columns if no default specified
             $sql .= ' DEFAULT NULL';
         }
-        
-        if ($column['EXTRA']) {
-            $sql .= ' ' . $column['EXTRA'];
+
+        if (!empty($column['EXTRA'])) {
+            $extra = trim(preg_replace('/\bDEFAULT_GENERATED\b/i', '', (string)$column['EXTRA']));
+            if ($extra !== '') {
+                $sql .= ' ' . $extra;
+            }
         }
-        
+
         return $sql . ';';
     }
-    
+
     private function generateModifyColumnSQL(string $dbName, string $tableName, array $column): string
     {
-        $sql = "ALTER TABLE `{$dbName}`.`{$tableName}` MODIFY COLUMN `{$column['COLUMN_NAME']}` {$column['COLUMN_TYPE']}";
-        
-        if ($column['IS_NULLABLE'] === 'NO') {
-            $sql .= ' NOT NULL';
-        } else {
-            $sql .= ' NULL';
-        }
-        
+        $prefix = $dbName !== '' ? "`{$dbName}`." : '';
+        $sql = "ALTER TABLE {$prefix}`{$tableName}` MODIFY COLUMN `{$column['COLUMN_NAME']}` {$column['COLUMN_TYPE']}";
+        $sql .= ($column['IS_NULLABLE'] === 'NO') ? ' NOT NULL' : ' NULL';
+
         if ($column['COLUMN_DEFAULT'] !== null) {
-            $sql .= $this->formatDefaultValue($column['COLUMN_DEFAULT'], $column['COLUMN_TYPE']);
+            $sql .= $this->formatDefaultValue((string)$column['COLUMN_DEFAULT'], (string)$column['COLUMN_TYPE']);
         } elseif ($column['IS_NULLABLE'] === 'YES') {
-            // Explicitly set NULL as default for nullable columns if no default specified
             $sql .= ' DEFAULT NULL';
         }
-        
-        if ($column['EXTRA']) {
-            $sql .= ' ' . $column['EXTRA'];
+
+        if (!empty($column['EXTRA'])) {
+            $extra = trim(preg_replace('/\bDEFAULT_GENERATED\b/i', '', (string)$column['EXTRA']));
+            if ($extra !== '') {
+                $sql .= ' ' . $extra;
+            }
         }
-        
+
         return $sql . ';';
     }
-    
-    /**
-     * Format default value based on column type
-     */
+
     private function formatDefaultValue(string $default, string $columnType): string
     {
-        // Handle special SQL values
-        if (strtoupper($default) === 'NULL') {
+        $trimmed = trim($default);
+        if (strtoupper($trimmed) === 'NULL') {
             return ' DEFAULT NULL';
         }
-        
-        if (stripos($default, 'current_timestamp') !== false || 
-            stripos($default, 'now()') !== false) {
-            return ' DEFAULT ' . $default;
+
+        if (stripos($trimmed, 'current_timestamp') !== false ||
+            stripos($trimmed, 'now()') !== false) {
+            return ' DEFAULT ' . $trimmed;
         }
-        
-        // For ENUM and SET types, the default is already properly formatted
-        // It comes from information_schema already quoted
-        $lowerType = strtolower($columnType);
-        if (strpos($lowerType, 'enum') === 0 || strpos($lowerType, 'set') === 0) {
-            // Remove any extra quotes that might have been added
-            $cleaned = trim($default, "'\"");
-            return " DEFAULT '{$cleaned}'";
+
+        $unquoted = $trimmed;
+        if (strlen($trimmed) >= 2 && $trimmed[0] === "'" && $trimmed[strlen($trimmed) - 1] === "'") {
+            $unquoted = str_replace(["\\'", "''"], "'", substr($trimmed, 1, -1));
         }
-        
-        // For numeric types, don't quote
-        if (preg_match('/^(int|integer|tinyint|smallint|mediumint|bigint|decimal|numeric|float|double|real)/i', $columnType)) {
-            return ' DEFAULT ' . $default;
+
+        if (preg_match('/^(int|integer|tinyint|smallint|mediumint|bigint|decimal|numeric|float|double|real|bit)/i', $columnType)) {
+            if (is_numeric($unquoted)) {
+                return ' DEFAULT ' . $unquoted;
+            }
         }
-        
-        // For string types and others, quote the value
-        return ' DEFAULT ' . $this->pdo->quote($default);
+
+        return ' DEFAULT ' . $this->pdo->quote($unquoted);
     }
-    
+
     private function generateAddIndexSQL(string $dbName, string $tableName, array $index, ?array $allColumns = null): string
     {
+        $prefix = $dbName !== '' ? "`{$dbName}`." : '';
         $indexName = $index['Key_name'];
-        
-        // Build column list for composite indexes
+
         if ($allColumns && count($allColumns) > 0) {
+            usort($allColumns, fn($a, $b) => ((int)($a['Seq_in_index'] ?? 0)) <=> ((int)($b['Seq_in_index'] ?? 0)));
             $columnNames = array_map(function($col) {
-                return "`{$col['Column_name']}`";
+                $part = !empty($col['Sub_part']) ? "({$col['Sub_part']})" : '';
+                return "`{$col['Column_name']}`{$part}";
             }, $allColumns);
             $columnList = implode(', ', $columnNames);
         } else {
-            $columnList = "`{$index['Column_name']}`";
+            $part = !empty($index['Sub_part']) ? "({$index['Sub_part']})" : '';
+            $columnList = "`{$index['Column_name']}`{$part}";
         }
-        
+
         if ($indexName === 'PRIMARY') {
-            return "ALTER TABLE `{$dbName}`.`{$tableName}` ADD PRIMARY KEY ({$columnList});";
-        } elseif ($index['Non_unique'] == 0) {
-            return "ALTER TABLE `{$dbName}`.`{$tableName}` ADD UNIQUE INDEX `{$indexName}` ({$columnList});";
-        } else {
-            // Use IF NOT EXISTS to prevent duplicate key errors
-            return "ALTER TABLE `{$dbName}`.`{$tableName}` ADD INDEX IF NOT EXISTS `{$indexName}` ({$columnList});";
+            return "ALTER TABLE {$prefix}`{$tableName}` ADD PRIMARY KEY ({$columnList});";
         }
+        $indexType = strtoupper((string)($index['Index_type'] ?? ''));
+        if ($indexType === 'FULLTEXT') {
+            return "ALTER TABLE {$prefix}`{$tableName}` ADD FULLTEXT INDEX `{$indexName}` ({$columnList});";
+        }
+        if ($indexType === 'SPATIAL') {
+            return "ALTER TABLE {$prefix}`{$tableName}` ADD SPATIAL INDEX `{$indexName}` ({$columnList});";
+        }
+        if ((int)$index['Non_unique'] === 0) {
+            return "ALTER TABLE {$prefix}`{$tableName}` ADD UNIQUE INDEX `{$indexName}` ({$columnList});";
+        }
+        return "ALTER TABLE {$prefix}`{$tableName}` ADD INDEX `{$indexName}` ({$columnList});";
     }
-    
+
     private function generateAddForeignKeySQL(string $dbName, string $tableName, array $fk): string
     {
+        $prefix = $dbName !== '' ? "`{$dbName}`." : '';
+        $onDelete = (!empty($fk['DELETE_RULE']) && $fk['DELETE_RULE'] !== 'RESTRICT') ? ' ON DELETE ' . $fk['DELETE_RULE'] : '';
+        $onUpdate = (!empty($fk['UPDATE_RULE']) && $fk['UPDATE_RULE'] !== 'RESTRICT') ? ' ON UPDATE ' . $fk['UPDATE_RULE'] : '';
         return sprintf(
-            "ALTER TABLE `%s`.`%s` ADD CONSTRAINT `%s` FOREIGN KEY (`%s`) REFERENCES `%s` (`%s`);",
-            $dbName,
+            "ALTER TABLE %s`%s` ADD CONSTRAINT `%s` FOREIGN KEY (`%s`) REFERENCES `%s` (`%s`)%s%s;",
+            $prefix,
             $tableName,
             $fk['CONSTRAINT_NAME'],
             $fk['COLUMN_NAME'],
             $fk['REFERENCED_TABLE_NAME'],
-            $fk['REFERENCED_COLUMN_NAME']
+            $fk['REFERENCED_COLUMN_NAME'],
+            $onDelete,
+            $onUpdate
         );
     }
-    
+
     private function rebuildCreateViewSQL(string $createViewStatement, string $sourceDb, string $targetDb, string $viewName, bool $orReplace = false): string
     {
-        // Extract the SELECT part of the view definition, which is the safest way
         if (preg_match('/AS\s+(SELECT.*)/is', $createViewStatement, $matches)) {
             $selectStatement = rtrim(trim($matches[1]), ';');
-            
-            // Remove source database prefix to avoid pointing to the wrong database
+
             if ($sourceDb !== '') {
                 $selectStatement = preg_replace("/`{$sourceDb}`\./i", '', $selectStatement);
             }
-            
+
             $replace = $orReplace ? 'OR REPLACE ' : '';
             $dbPrefix = $targetDb !== '' ? "`{$targetDb}`." : '';
             return "CREATE {$replace}VIEW {$dbPrefix}`{$viewName}` AS {$selectStatement};";
         }
-        
-        // Fallback if the regex fails (less safe as it keeps DEFINER clauses)
+
         $replaceStr = $orReplace ? 'CREATE OR REPLACE' : 'CREATE';
         $dbPrefix = $targetDb !== '' ? "`{$targetDb}`." : '';
         $statement = preg_replace(
-            '/^CREATE(.*?)VIEW `[^`]+`\.`[^`]+`/i', 
-            "{$replaceStr} VIEW {$dbPrefix}`{$viewName}`", 
+            '/^CREATE(.*?)VIEW `[^`]+`\.`[^`]+`/i',
+            "{$replaceStr} VIEW {$dbPrefix}`{$viewName}`",
             $createViewStatement
         );
 
-        // Remove source database prefix
         if ($sourceDb !== '') {
             $statement = preg_replace("/`{$sourceDb}`\./i", '', $statement);
         }
@@ -1330,122 +1720,77 @@ class DatabaseMigrationManager
     // ============================================================================
     // COMPARISON HELPERS
     // ============================================================================
-    
+
     private function columnsAreDifferent(array $col1, array $col2): bool
     {
-        // Normalize defaults for comparison
         $default1 = $this->normalizeDefault($col1['COLUMN_DEFAULT'] ?? null);
         $default2 = $this->normalizeDefault($col2['COLUMN_DEFAULT'] ?? null);
-        
-        // Compare type
+
         if (strcasecmp($col1['COLUMN_TYPE'], $col2['COLUMN_TYPE']) !== 0) {
             return true;
         }
-        
-        // Compare nullable
         if ($col1['IS_NULLABLE'] !== $col2['IS_NULLABLE']) {
             return true;
         }
-        
-        // Compare defaults
         if ($default1 !== $default2) {
             return true;
         }
-        
-        // Compare extra (auto_increment, etc.)
-        $extra1 = strtolower(trim($col1['EXTRA'] ?? ''));
-        $extra2 = strtolower(trim($col2['EXTRA'] ?? ''));
+
+        $extra1 = strtolower(trim(preg_replace('/\bDEFAULT_GENERATED\b/i', '', (string)($col1['EXTRA'] ?? ''))));
+        $extra2 = strtolower(trim(preg_replace('/\bDEFAULT_GENERATED\b/i', '', (string)($col2['EXTRA'] ?? ''))));
         if ($extra1 !== $extra2) {
             return true;
         }
-        
+
         return false;
     }
-    
+
     private function viewDefinitionsAreDifferent(?string $def1, ?string $def2, string $db1, string $db2): bool
     {
         if ($def1 === null || $def2 === null) {
-            return $def1 !== $def2; // One is null, the other isn't
+            return $def1 !== $def2;
         }
 
-        // A robust way to compare is to extract just the SELECT part, ignoring DEFINER, ALGORITHM, etc.
-        $select1 = '';
-        if (preg_match('/AS\s+(SELECT.*)/is', $def1, $matches)) {
-            $select1 = $matches[1];
-        }
-        $select2 = '';
-        if (preg_match('/AS\s+(SELECT.*)/is', $def2, $matches)) {
-            $select2 = $matches[1];
-        }
+        $select1 = preg_match('/AS\s+(SELECT.*)/is', $def1, $matches) ? $matches[1] : '';
+        $select2 = preg_match('/AS\s+(SELECT.*)/is', $def2, $matches) ? $matches[1] : '';
 
-        // Normalize by removing schema names and standardizing whitespace
-        $normalized1 = preg_replace("/`{$db1}`\./i", '', $select1);
-        $normalized1 = preg_replace('/\s+/', ' ', trim($normalized1));
-        
-        $normalized2 = preg_replace("/`{$db2}`\./i", '', $select2);
-        $normalized2 = preg_replace('/\s+/', ' ', trim($normalized2));
+        $normalized1 = preg_replace('/\s+/', ' ', trim(preg_replace("/`{$db1}`\./i", '', $select1)));
+        $normalized2 = preg_replace('/\s+/', ' ', trim(preg_replace("/`{$db2}`\./i", '', $select2)));
 
         return strcasecmp($normalized1, $normalized2) !== 0;
     }
 
-    /**
-     * Normalize default values for comparison
-     */
     private function normalizeDefault($default): ?string
     {
         if ($default === null) {
             return null;
         }
-        
-        // Remove all types of quotes from string
-        $normalized = trim($default);
-        $normalized = trim($normalized, "'\"");
-        $normalized = str_replace(["\\'", '\\"'], '', $normalized); // Remove escaped quotes
-        
-        // Handle NULL
+
+        $normalized = trim((string)$default);
+        if (strlen($normalized) >= 2 && $normalized[0] === "'" && $normalized[strlen($normalized) - 1] === "'") {
+            $normalized = str_replace(["\\'", "''"], "'", substr($normalized, 1, -1));
+        }
+
         if (strtoupper($normalized) === 'NULL') {
             return null;
         }
-        
-        // Handle current_timestamp variations
+
         if (stripos($normalized, 'current_timestamp') !== false) {
             return 'CURRENT_TIMESTAMP';
         }
-        
+
         return $normalized;
     }
-    
-    /**
-     * Group indexes by name (for composite indexes)
-     */
+
     private function groupIndexesByName(array $indexes): array
     {
         $grouped = [];
-        
         foreach ($indexes as $idx) {
-            $keyName = $idx['Key_name'];
-            if (!isset($grouped[$keyName])) {
-                $grouped[$keyName] = [];
-            }
-            $grouped[$keyName][] = $idx;
+            $grouped[$idx['Key_name']][] = $idx;
         }
-        
         return $grouped;
     }
-    
-    private function indexExists(array $needle, array $haystack): bool
-    {
-        foreach ($haystack as $idx) {
-            // Match by key name first
-            if (strcasecmp($idx['Key_name'], $needle['Key_name']) === 0) {
-                // For composite indexes, we should check all columns
-                // But for simple comparison, matching name is enough
-                return true;
-            }
-        }
-        return false;
-    }
-    
+
     private function foreignKeyExists(array $needle, array $haystack): bool
     {
         foreach ($haystack as $fk) {
@@ -1455,13 +1800,12 @@ class DatabaseMigrationManager
         }
         return false;
     }
-    
+
     private function log(string $level, string $message, array $context = []): void
     {
         if ($this->logger) {
             $method = strtolower($level);
             if (method_exists($this->logger, $method)) {
-                // Ensure we always pass an array to the logger
                 $this->logger->$method([$message => $context]);
             }
         }

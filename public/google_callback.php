@@ -183,7 +183,7 @@ setcookie(session_name(), session_id(), time() + $lifetime, "/");
 unset($_SESSION['oauth2state']);
 
 // Get the original requested page (consumes the pending redirect stored earlier)
-$target = AccessManager::consumePendingRedirect('/dashboard.php');
+$target = AccessManager::consumePendingRedirect('/index.php');
 
 // Final redirect
 header('Location: ' . $target);

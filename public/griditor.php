@@ -116,7 +116,7 @@ html, body {
 @keyframes spin { 100% { transform: rotate(360deg); } }
 
 /* ========================================================================= */
-/* FORGE MODAL (Directly from narseq)                                        */
+/* FORGE MODAL                                                               */
 /* ========================================================================= */
 .compose-modal-backdrop {
     position: fixed; inset: 0; background: rgba(0,0,0,0.75);
@@ -129,7 +129,7 @@ html, body {
     border-bottom: none; border-radius: 14px 14px 0 0;
     box-shadow: 0 -8px 40px rgba(0,0,0,0.6);
     animation: slideUp 0.22s ease;
-    height: 75vh; max-height: 90vh; resize: vertical; overflow: hidden; 
+    height: 80vh; max-height: 92vh; resize: vertical; overflow: hidden; 
     display: flex; flex-direction: column;
 }
 @keyframes slideUp { from { transform: translateY(60px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
@@ -141,18 +141,18 @@ html, body {
     border-bottom: 1px solid var(--pl-border); flex-shrink: 0;
 }
 .cm-title { font-size: 0.9rem; font-weight: 700; color: var(--pl-teal); text-transform: uppercase; letter-spacing: 1px; font-family:'Space Mono', monospace; }
-.cm-close-btn { background: transparent; border: 1px solid var(--pl-border); color: var(--pl-text-dim); border-radius: 4px; width: 26px; height: 26px; cursor: pointer; display: flex; align-items: center; justify-content: center; font-size: 14px; }
+.cm-close-btn { background: transparent; border: 1px solid var(--pl-border); color: var(--pl-text-dim); border-radius: 4px; width: 28px; height: 28px; cursor: pointer; display: flex; align-items: center; justify-content: center; font-size: 16px; }
 .cm-close-btn:hover { color: var(--pl-text); border-color: var(--pl-text); }
 
-.forge-filters-bar { padding: 6px 12px; display: flex; gap: 6px; align-items: center; border-bottom: 1px solid var(--pl-border); overflow-x: auto; flex-shrink:0; min-height:34px; scrollbar-width:none; }
+.forge-filters-bar { padding: 6px 12px; display: flex; gap: 6px; align-items: center; border-bottom: 1px solid var(--pl-border); overflow-x: auto; flex-shrink:0; min-height:36px; scrollbar-width:none; }
 .forge-filters-bar::-webkit-scrollbar { display:none; }
-.forge-pill { background: rgba(58,181,200,0.15); border: 1px solid rgba(58,181,200,0.3); color: var(--pl-teal); padding: 3px 8px; border-radius: 20px; font-size: 0.65rem; display: flex; align-items: center; gap: 6px; font-weight: bold; white-space:nowrap; }
-.forge-pill-close { cursor: pointer; font-size: 0.8rem; opacity: 0.7; }
+.forge-pill { background: rgba(58,181,200,0.15); border: 1px solid rgba(58,181,200,0.3); color: var(--pl-teal); padding: 3px 8px; border-radius: 20px; font-size: 0.7rem; display: flex; align-items: center; gap: 6px; font-weight: bold; white-space:nowrap; }
+.forge-pill-close { cursor: pointer; font-size: 0.85rem; opacity: 0.7; }
 .forge-pill-close:hover { opacity: 1; color: #ef4444; }
 
 .cm-body { display: flex; flex: 1; min-height: 0; padding: 0; }
 .forge-sidebar {
-    width: 120px; border-right: 1px solid var(--pl-border); padding: 8px 6px;
+    width: 110px; border-right: 1px solid var(--pl-border); padding: 8px 6px;
     display: flex; flex-direction: column; gap: 4px; overflow-y: auto; flex-shrink: 0;
 }
 .forge-sidebar-btn {
@@ -169,8 +169,24 @@ html, body {
 
 .ff-label { font-size: 0.7rem; font-weight: 700; text-transform: uppercase; color: var(--pl-text-dim); letter-spacing: 1px; }
 
-.su-input { width:100%; box-sizing:border-box; background:var(--pl-card); color:var(--pl-text); border:1px solid var(--pl-border); border-radius:4px; padding:8px 12px; font-family:'Syne',sans-serif; font-size:.85rem; outline:none; transition:border-color .2s; }
+/* Mobile focus-zoom prevention: inputs inside modal must have font-size >= 16px */
+.compose-modal input,
+.compose-modal textarea,
+.compose-modal select {
+    font-size: 16px !important;
+    touch-action: manipulation;
+}
+
+.su-input { width:100%; box-sizing:border-box; background:var(--pl-card); color:var(--pl-text); border:1px solid var(--pl-border); border-radius:4px; padding:8px 12px; font-family:'Syne',sans-serif; outline:none; transition:border-color .2s; }
 .su-input:focus { border-color:var(--pl-teal); }
+
+.ff-page-input {
+    width: 54px; height: 32px; background: var(--pl-bg); color: var(--pl-text);
+    border: 1px solid var(--pl-border); border-radius: 4px; text-align: center;
+    padding: 2px 4px; font-family: 'Space Mono', monospace;
+    font-size: 16px !important; outline: none; box-sizing: border-box;
+}
+.ff-page-input:focus { border-color: var(--pl-teal); }
 
 .pl-btn { padding:7px 14px; border-radius:4px; border:1px solid; font-family:'Space Mono',monospace; font-size:.75rem; cursor:pointer; transition:all .15s; white-space:nowrap; }
 .pl-btn-secondary { border-color:var(--pl-border); background:var(--pl-card); color:var(--pl-text-dim); }
@@ -178,10 +194,10 @@ html, body {
 .pl-btn-teal { border-color:var(--pl-teal); background:var(--pl-teal); color:#000; font-weight:bold; }
 .pl-btn-teal:hover { filter:brightness(1.1); }
 
-.ff-dropdown { border: 1px solid var(--pl-border); border-radius: 4px; background: var(--pl-card); max-height: 140px; overflow-y: auto; display: none; position: absolute; z-index: 100; width: calc(100% - 40px); left: 20px; box-shadow: 0 4px 15px rgba(0,0,0,0.3); overscroll-behavior: contain; touch-action: pan-y; }
+.ff-dropdown { border: 1px solid var(--pl-border); border-radius: 4px; background: var(--pl-card); max-height: 180px; overflow-y: auto; display: none; position: absolute; z-index: 100; width: calc(100% - 24px); left: 12px; box-shadow: 0 4px 15px rgba(0,0,0,0.5); overscroll-behavior: contain; touch-action: pan-y; }
 .ff-dropdown.open { display: block; }
-.ff-dropdown-item { padding: 8px 10px; font-size: 0.75rem; cursor: pointer; border-bottom: 1px solid rgba(255,255,255,0.03); color: var(--pl-text); display: flex; justify-content: space-between; align-items:center; }
-.ff-dropdown-item:hover { background: rgba(58,181,200,0.1); color: var(--pl-teal); }
+.ff-dropdown-item { padding: 10px 12px; font-size: 0.8rem; cursor: pointer; border-bottom: 1px solid rgba(255,255,255,0.03); color: var(--pl-text); display: flex; justify-content: space-between; align-items:center; }
+.ff-dropdown-item:hover, .ff-dropdown-item:active { background: rgba(58,181,200,0.15); color: var(--pl-teal); }
 
 .ff-result-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
 @media (min-width: 600px) { .ff-result-grid { grid-template-columns: repeat(4, 1fr); } }
@@ -201,11 +217,11 @@ html, body {
 }
 .ff-select-indicator {
     position: absolute; top: 4px; right: 4px; background: rgba(0,0,0,0.6); color: #fff;
-    border-radius: 4px; width: 28px; height: 28px; display: flex; align-items: center; justify-content: center;
-    font-size: 1.1rem; z-index: 10; cursor: pointer; opacity: 0.85; transition: opacity 0.15s;
+    border-radius: 4px; width: 30px; height: 30px; display: flex; align-items: center; justify-content: center;
+    font-size: 1.15rem; z-index: 10; cursor: pointer; opacity: 0.85; transition: opacity 0.15s;
 }
-.ff-result-card:hover .ff-select-indicator { opacity: 1; background: var(--pl-teal); color: #000; }
-.forge-result-empty { grid-column: 1 / -1; text-align: center; padding: 20px 0; color: var(--pl-text-dim); font-size: 0.8rem; }
+.ff-result-card:hover .ff-select-indicator, .ff-select-indicator:active { opacity: 1; background: var(--pl-teal); color: #000; }
+.forge-result-empty { grid-column: 1 / -1; text-align: center; padding: 24px 0; color: var(--pl-text-dim); font-size: 0.8rem; }
 .pswp { z-index: 400000 !important; }
 </style>
 
@@ -391,20 +407,75 @@ function drawRulers() {
 }
 drawRulers();
 
-// --- Filter Forge State & Logic ---
+// --- Filter Forge State, Storage & Logic ---
+const FF_STORAGE_KEY = 'griditor_forge_filter_v1';
+
 let ffState = {
     fuzz: [], doc: null, kg: null, seq: null, storyboard: null, map_run: null,
     vectorText: '', textSearch: [], sketchId: '', frameId: ''
 };
 let ffCurrentPage = 1;
 let ffTotalPages = 1;
+let ffActiveTab = 'results';
 let ffDebounceTimer;
+
+function saveForgeStateToStorage() {
+    try {
+        const payload = {
+            state: ffState,
+            page: ffCurrentPage,
+            tab: ffActiveTab
+        };
+        localStorage.setItem(FF_STORAGE_KEY, JSON.stringify(payload));
+    } catch(e) {
+        console.warn('Failed to save forge settings to localStorage', e);
+    }
+}
+
+function loadForgeStateFromStorage() {
+    try {
+        const raw = localStorage.getItem(FF_STORAGE_KEY);
+        if (!raw) return;
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') {
+            if (parsed.state && typeof parsed.state === 'object') {
+                ffState = Object.assign(ffState, parsed.state);
+                if (!Array.isArray(ffState.fuzz)) ffState.fuzz = [];
+                if (!Array.isArray(ffState.textSearch)) ffState.textSearch = [];
+            }
+            if (parsed.page) ffCurrentPage = Math.max(1, parseInt(parsed.page) || 1);
+            if (parsed.tab) ffActiveTab = parsed.tab;
+        }
+    } catch(e) {
+        console.warn('Failed to restore forge settings from localStorage', e);
+    }
+}
+
+// Restore saved settings immediately
+loadForgeStateFromStorage();
+renderActiveFilters();
+
+// Pre-fill inputs with restored values if any
+if (ffState.vectorText) {
+    const el = document.getElementById('ffSearch-vector');
+    if (el) el.value = ffState.vectorText;
+}
+if (ffState.sketchId) {
+    const el = document.getElementById('ffSearch-sketchId');
+    if (el) el.value = ffState.sketchId;
+}
+if (ffState.frameId) {
+    const el = document.getElementById('ffSearch-frameId');
+    if (el) el.value = ffState.frameId;
+}
 
 function openForgeModal() {
     document.getElementById('ffBackdrop').classList.add('active');
     document.body.style.overflow = 'hidden';
-    if(document.getElementById('ffResultGrid').innerHTML === '') {
-        switchForgeTab('results');
+    
+    // Always open to results if filter already present, or to the restored tab
+    if (document.getElementById('ffResultGrid').innerHTML === '') {
+        switchForgeTab(ffActiveTab || 'results');
     }
 }
 
@@ -414,13 +485,19 @@ function closeForgeModal() {
 }
 
 function switchForgeTab(tabId) {
+    ffActiveTab = tabId;
+    saveForgeStateToStorage();
+
     document.querySelectorAll('.forge-sidebar-btn').forEach(b => b.classList.remove('active'));
-    document.querySelector(`.forge-sidebar-btn[data-tab="${tabId}"]`).classList.add('active');
+    const targetBtn = document.querySelector(`.forge-sidebar-btn[data-tab="${tabId}"]`);
+    if (targetBtn) targetBtn.classList.add('active');
     
     document.querySelectorAll('.forge-tab-pane').forEach(p => p.classList.remove('active'));
-    document.getElementById(`pane-${tabId}`).classList.add('active');
+    const targetPane = document.getElementById(`pane-${tabId}`);
+    if (targetPane) targetPane.classList.add('active');
     
-    if (tabId === 'results') runForgeSearch(1);
+    // Maintain current page instead of forcing reset to page 1
+    if (tabId === 'results') runForgeSearch(ffCurrentPage);
 }
 
 function ffDebounceSearch(slot, q) {
@@ -429,7 +506,7 @@ function ffDebounceSearch(slot, q) {
         const dd = document.getElementById(`ffDrop-${slot}`);
         if (!q && !['storyboard', 'map_run', 'seq'].includes(slot)) { dd.classList.remove('open'); return; }
         
-        dd.innerHTML = '<div style="padding:8px 10px; font-size:0.75rem; color:var(--pl-text-dim);">Searching...</div>';
+        dd.innerHTML = '<div style="padding:10px 12px; font-size:0.75rem; color:var(--pl-text-dim);">Searching...</div>';
         dd.classList.add('open');
         
         let url = `narseq_filter_forge_api.php?action=list_filter_options&mode=${slot}&q=${encodeURIComponent(q || '')}&entity_type=sketches`;
@@ -438,7 +515,7 @@ function ffDebounceSearch(slot, q) {
             .then(r => r.json())
             .then(res => {
                 if (res.status !== 'success' || !res.data || !res.data.length) {
-                    dd.innerHTML = '<div style="padding: 8px 10px; font-size: 0.75rem; color: var(--pl-text-dim);">No results</div>';
+                    dd.innerHTML = '<div style="padding: 10px 12px; font-size: 0.75rem; color: var(--pl-text-dim);">No results</div>';
                     return;
                 }
                 dd.innerHTML = res.data.map(item => {
@@ -452,7 +529,7 @@ function ffDebounceSearch(slot, q) {
                 }).join('');
             })
             .catch(err => {
-                dd.innerHTML = '<div style="padding: 8px 10px; font-size: 0.75rem; color: #ef4444;">Error searching</div>';
+                dd.innerHTML = '<div style="padding: 10px 12px; font-size: 0.75rem; color: #ef4444;">Error searching</div>';
             });
     }, 300);
 }
@@ -463,14 +540,22 @@ function ffSelectItem(slot, item) {
     } else {
         ffState[slot] = item;
     }
-    document.getElementById(`ffSearch-${slot}`).value = '';
-    document.getElementById(`ffDrop-${slot}`).classList.remove('open');
+    const searchInput = document.getElementById(`ffSearch-${slot}`);
+    if (searchInput) searchInput.value = '';
+    const dd = document.getElementById(`ffDrop-${slot}`);
+    if (dd) dd.classList.remove('open');
+    
+    // Changing filter resets to page 1
+    ffCurrentPage = 1;
+    saveForgeStateToStorage();
     renderActiveFilters();
     switchForgeTab('results');
 }
 
 function ffApplyVector() {
     ffState.vectorText = document.getElementById('ffSearch-vector').value.trim();
+    ffCurrentPage = 1;
+    saveForgeStateToStorage();
     renderActiveFilters();
     switchForgeTab('results');
 }
@@ -483,6 +568,8 @@ function ffApplyTextId() {
     ffState.sketchId = document.getElementById('ffSearch-sketchId').value.trim();
     ffState.frameId = document.getElementById('ffSearch-frameId').value.trim();
     
+    ffCurrentPage = 1;
+    saveForgeStateToStorage();
     renderActiveFilters();
     switchForgeTab('results');
 }
@@ -498,6 +585,23 @@ function removeFfFilter(key, index = null) {
     } else {
         ffState[key] = null;
     }
+    ffCurrentPage = 1;
+    saveForgeStateToStorage();
+    renderActiveFilters();
+    runForgeSearch(1);
+}
+
+function clearAllForgeFilters() {
+    ffState = {
+        fuzz: [], doc: null, kg: null, seq: null, storyboard: null, map_run: null,
+        vectorText: '', textSearch: [], sketchId: '', frameId: ''
+    };
+    ffCurrentPage = 1;
+    ['ffSearch-fuzz', 'ffSearch-doc', 'ffSearch-kg', 'ffSearch-seq', 'ffSearch-storyboard', 'ffSearch-map_run', 'ffSearch-vector', 'ffSearch-text', 'ffSearch-sketchId', 'ffSearch-frameId'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.value = '';
+    });
+    saveForgeStateToStorage();
     renderActiveFilters();
     runForgeSearch(1);
 }
@@ -526,17 +630,21 @@ function renderActiveFilters() {
     }
     if (!hasAny) {
         bar.innerHTML = '<div style="font-size:0.7rem; color:var(--pl-text-dim); font-style:italic;">No active filters.</div>';
+    } else {
+        bar.innerHTML += `<button class="pl-btn pl-btn-secondary" style="padding:2px 8px; font-size:0.65rem; border-color:rgba(239,68,68,0.4); color:#ef4444; margin-left:auto; flex-shrink:0;" onclick="clearAllForgeFilters()">Clear All</button>`;
     }
 }
 
 function runForgeSearch(page) {
-    ffCurrentPage = page;
+    ffCurrentPage = Math.max(1, parseInt(page) || 1);
+    saveForgeStateToStorage();
+
     const p = new URLSearchParams();
     p.set('action', 'list_frames');
     p.set('entity_type', 'sketches');
     p.set('filter_mode', 'intersection');
     p.set('per_page', '12'); // Perfect for grid
-    p.set('page', page);
+    p.set('page', ffCurrentPage);
 
     let hasFilter = false;
 
@@ -570,7 +678,14 @@ function runForgeSearch(page) {
                 return;
             }
             
-            ffTotalPages = res.meta.pages;
+            ffTotalPages = res.meta.pages || 1;
+            
+            // Boundary fallback
+            if (ffTotalPages > 0 && ffCurrentPage > ffTotalPages) {
+                runForgeSearch(ffTotalPages);
+                return;
+            }
+            
             document.getElementById('ffResultMeta').textContent = `Found ${res.meta.total} frames.`;
             
             if (!res.data.length) {
@@ -595,15 +710,15 @@ function runForgeSearch(page) {
             if (ffTotalPages > 1) {
                 document.getElementById('ffPagination').style.display = 'flex';
                 document.getElementById('ffPageLabel').innerHTML = `
-                    <div style="display:flex; align-items:center; gap:4px;">
-                        Pg <input type="number" value="${page}" min="1" max="${ffTotalPages}" 
-                            style="width:40px; background:var(--pl-bg); color:var(--pl-text); border:1px solid var(--pl-border); border-radius:4px; text-align:center; padding:2px; font-size:0.75rem; font-family:'Space Mono', monospace;" 
-                            onchange="if(this.value) runForgeSearch(parseInt(this.value))"> 
-                        of ${ffTotalPages}
+                    <div style="display:flex; align-items:center; gap:6px;">
+                        <span>Pg</span>
+                        <input type="number" class="ff-page-input" value="${ffCurrentPage}" min="1" max="${ffTotalPages}" 
+                            onchange="if(this.value) { const p = Math.max(1, Math.min(parseInt(this.value)||1, ${ffTotalPages})); runForgeSearch(p); }"> 
+                        <span>of ${ffTotalPages}</span>
                     </div>
                 `;
-                document.getElementById('ffPrevBtn').disabled = (page <= 1);
-                document.getElementById('ffNextBtn').disabled = (page >= ffTotalPages);
+                document.getElementById('ffPrevBtn').disabled = (ffCurrentPage <= 1);
+                document.getElementById('ffNextBtn').disabled = (ffCurrentPage >= ffTotalPages);
             }
 
             if (window.initForgeLightbox) window.initForgeLightbox();

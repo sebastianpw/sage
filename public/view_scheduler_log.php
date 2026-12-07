@@ -3,19 +3,29 @@
 require_once __DIR__ . '/bootstrap.php';
 require __DIR__ . '/env_locals.php';
 
-$logsDir = __DIR__ . '/../logs';
+$rootDir    = dirname(__DIR__);
+$logsDir    = $rootDir . '/logs';
+$wtfLogsDir = $rootDir . '/wtflogs';
 
-// Filter .log files excluding "err"
-$files = array_values(array_filter(scandir($logsDir), function($f) use ($logsDir) {
-    return is_file($logsDir . '/' . $f) 
-        && preg_match('/\.log$/i', $f) 
-        && stripos($f, 'err') === false;
-}));
+$collectLogs = function (string $dir, string $prefix, bool $excludeErr): array {
+    if (!is_dir($dir)) return [];
+    $out = [];
+    foreach (scandir($dir) ?: [] as $f) {
+        $full = $dir . '/' . $f;
+        if (!is_file($full) || !preg_match('/\.log$/i', $f)) continue;
+        if ($excludeErr && stripos($f, 'err') !== false) continue;
+        $out[] = ['rel' => $prefix . $f, 'mtime' => (int)@filemtime($full)];
+    }
+    return $out;
+};
 
-// Sort by modification time descending (newest first)
-usort($files, function($a, $b) use ($logsDir) {
-    return filemtime($logsDir . '/' . $b) <=> filemtime($logsDir . '/' . $a);
-});
+clearstatcache(true);
+$combined = array_merge(
+    $collectLogs($logsDir, 'logs/', true),
+    $collectLogs($wtfLogsDir, 'wtflogs/', false)
+);
+usort($combined, fn($a, $b) => ($b['mtime'] <=> $a['mtime']) ?: strcmp($a['rel'], $b['rel']));
+$files = array_map(fn($x) => $x['rel'], $combined);
 
 // JSON file list endpoint for live background polling without page refresh
 if (isset($_GET['action']) && $_GET['action'] === 'list') {
@@ -239,6 +249,7 @@ $current = $_GET['file'] ?? ($files[0] ?? '');
   </div>
 
   <div class="cli-controls">
+    <button id="scopeFilterBtn" class="btn-action" type="button" title="Filter log source (All / logs / wtflogs)">All</button>
     <form id="logSelectForm" method="get" onsubmit="return false;">
       <select id="file" name="file" title="Select log file">
         <?php foreach ($files as $f): ?>
@@ -263,12 +274,48 @@ const logSelect = document.getElementById("file");
 const toggleBtn = document.getElementById("toggleAjaxBtn");
 const copyBtn = document.getElementById("copyBtn");
 const scrollBottomBtn = document.getElementById("scrollBottomBtn");
+const scopeFilterBtn = document.getElementById("scopeFilterBtn");
 const liveDot = document.getElementById("liveDot");
 
+let allFilesCache = <?= json_encode($files) ?>;
+let logScope = "all";
 let currentFile = "<?= addslashes($current) ?>";
 let autoRefresh = true;
 const refreshInterval = 2000;
 const fileCheckInterval = 8000;
+
+function getFilteredFiles() {
+    if (logScope === "logs") return allFilesCache.filter(f => f.startsWith("logs/"));
+    if (logScope === "wtflogs") return allFilesCache.filter(f => f.startsWith("wtflogs/"));
+    return allFilesCache;
+}
+
+function applyFilteredFileList(forceSwitchIfMissing = true) {
+    const files = getFilteredFiles();
+    const existingFiles = Array.from(logSelect.options).map(o => o.value);
+    const isIdentical = existingFiles.length === files.length &&
+                        existingFiles.every((val, idx) => val === files[idx]);
+    if (isIdentical) return;
+
+    const selectedFile = logSelect.value || currentFile;
+    logSelect.innerHTML = '';
+    files.forEach(f => {
+        const opt = document.createElement('option');
+        opt.value = f;
+        opt.textContent = f;
+        if (f === selectedFile) opt.selected = true;
+        logSelect.appendChild(opt);
+    });
+
+    if (forceSwitchIfMissing && files.length > 0 && !files.includes(selectedFile)) {
+        currentFile = files[0];
+        logSelect.value = currentFile;
+        fetchLog();
+    } else if (files.length === 0) {
+        currentFile = '';
+        logDiv.textContent = '[Info] No logs in this filter.';
+    }
+}
 
 function fetchLog() {
     if (!currentFile) return;
@@ -290,32 +337,19 @@ function checkNewLogFiles() {
     fetch('view_scheduler_log.php?action=list')
         .then(res => res.json())
         .then(files => {
-            if (!Array.isArray(files) || files.length === 0) return;
-
-            const existingFiles = Array.from(logSelect.options).map(o => o.value);
-            const isIdentical = existingFiles.length === files.length &&
-                                existingFiles.every((val, idx) => val === files[idx]);
-
-            if (isIdentical) return;
-
-            const selectedFile = logSelect.value || currentFile;
-            logSelect.innerHTML = '';
-            files.forEach(f => {
-                const opt = document.createElement('option');
-                opt.value = f;
-                opt.textContent = f;
-                if (f === selectedFile) opt.selected = true;
-                logSelect.appendChild(opt);
-            });
-
-            if (!files.includes(selectedFile)) {
-                currentFile = files[0];
-                logSelect.value = currentFile;
-                fetchLog();
-            }
+            if (!Array.isArray(files)) return;
+            allFilesCache = files;
+            applyFilteredFileList(true);
         })
         .catch(err => console.error(err));
 }
+
+scopeFilterBtn.addEventListener('click', function() {
+    const order = ['all', 'logs', 'wtflogs'];
+    logScope = order[(order.indexOf(logScope) + 1) % order.length];
+    this.textContent = logScope === 'all' ? 'All' : (logScope === 'logs' ? 'logs' : 'wtf');
+    applyFilteredFileList(true);
+});
 
 // Copy logs to clipboard
 function copyLogs() {

@@ -107,16 +107,57 @@ exit;
 
 // ═════════════════════════════════════════════════════════════════════
 // HELPER: PARSE NARRATIVE SEQUENCE DATA
-// Extracts distinct sketch_ids, frame_ids, and sketch_ids without frame
+// Extracts ordered distinct sketch_ids, frame_ids, and sketch_ids without frame
 // ═════════════════════════════════════════════════════════════════════
 function getNarrativeSequenceItems(PDO $pdo, int $seqId): array {
+    static $cache = [];
+    if (isset($cache[$seqId])) {
+        return $cache[$seqId];
+    }
+
     $stmt = $pdo->prepare("SELECT sequence_data FROM narrative_sequences WHERE id = ?");
     $stmt->execute([$seqId]);
     $raw = $stmt->fetchColumn();
-    if (!$raw) return ['sketch_ids' => [], 'frame_ids' => [], 'sketch_ids_without_frame' => []];
+    if (!$raw) {
+        return $cache[$seqId] = ['sketch_ids' => [], 'frame_ids' => [], 'sketch_ids_without_frame' => []];
+    }
 
     $data = json_decode($raw, true);
-    if (!is_array($data)) return ['sketch_ids' => [], 'frame_ids' => [], 'sketch_ids_without_frame' => []];
+    if (!is_array($data)) {
+        return $cache[$seqId] = ['sketch_ids' => [], 'frame_ids' => [], 'sketch_ids_without_frame' => []];
+    }
+
+    // Check if sketches table has a pinned_frame_id column to resolve unassigned frames
+    static $hasPinnedCol = null;
+    if ($hasPinnedCol === null) {
+        try {
+            $colCheck = $pdo->query("SHOW COLUMNS FROM sketches LIKE 'pinned_frame_id'")->fetch();
+            $hasPinnedCol = !empty($colCheck);
+        } catch (\Throwable $e) {
+            $hasPinnedCol = false;
+        }
+    }
+
+    $pinnedMap = [];
+    if ($hasPinnedCol) {
+        $candidateSids = [];
+        foreach ($data as $item) {
+            if (is_numeric($item)) {
+                $candidateSids[] = (int)$item;
+            } elseif (is_array($item)) {
+                $sId = !empty($item['sketch_id']) ? (int)$item['sketch_id'] : (!empty($item['sketchId']) ? (int)$item['sketchId'] : null);
+                $fId = !empty($item['frame_id']) ? (int)$item['frame_id'] : (!empty($item['frameId']) ? (int)$item['frameId'] : null);
+                if ($sId && !$fId) {
+                    $candidateSids[] = $sId;
+                }
+            }
+        }
+        if (!empty($candidateSids)) {
+            $cIn = implode(',', array_unique($candidateSids));
+            $pRows = $pdo->query("SELECT id, pinned_frame_id FROM sketches WHERE id IN ($cIn) AND pinned_frame_id IS NOT NULL")->fetchAll(PDO::FETCH_KEY_PAIR);
+            if ($pRows) $pinnedMap = $pRows;
+        }
+    }
 
     $sketchIds = [];
     $frameIds  = [];
@@ -126,10 +167,19 @@ function getNarrativeSequenceItems(PDO $pdo, int $seqId): array {
         if (is_numeric($item)) {
             $sId = (int)$item;
             $sketchIds[] = $sId;
-            $sketchWithoutFrame[] = $sId;
+            $fId = !empty($pinnedMap[$sId]) ? (int)$pinnedMap[$sId] : null;
+            if ($fId) {
+                $frameIds[] = $fId;
+            } else {
+                $sketchWithoutFrame[] = $sId;
+            }
         } elseif (is_array($item)) {
             $sId = !empty($item['sketch_id']) ? (int)$item['sketch_id'] : (!empty($item['sketchId']) ? (int)$item['sketchId'] : null);
             $fId = !empty($item['frame_id']) ? (int)$item['frame_id'] : (!empty($item['frameId']) ? (int)$item['frameId'] : null);
+
+            if (!$fId && $sId && !empty($pinnedMap[$sId])) {
+                $fId = (int)$pinnedMap[$sId];
+            }
 
             if ($fId) {
                 $frameIds[] = $fId;
@@ -148,7 +198,7 @@ function getNarrativeSequenceItems(PDO $pdo, int $seqId): array {
         }
     }
 
-    return [
+    return $cache[$seqId] = [
         'sketch_ids' => array_values(array_unique($sketchIds)),
         'frame_ids'  => array_values(array_unique($frameIds)),
         'sketch_ids_without_frame' => array_values(array_unique($sketchWithoutFrame))
@@ -661,6 +711,20 @@ function _listFrames(
     // ── ORDER BY ──────────────────────────────────────────────────────
     if ($storyboardId) {
         $orderBy = "sf.sort_order ASC, sf.id ASC";
+    } elseif ($seqId && $entityType === 'sketches' && in_array($sort, ['id', 'seq', 'default', 'newest'], true)) {
+        // Enforce the exact sequence order defined in sequence_data
+        $seqInfo = getNarrativeSequenceItems($pdo, $seqId);
+        $orderClauses = [];
+        if (!empty($seqInfo['frame_ids'])) {
+            $fOrder = implode(',', array_map('intval', $seqInfo['frame_ids']));
+            $orderClauses[] = "CASE WHEN FIELD(f.id, $fOrder) > 0 THEN FIELD(f.id, $fOrder) ELSE 999999 END";
+        }
+        if (!empty($seqInfo['sketch_ids'])) {
+            $sOrder = implode(',', array_map('intval', $seqInfo['sketch_ids']));
+            $orderClauses[] = "CASE WHEN FIELD(f.entity_id, $sOrder) > 0 THEN FIELD(f.entity_id, $sOrder) ELSE 999999 END";
+        }
+        $orderClauses[] = "f.id ASC";
+        $orderBy = implode(', ', $orderClauses);
     } else {
         $orderBy = match($sort) {
             'entity_id', 'latest_frame' => "f.entity_id DESC, f.id DESC",
@@ -797,9 +861,19 @@ function _listEntities(
         $where .= " AND $table.id IN ($in)";
     }
 
-    $orderBy = $sort === 'latest_frame'
-        ? "(SELECT MAX(from_id) FROM $mapTable WHERE to_id = $table.id) DESC, $table.id DESC"
-        : "$table.id DESC";
+    if ($seqId && $entityType === 'sketches' && in_array($sort, ['id', 'seq', 'default', 'newest'], true)) {
+        $seqInfo = getNarrativeSequenceItems($pdo, $seqId);
+        if (!empty($seqInfo['sketch_ids'])) {
+            $orderedSketchIds = implode(',', array_map('intval', $seqInfo['sketch_ids']));
+            $orderBy = "FIELD($table.id, $orderedSketchIds) ASC";
+        } else {
+            $orderBy = "$table.id DESC";
+        }
+    } else {
+        $orderBy = $sort === 'latest_frame'
+            ? "(SELECT MAX(from_id) FROM $mapTable WHERE to_id = $table.id) DESC, $table.id DESC"
+            : "$table.id DESC";
+    }
 
     $total  = (int)$pdo->query("SELECT COUNT(*) FROM $table WHERE $where")->fetchColumn();
     $pages  = $total > 0 ? (int)ceil($total / $perPage) : 1;

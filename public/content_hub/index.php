@@ -508,6 +508,10 @@ select.form-control { cursor: pointer; }
                 <a href="api.php?action=preview_grid" target="_blank" class="btn-secondary">Preview Grid</a>
                 <button class="btn-secondary" onclick="doExport('export_grid')">Download Grid HTML</button>
                 <button class="btn-secondary" onclick="doExport('export_all_html')">Download All HTML</button>
+                <button class="btn-secondary" onclick="openRolloutModal()" title="Rollout to GitHub Pages">
+                    <svg viewBox="0 0 24 24" style="width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:2;"><path d="M9 19c-5 1.5-5-2.5-7-3m14 6v-3.87a3.37 3.37 0 0 0-.94-2.61c3.14-.35 6.44-1.54 6.44-7A5.44 5.44 0 0 0 20 4.77 5.07 5.07 0 0 0 19.91 1S18.73.65 16 2.48a13.38 13.38 0 0 0-7 0C6.27.65 5.09 1 5.09 1A5.07 5.07 0 0 0 5 4.77a5.44 5.44 0 0 0-1.5 3.78c0 5.42 3.3 6.61 6.44 7A3.37 3.37 0 0 0 9 18.13V22"></path></svg>
+                    GitHub Rollout
+                </button>
                 
                 <!-- NEW: HIGHLIGHT EPISODE BUTTON -->
                 <button class="btn-primary" onclick="openHighlightModal()" style="background:var(--purple); color:#fff; border:none; box-shadow:0 0 10px rgba(168, 85, 247, 0.4);">
@@ -522,6 +526,52 @@ select.form-control { cursor: pointer; }
     </div>
 
 </main>
+</div>
+
+<!-- ═══ GITHUB ROLLOUT MODAL ═══ -->
+<div class="modal-overlay" id="rollout-modal-overlay" onclick="closeRolloutModalOnOverlay(event)">
+<div class="modal" id="rollout-modal" style="max-width: 620px;">
+    <div class="modal-hdr">
+        <div class="modal-title" style="display:flex;align-items:center;gap:8px;">
+            <svg viewBox="0 0 24 24" width="16" height="16" stroke="var(--amber)" fill="none" stroke-width="2"><path d="M9 19c-5 1.5-5-2.5-7-3m14 6v-3.87a3.37 3.37 0 0 0-.94-2.61c3.14-.35 6.44-1.54 6.44-7A5.44 5.44 0 0 0 20 4.77 5.07 5.07 0 0 0 19.91 1S18.73.65 16 2.48a13.38 13.38 0 0 0-7 0C6.27.65 5.09 1 5.09 1A5.07 5.07 0 0 0 5 4.77a5.44 5.44 0 0 0-1.5 3.78c0 5.42 3.3 6.61 6.44 7A3.37 3.37 0 0 0 9 18.13V22"></path></svg>
+            GitHub Pages Rollout
+        </div>
+        <button class="btn-icon" onclick="closeRolloutModal()"><svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+    </div>
+    <div class="modal-body" style="gap: 16px;">
+        <!-- Quick Index Only -->
+        <div style="background:var(--bg-float); border:1px solid var(--border-mid); border-radius:var(--radius); padding:14px; display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap;">
+            <div style="flex:1; min-width:220px;">
+                <div style="font-family:var(--font-display); font-size:13px; font-weight:700; color:var(--text-bright);">Root Grid Index Only (<code style="color:var(--amber);font-family:var(--font-mono);font-size:11px;">/index.html</code>)</div>
+                <div style="font-size:12px; color:var(--text-muted); margin-top:2px;">Updates the main Content Hub index, Magazine Series cards &amp; Highlight covers in one GitHub sync job.</div>
+            </div>
+            <button class="btn-primary" id="btn-rollout-grid" onclick="doRolloutGridOnly()">Rollout index.html</button>
+        </div>
+
+        <!-- Batch / Single Posts + Index -->
+        <div style="display:flex; flex-direction:column; gap:8px;">
+            <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
+                <label class="form-label" style="margin:0;">Or Select Posts to Rollout (+ <code style="text-transform:none;">index.html</code>)</label>
+                <div style="display:flex; gap:6px;">
+                    <button type="button" class="btn-secondary" style="padding:4px 8px;font-size:10px;" onclick="selectRolloutPosts('all')">All</button>
+                    <button type="button" class="btn-secondary" style="padding:4px 8px;font-size:10px;" onclick="selectRolloutPosts('published')">Published</button>
+                    <button type="button" class="btn-secondary" style="padding:4px 8px;font-size:10px;" onclick="selectRolloutPosts('none')">Clear</button>
+                </div>
+            </div>
+            <input type="text" class="form-control" id="rollout-filter-input" placeholder="Filter posts by title…" oninput="renderRolloutPostsList()">
+            <div id="rollout-posts-list" style="max-height:260px; overflow-y:auto; border:1px solid var(--border); border-radius:var(--radius); background:var(--bg-base);">
+                <div class="spinner"></div>
+            </div>
+        </div>
+    </div>
+    <div class="modal-footer" style="justify-content:space-between; align-items:center;">
+        <span id="rollout-selected-count" style="font-family:var(--font-mono); font-size:11px; color:var(--text-muted);">0 selected</span>
+        <div style="display:flex; gap:8px;">
+            <button class="btn-secondary" onclick="closeRolloutModal()">Cancel</button>
+            <button class="btn-primary" id="btn-rollout-batch" onclick="doRolloutSelectedPosts()">Rollout Selected (+ index.html)</button>
+        </div>
+    </div>
+</div>
 </div>
 
 <!-- ═══ HIGHLIGHT EPISODE MODAL ═══ -->
@@ -1629,6 +1679,131 @@ async function doRollout(id, title) {
         toast('Post rollout scheduled to GitHub sync queue!', 'success');
     } else {
         toast(data.error ?? 'Rollout failed', 'error');
+    }
+}
+
+let rolloutAllPosts = [];
+const rolloutSelectedIds = new Set();
+
+async function openRolloutModal() {
+    el('rollout-modal-overlay').classList.add('open');
+    el('rollout-filter-input').value = '';
+    rolloutSelectedIds.clear();
+    updateRolloutSelectedCount();
+    await loadRolloutPosts();
+}
+
+function closeRolloutModal() {
+    el('rollout-modal-overlay').classList.remove('open');
+}
+
+function closeRolloutModalOnOverlay(e) {
+    if (e.target === el('rollout-modal-overlay')) closeRolloutModal();
+}
+
+async function loadRolloutPosts() {
+    const list = el('rollout-posts-list');
+    list.innerHTML = '<div class="spinner"></div>';
+    const data = await api({ action: 'get_posts', page: 1, per_page: 1000 });
+    if (!data.success || !data.posts || !data.posts.length) {
+        rolloutAllPosts = [];
+        list.innerHTML = '<div class="empty-state" style="padding:20px;"><p>No posts found</p></div>';
+        return;
+    }
+    rolloutAllPosts = data.posts;
+    renderRolloutPostsList();
+}
+
+function renderRolloutPostsList() {
+    const list = el('rollout-posts-list');
+    const q = (el('rollout-filter-input').value || '').trim().toLowerCase();
+    const filtered = q
+        ? rolloutAllPosts.filter(p => (p.title || '').toLowerCase().includes(q))
+        : rolloutAllPosts;
+
+    if (!filtered.length) {
+        list.innerHTML = '<div class="empty-state" style="padding:20px;"><p>No matching posts</p></div>';
+        return;
+    }
+
+    list.innerHTML = filtered.map(p => {
+        const checked = rolloutSelectedIds.has(Number(p.id)) ? 'checked' : '';
+        const isHighlight = p.post_type === 'magazine_highlight';
+        return `<label style="display:flex;align-items:center;gap:10px;padding:9px 12px;border-bottom:1px solid var(--border);cursor:pointer;transition:background 0.1s;" onmouseover="this.style.background='var(--bg-hover)'" onmouseout="this.style.background='transparent'">
+            <input type="checkbox" ${checked} onchange="toggleRolloutCheck(${Number(p.id)}, this.checked)" style="accent-color:var(--amber);width:15px;height:15px;flex-shrink:0;">
+            <span style="flex:1;min-width:0;font-size:13px;color:var(--text-bright);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
+                ${isHighlight ? '<span style="color:var(--amber);">[Highlight]</span> ' : ''}${escHtml(p.title)}
+            </span>
+            <span class="badge badge-${p.status ?? 'draft'}">${capitalize(p.status ?? 'draft')}</span>
+            <span style="font-family:var(--font-mono);font-size:10px;color:var(--text-muted);flex-shrink:0;">${escHtml((p.post_type || '').replace(/_/g, ' '))}</span>
+        </label>`;
+    }).join('');
+}
+
+function toggleRolloutCheck(id, isChecked) {
+    if (isChecked) rolloutSelectedIds.add(Number(id));
+    else rolloutSelectedIds.delete(Number(id));
+    updateRolloutSelectedCount();
+}
+
+function selectRolloutPosts(mode) {
+    rolloutSelectedIds.clear();
+    if (mode === 'all') {
+        rolloutAllPosts.forEach(p => rolloutSelectedIds.add(Number(p.id)));
+    } else if (mode === 'published') {
+        rolloutAllPosts.filter(p => p.status === 'published').forEach(p => rolloutSelectedIds.add(Number(p.id)));
+    }
+    updateRolloutSelectedCount();
+    renderRolloutPostsList();
+}
+
+function updateRolloutSelectedCount() {
+    const n = rolloutSelectedIds.size;
+    el('rollout-selected-count').textContent = `${n} post${n === 1 ? '' : 's'} selected`;
+}
+
+async function doRolloutGridOnly() {
+    const btn = el('btn-rollout-grid');
+    btn.disabled = true;
+    const orig = btn.textContent;
+    btn.textContent = 'Queuing…';
+    try {
+        const data = await api({ action: 'rollout_grid' });
+        if (data.success) {
+            toast('index.html rollout queued to GitHub sync!', 'success');
+            closeRolloutModal();
+        } else {
+            toast(data.error ?? 'Rollout failed', 'error');
+        }
+    } finally {
+        btn.disabled = false;
+        btn.textContent = orig;
+    }
+}
+
+async function doRolloutSelectedPosts() {
+    const ids = Array.from(rolloutSelectedIds);
+    if (!ids.length) {
+        toast('Select at least one post, or use "Rollout index.html"', 'error');
+        return;
+    }
+    if (!confirm(`Rollout ${ids.length} selected post(s) + index.html to GitHub Pages?`)) return;
+
+    const btn = el('btn-rollout-batch');
+    btn.disabled = true;
+    const orig = btn.textContent;
+    btn.textContent = 'Queuing…';
+    try {
+        const data = await api({ action: 'rollout_posts_batch', ids: JSON.stringify(ids) });
+        if (data.success) {
+            toast(`Batch rollout (${data.count} post${data.count === 1 ? '' : 's'}) queued to GitHub sync!`, 'success');
+            closeRolloutModal();
+        } else {
+            toast(data.error ?? 'Batch rollout failed', 'error');
+        }
+    } finally {
+        btn.disabled = false;
+        btn.textContent = orig;
     }
 }
 

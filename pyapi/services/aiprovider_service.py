@@ -10,6 +10,7 @@ import logging
 from pathlib import Path
 import json
 import shlex
+from services.db_connector import get_db_connection
 
 logger = logging.getLogger(__name__)
 
@@ -22,6 +23,14 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 PHP_RUNNER = PROJECT_ROOT.parent / "bash" / "ai_query_runner.php"
 CHATTY_BG_RUNNER = PROJECT_ROOT.parent / "bash" / "chatty_bg_runner.php"
 AGENT_BG_RUNNER = PROJECT_ROOT.parent / "bash" / "agent_bg_runner.php"
+WRISH_BG_RUNNER = PROJECT_ROOT.parent / "bash" / "wrish_bg_runner.php"
+
+SPLASH_BG_RUNNER = PROJECT_ROOT.parent / "bash" / "splash_bg_runner.php"
+SPLASHU_BG_RUNNER = PROJECT_ROOT.parent / "bash" / "splashu_bg_runner.php"
+SWARMISH_BG_RUNNER = PROJECT_ROOT.parent / "bash" / "swarmish_bg_runner.php"
+AGENTISH_BG_RUNNER = PROJECT_ROOT.parent / "bash" / "agentish_bg_runner.php"
+SUPERFISH_BG_RUNNER = PROJECT_ROOT.parent / "bash" / "superfish_bg_runner.php"
+ASYNC_AI_BG_RUNNER = PROJECT_ROOT.parent / "bash" / "async_ai_bg_runner.php"
 
 # Ensure the PHP runner exists
 if not PHP_RUNNER.exists():
@@ -45,7 +54,7 @@ def run_agent_bg(req: AgentBgRequest, background_tasks: BackgroundTasks):
                 ["php", str(AGENT_BG_RUNNER), req.module, req.session_id, str(req.user_id)],
                 capture_output=True,
                 text=True,
-                timeout=1800
+                timeout=3600
             )
             logger.info(f"Finished agent_bg for {req.module} (Exit Code: {result.returncode})")
             if result.returncode != 0:
@@ -53,7 +62,7 @@ def run_agent_bg(req: AgentBgRequest, background_tasks: BackgroundTasks):
             if result.stdout:
                 logger.debug(f"agent_bg stdout: {result.stdout}")
         except subprocess.TimeoutExpired:
-            logger.error(f"agent_bg timed out after 1800s for {req.module}")
+            logger.error(f"agent_bg timed out after 3600s for {req.module}")
         except Exception as e:
             logger.error(f"Exception in _run_task for agent_bg: {e}")
 
@@ -118,7 +127,7 @@ def run_chatty_bg(req: ChattyBgRequest, background_tasks: BackgroundTasks):
                 ["php", str(CHATTY_BG_RUNNER), req.session_id, str(req.user_id)],
                 capture_output=True,
                 text=True,
-                timeout=1800 # 30 Minute strict limit
+                timeout=3600 # 30 Minute strict limit
             )
             
             logger.info(f"Finished chatty_bg for session {req.session_id} (Exit Code: {result.returncode})")
@@ -130,7 +139,7 @@ def run_chatty_bg(req: ChattyBgRequest, background_tasks: BackgroundTasks):
                 logger.debug(f"chatty_bg stdout: {result.stdout}")
                 
         except subprocess.TimeoutExpired:
-            logger.error(f"chatty_bg timed out after 1800s for session {req.session_id}")
+            logger.error(f"chatty_bg timed out after 3600s for session {req.session_id}")
         except Exception as e:
             logger.error(f"Exception in _run_task for chatty_bg: {e}")
 
@@ -141,6 +150,323 @@ def run_chatty_bg(req: ChattyBgRequest, background_tasks: BackgroundTasks):
     # Pass entirely to background to instantly unlock the PHP interface
     background_tasks.add_task(_run_task)
     return {"status": "queued", "session_id": req.session_id}
+
+
+# =============================================================================
+# WRISH BACKGROUND TASK (DECOUPLED 30 MIN PROCESSOR)
+# =============================================================================
+
+class WrishBgRequest(BaseModel):
+    session_id: str
+    user_id: int
+
+def _reset_wrish_session(session_id: str, user_id: int):
+    try:
+        conn = get_db_connection()
+        if conn:
+            cursor = conn.cursor()
+            cursor.execute(
+                "UPDATE wrish_chat_sessions SET is_generating = 0 WHERE session_id = %s AND user_id = %s",
+                (session_id, user_id)
+            )
+            cursor.close()
+            logger.info(f"Reset is_generating lock for session {session_id}")
+    except Exception as e:
+        logger.error(f"Failed to reset is_generating for wrish session {session_id}: {e}")
+
+@router.post("/wrish_bg")
+def run_wrish_bg(req: WrishBgRequest, background_tasks: BackgroundTasks):
+    def _run_task():
+        try:
+            logger.info(f"Starting wrish_bg for session {req.session_id} (user {req.user_id})")
+            result = subprocess.run(
+                ["php", str(WRISH_BG_RUNNER), req.session_id, str(req.user_id)],
+                capture_output=True,
+                text=True,
+                timeout=3600 # 30 Minute strict limit
+            )
+            
+            logger.info(f"Finished wrish_bg for session {req.session_id} (Exit Code: {result.returncode})")
+            
+            if result.returncode != 0:
+                logger.error(f"wrish_bg stderr: {result.stderr}")
+                _reset_wrish_session(req.session_id, req.user_id)
+                
+            if result.stdout:
+                logger.debug(f"wrish_bg stdout: {result.stdout}")
+                
+        except subprocess.TimeoutExpired:
+            logger.error(f"wrish_bg timed out after 3600s for session {req.session_id}")
+            _reset_wrish_session(req.session_id, req.user_id)
+        except Exception as e:
+            logger.error(f"Exception in _run_task for wrish_bg: {e}")
+            _reset_wrish_session(req.session_id, req.user_id)
+
+    if not WRISH_BG_RUNNER.exists():
+        logger.error(f"wrish_bg_runner.php not found at {WRISH_BG_RUNNER}")
+        _reset_wrish_session(req.session_id, req.user_id)
+        raise HTTPException(status_code=500, detail="wrish_bg_runner.php not found")
+
+    # Pass entirely to background to instantly unlock the PHP interface
+    background_tasks.add_task(_run_task)
+    return {"status": "queued", "session_id": req.session_id}
+
+
+
+# =============================================================================
+# SPLASH BACKGROUND TASK (DECOUPLED 30 MIN PROCESSOR)
+# =============================================================================
+
+class SplashBgRequest(BaseModel):
+    run_id: int
+    user_id: int
+
+@router.post("/splash_bg")
+def run_splash_bg(req: SplashBgRequest, background_tasks: BackgroundTasks):
+    def _run_task():
+        try:
+            logger.info(f"Starting splash_bg for run {req.run_id} (user {req.user_id})")
+            result = subprocess.run(
+                ["php", str(SPLASH_BG_RUNNER), str(req.run_id), str(req.user_id)],
+                capture_output=True,
+                text=True,
+                timeout=3600 # 30 Minute strict limit
+            )
+            
+            logger.info(f"Finished splash_bg for run {req.run_id} (Exit Code: {result.returncode})")
+            
+            if result.returncode != 0:
+                logger.error(f"splash_bg stderr: {result.stderr}")
+                
+            if result.stdout:
+                logger.debug(f"splash_bg stdout: {result.stdout}")
+                
+        except subprocess.TimeoutExpired:
+            logger.error(f"splash_bg timed out after 3600s for run {req.run_id}")
+        except Exception as e:
+            logger.error(f"Exception in _run_task for splash_bg: {e}")
+
+    if not SPLASH_BG_RUNNER.exists():
+        logger.error(f"splash_bg_runner.php not found at {SPLASH_BG_RUNNER}")
+        raise HTTPException(status_code=500, detail="splash_bg_runner.php not found")
+
+    background_tasks.add_task(_run_task)
+    return {"status": "queued", "run_id": req.run_id}
+
+
+# =============================================================================
+# SPLASHU BACKGROUND TASK (INTERACTIVE WRITERS ROOM)
+# =============================================================================
+
+class SplashuBgRequest(BaseModel):
+    session_id: str
+    user_id: int
+
+@router.post("/splashu_bg")
+def run_splashu_bg(req: SplashuBgRequest, background_tasks: BackgroundTasks):
+    def _run_task():
+        try:
+            logger.info(f"Starting splashu_bg for session {req.session_id} (user {req.user_id})")
+            result = subprocess.run(
+                ["php", str(SPLASHU_BG_RUNNER), req.session_id, str(req.user_id)],
+                capture_output=True,
+                text=True,
+                timeout=3600 # 30 Minute strict limit
+            )
+            
+            logger.info(f"Finished splashu_bg for session {req.session_id} (Exit Code: {result.returncode})")
+            
+            if result.returncode != 0:
+                logger.error(f"splashu_bg stderr: {result.stderr}")
+                
+            if result.stdout:
+                logger.debug(f"splashu_bg stdout: {result.stdout}")
+                
+        except subprocess.TimeoutExpired:
+            logger.error(f"splashu_bg timed out after 3600s for session {req.session_id}")
+        except Exception as e:
+            logger.error(f"Exception in _run_task for splashu_bg: {e}")
+
+    if not SPLASHU_BG_RUNNER.exists():
+        logger.error(f"splashu_bg_runner.php not found at {SPLASHU_BG_RUNNER}")
+        raise HTTPException(status_code=500, detail="splashu_bg_runner.php not found")
+
+    background_tasks.add_task(_run_task)
+    return {"status": "queued", "session_id": req.session_id}
+
+
+
+
+
+# =============================================================================
+# SWARMISH BACKGROUND TASK (PARALLEL COORDINATOR & ITEM WORKER)
+# =============================================================================
+
+class SwarmishBgRequest(BaseModel):
+    run_id: int
+    user_id: int
+    item_id: Optional[int] = None
+
+@router.post("/swarmish_bg")
+def run_swarmish_bg(req: SwarmishBgRequest, background_tasks: BackgroundTasks):
+    def _run_task():
+        try:
+            target_desc = f"run {req.run_id}" + (f", item {req.item_id}" if req.item_id else "")
+            logger.info(f"Starting swarmish_bg for {target_desc} (user {req.user_id})")
+            cmd = ["php", str(SWARMISH_BG_RUNNER), str(req.run_id), str(req.user_id)]
+            if req.item_id is not None and req.item_id > 0:
+                cmd.append(str(req.item_id))
+            result = subprocess.run(
+                cmd,
+                capture_output=True,
+                text=True,
+                timeout=3600
+            )
+            logger.info(f"Finished swarmish_bg for {target_desc} (Exit Code: {result.returncode})")
+            if result.returncode != 0:
+                logger.error(f"swarmish_bg stderr: {result.stderr}")
+            if result.stdout:
+                logger.debug(f"swarmish_bg stdout: {result.stdout}")
+        except subprocess.TimeoutExpired:
+            logger.error(f"swarmish_bg timed out after 3600s for run {req.run_id}")
+        except Exception as e:
+            logger.error(f"Exception in _run_task for swarmish_bg: {e}")
+
+    if not SWARMISH_BG_RUNNER.exists():
+        logger.error(f"swarmish_bg_runner.php not found at {SWARMISH_BG_RUNNER}")
+        raise HTTPException(status_code=500, detail="swarmish_bg_runner.php not found")
+
+    background_tasks.add_task(_run_task)
+    return {"status": "queued", "run_id": req.run_id, "item_id": req.item_id}
+
+
+# =============================================================================
+# AGENTISH BACKGROUND TASK (BOUNDED AGENT WORKER)
+# =============================================================================
+
+class AgentishBgRequest(BaseModel):
+    run_id: int
+    user_id: int
+
+@router.post("/agentish_bg")
+def run_agentish_bg(req: AgentishBgRequest, background_tasks: BackgroundTasks):
+    def _run_task():
+        try:
+            logger.info(f"Starting agentish_bg for run {req.run_id} (user {req.user_id})")
+            result = subprocess.run(
+                ["php", str(AGENTISH_BG_RUNNER), str(req.run_id), str(req.user_id)],
+                capture_output=True,
+                text=True,
+                timeout=3600
+            )
+            logger.info(f"Finished agentish_bg for run {req.run_id} (Exit Code: {result.returncode})")
+            if result.returncode != 0:
+                logger.error(f"agentish_bg stderr: {result.stderr}")
+            if result.stdout:
+                logger.debug(f"agentish_bg stdout: {result.stdout}")
+        except subprocess.TimeoutExpired:
+            logger.error(f"agentish_bg timed out after 3600s for run {req.run_id}")
+        except Exception as e:
+            logger.error(f"Exception in _run_task for agentish_bg: {e}")
+
+    if not AGENTISH_BG_RUNNER.exists():
+        logger.error(f"agentish_bg_runner.php not found at {AGENTISH_BG_RUNNER}")
+        raise HTTPException(status_code=500, detail="agentish_bg_runner.php not found")
+
+    background_tasks.add_task(_run_task)
+    return {"status": "queued", "run_id": req.run_id}
+
+
+
+# =============================================================================
+# SUPERFISH BACKGROUND TASK (SUPERVISOR RESCUE & QA AGENT)
+# =============================================================================
+
+class SuperfishBgRequest(BaseModel):
+    incident_id: int
+    user_id: int
+
+@router.post("/superfish_bg")
+def run_superfish_bg(req: SuperfishBgRequest, background_tasks: BackgroundTasks):
+    def _run_task():
+        try:
+            logger.info(f"Starting superfish_bg for incident {req.incident_id} (user {req.user_id})")
+            result = subprocess.run(
+                ["php", str(SUPERFISH_BG_RUNNER), str(req.incident_id), str(req.user_id)],
+                capture_output=True,
+                text=True,
+                timeout=3600
+            )
+            logger.info(f"Finished superfish_bg for incident {req.incident_id} (Exit Code: {result.returncode})")
+            if result.returncode != 0:
+                logger.error(f"superfish_bg stderr: {result.stderr}")
+            if result.stdout:
+                logger.debug(f"superfish_bg stdout: {result.stdout}")
+        except subprocess.TimeoutExpired:
+            logger.error(f"superfish_bg timed out after 3600s for incident {req.incident_id}")
+        except Exception as e:
+            logger.error(f"Exception in _run_task for superfish_bg: {e}")
+
+    if not SUPERFISH_BG_RUNNER.exists():
+        logger.error(f"superfish_bg_runner.php not found at {SUPERFISH_BG_RUNNER}")
+        raise HTTPException(status_code=500, detail="superfish_bg_runner.php not found")
+
+    background_tasks.add_task(_run_task)
+    return {"status": "queued", "incident_id": req.incident_id}
+
+
+# =============================================================================
+# ASYNC AI GENERAL BACKGROUND TASK (CONTINUITY REPAIR, ETC.)
+# =============================================================================
+
+class AsyncAiBgRequest(BaseModel):
+    job_id: int
+    user_id: int
+
+def _fail_async_ai_job(job_id: int, user_id: int, err: str):
+    try:
+        conn = get_db_connection()
+        if conn:
+            cursor = conn.cursor()
+            cursor.execute(
+                "UPDATE async_ai_jobs SET status = 'failed', error_text = %s, finished_at = NOW() WHERE id = %s AND user_id = %s AND status IN ('pending', 'running')",
+                (err[:2000], job_id, user_id)
+            )
+            cursor.close()
+    except Exception as e:
+        logger.error(f"Failed to mark async_ai_job {job_id} failed: {e}")
+
+@router.post("/async_ai_bg")
+def run_async_ai_bg(req: AsyncAiBgRequest, background_tasks: BackgroundTasks):
+    def _run_task():
+        try:
+            logger.info(f"Starting async_ai_bg for job {req.job_id} (user {req.user_id})")
+            result = subprocess.run(
+                ["php", str(ASYNC_AI_BG_RUNNER), str(req.job_id), str(req.user_id)],
+                capture_output=True,
+                text=True,
+                timeout=3600
+            )
+            logger.info(f"Finished async_ai_bg for job {req.job_id} (Exit Code: {result.returncode})")
+            if result.returncode != 0:
+                logger.error(f"async_ai_bg stderr: {result.stderr}")
+                _fail_async_ai_job(req.job_id, req.user_id, result.stderr or f"Worker exited with code {result.returncode}")
+            if result.stdout:
+                logger.debug(f"async_ai_bg stdout: {result.stdout}")
+        except subprocess.TimeoutExpired:
+            logger.error(f"async_ai_bg timed out after 3600s for job {req.job_id}")
+            _fail_async_ai_job(req.job_id, req.user_id, "Async AI worker timed out after 3600s")
+        except Exception as e:
+            logger.error(f"Exception in _run_task for async_ai_bg: {e}")
+            _fail_async_ai_job(req.job_id, req.user_id, str(e))
+
+    if not ASYNC_AI_BG_RUNNER.exists():
+        logger.error(f"async_ai_bg_runner.php not found at {ASYNC_AI_BG_RUNNER}")
+        _fail_async_ai_job(req.job_id, req.user_id, "async_ai_bg_runner.php not found")
+        raise HTTPException(status_code=500, detail="async_ai_bg_runner.php not found")
+
+    background_tasks.add_task(_run_task)
+    return {"status": "queued", "job_id": req.job_id}
 
 
 # =============================================================================
@@ -389,7 +715,7 @@ def pipe_with_context(req: AIPromptRequest):
     echo "context" | curl -X POST .../aiprovider/pipe -d '{"prompt":"analyze this"}'
     
     Note: In HTTP context, the "piped" content should be in the prompt itself.
-    For true piping behavior, use the bash script wrapper.
+    For true piping behavior, use the bash wrapper script.
     """
     try:
         args = ["--model", req.model]

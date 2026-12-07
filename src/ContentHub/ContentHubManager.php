@@ -17,7 +17,10 @@ class ContentHubManager
     public function __construct(\PDO $pdo)
     {
         $this->pdo = $pdo;
-        // Ensure magazine_highlight is in post_type enum seamlessly without inflating
+        // Ensure is_paused exists on cinemagic_series & magazine_highlight is in post_type enum
+        try {
+            $this->pdo->exec("ALTER TABLE cinemagic_series ADD COLUMN IF NOT EXISTS `is_paused` TINYINT(1) NOT NULL DEFAULT 0");
+        } catch (\Exception $e) {}
         try {
             $this->pdo->exec("ALTER TABLE content_hub_posts MODIFY COLUMN post_type ENUM('image_grid','image_swiper','video_playlist','youtube_playlist','url_reference','story','reel','thread','scrollmagic_gallery','cinematic_story','anime_gallery','narrative_gallery','spatial_viewer','magazine_highlight') NOT NULL DEFAULT 'image_grid'");
         } catch (\Exception $e) {}
@@ -379,7 +382,7 @@ public function exportGridHtml(bool $isPreview = false): string {
             $prefix = $p['asset_url_prefix'] ?? '';
             $item   = [
                 'title'   => $p['title'],
-                'preview' => $this->applyUrlPrefix($p['preview_image_url'], $prefix, true),
+                'preview' => $this->applyUrlPrefix($p['preview_image_url'], $prefix, !$isPreview),
                 'type'    => $p['post_type'],
             ];
             if ($p['post_type'] === 'url_reference') {
@@ -390,7 +393,7 @@ public function exportGridHtml(bool $isPreview = false): string {
             } else {
                 $item['file'] = $isPreview
                     ? 'api.php?action=preview_post&id=' . $p['id']
-                    : 'posts/' . $p['slug'] . '.html';
+                    : 'content_hub/posts/' . $p['slug'] . '.html';
             }
             $gridData[] = $item;
         }
@@ -448,14 +451,15 @@ HTML;
                 $seqId = (int)($media['sequence_id'] ?? 0);
                 $seriesId = (int)($media['series_id'] ?? 0);
 
-                // Fetch series title and LIVE prefix to construct the exact slug and base URL
+                // Fetch series title, LIVE prefix, and pause state
                 $seriesTitle = '';
                 $liveSeriesPrefix = '';
                 if ($seriesId) {
-                    $stStmt = $this->pdo->prepare("SELECT title, asset_url_prefix FROM cinemagic_series WHERE id = ?");
+                    $stStmt = $this->pdo->prepare("SELECT title, asset_url_prefix, is_paused FROM cinemagic_series WHERE id = ?");
                     $stStmt->execute([$seriesId]);
                     $sRow = $stStmt->fetch(\PDO::FETCH_ASSOC);
                     if ($sRow) {
+                        if (!empty($sRow['is_paused'])) continue;
                         $seriesTitle = $sRow['title'];
                         $liveSeriesPrefix = $sRow['asset_url_prefix'] ?? '';
                     }
@@ -468,10 +472,9 @@ HTML;
                 // Prioritize the live series prefix over the static one stored in the highlight post
                 $assetPrefix = ($liveSeriesPrefix !== '') ? $liveSeriesPrefix : ($hl['asset_url_prefix'] ?? '');
                 
-                // REVERTED HREF: Point to the flat HTML structure
                 $href = $isPreview
                     ? '../cinemagic_hub/api.php?action=preview_episode&series_id=' . $seriesId . '&seq_id=' . $seqId . '&lang=' . $langCode
-                    : 'ep_' . $seqId . $suffix . '.html';
+                    : 'cinemagic_hub/' . $seriesSlug . '/ep_' . $seqId . $suffix . '.html';
 
                 // CORRECTED COVER: Properly handle Absolute URLs, Prefixes, and structural ../ relative paths
                 if ($cover) {
@@ -483,7 +486,7 @@ HTML;
                         if ($assetPrefix !== '') {
                             $cover = rtrim($assetPrefix, '/') . '/' . $repoAssetPath . '/' . basename($cover);
                         } else {
-                            $cover = '../' . $repoAssetPath . '/' . basename($cover);
+                            $cover = $repoAssetPath . '/' . basename($cover);
                         }
                     }
                     $cover = htmlspecialchars($cover);
@@ -508,7 +511,7 @@ HTML;
             }
 
             // 2. REGULAR SERIES
-            $seriesStmt = $this->pdo->prepare("SELECT * FROM cinemagic_series WHERE status = 'published' ORDER BY sort_order DESC, id DESC");
+            $seriesStmt = $this->pdo->prepare("SELECT * FROM cinemagic_series WHERE status = 'published' AND is_paused = 0 ORDER BY sort_order DESC, id DESC");
             $seriesStmt->execute();
             $seriesList = $seriesStmt->fetchAll(\PDO::FETCH_ASSOC);
 
@@ -531,7 +534,7 @@ HTML;
                         if ($urlPrefix !== '') {
                             $cover = rtrim($urlPrefix, '/') . '/' . $repoAssetPath . '/' . basename($cover);
                         } else {
-                            $cover = '../' . $repoAssetPath . '/' . basename($cover);
+                            $cover = $repoAssetPath . '/' . basename($cover);
                         }
                     }
                     $cover = htmlspecialchars($cover);
@@ -587,10 +590,9 @@ HTML;
                 
                 $suffix = $langCode === 'en' ? '' : '_' . $langCode;
                 
-                // REVERTED HREF: Point to the flat HTML structure
                 $href = $isPreview
                     ? '../cinemagic_hub/api.php?action=preview_series&id=' . $sid . '&lang=' . $langCode
-                    : $scriptName . $suffix . '.html';
+                    : 'cinemagic_hub/' . $seriesSlug . '/' . $scriptName . $suffix . '.html';
 
                 if ($cover) {
                     $thumbHtml = '<img class="mag-card-cover" src="' . $cover . '" alt="' . $title . '" loading="lazy">';
@@ -742,7 +744,7 @@ HTML;
         $zip = new \ZipArchive();
         if ($zip->open($zipName, \ZipArchive::CREATE | \ZipArchive::OVERWRITE) !== true) return null;
         
-        $zip->addFromString('content_hub/index.html', $this->exportGridHtml(false));
+        $zip->addFromString('index.html', $this->exportGridHtml(false));
         
         foreach ($posts as $post) {
             if ($post['post_type'] === 'magazine_highlight') {
@@ -794,11 +796,39 @@ HTML;
         return $zipName;
     }
 
-    public function rolloutPost(int $id, string $publicPathAbs): array
+    public function rolloutGridOnly(string $publicPathAbs): array
     {
-        $post = $this->getPostById($id);
-        if (!$post) {
-            return ['success' => false, 'error' => 'Post not found'];
+        $targetRepo = getenv('GITPAGES_REPO_PATH') ?: '/data/data/com.termux/files/home/www/gitpages/sg_showcase_01';
+        if (!is_dir($targetRepo)) {
+            return ['success' => false, 'error' => 'Git pages repository not found at: ' . $targetRepo];
+        }
+
+        $gridHtml = $this->exportGridHtml(false);
+        file_put_contents(rtrim($targetRepo, '/') . '/index.html', $gridHtml);
+
+        // Ensure published magazine_highlight cover images are present where exportGridHtml() expects them
+        try {
+            $hlStmt = $this->pdo->prepare("SELECT * FROM content_hub_posts WHERE post_type = 'magazine_highlight' AND status = 'published' ORDER BY sort_order DESC, scheduled_at DESC, created_at DESC LIMIT 5");
+            $hlStmt->execute();
+            foreach ($hlStmt->fetchAll(\PDO::FETCH_ASSOC) as $hl) {
+                $this->copyHighlightCoverToRepo($hl, $targetRepo, $publicPathAbs);
+            }
+        } catch (\Throwable $e) {}
+
+        $this->enqueueGitHubSyncJob(
+            $targetRepo,
+            'Rollout root index.html',
+            'GitHub Rollout: /index.html'
+        );
+
+        return ['success' => true];
+    }
+
+    public function rolloutPostsBatch(array $ids, string $publicPathAbs): array
+    {
+        $cleanIds = array_values(array_unique(array_filter(array_map('intval', $ids), fn($v) => $v > 0)));
+        if (empty($cleanIds)) {
+            return ['success' => false, 'error' => 'No posts selected'];
         }
 
         $targetRepo = getenv('GITPAGES_REPO_PATH') ?: '/data/data/com.termux/files/home/www/gitpages/sg_showcase_01';
@@ -806,99 +836,130 @@ HTML;
             return ['success' => false, 'error' => 'Git pages repository not found at: ' . $targetRepo];
         }
 
-        // Setup the content_hub directory wrapper to match exact URL structures
-        $contentHubDir = rtrim($targetRepo, '/') . '/content_hub';
-        if (!is_dir($contentHubDir)) {
-            @mkdir($contentHubDir, 0777, true);
+        $gridHtml = $this->exportGridHtml(false);
+        file_put_contents(rtrim($targetRepo, '/') . '/index.html', $gridHtml);
+
+        $rolledTitles = [];
+        foreach ($cleanIds as $pid) {
+            $post = $this->getPostById($pid);
+            if (!$post) continue;
+            $this->writePostToRepo($post, $targetRepo, $publicPathAbs);
+            $rolledTitles[] = $post['title'];
         }
 
-        // 1. Export the Grid HTML inside content_hub
-        $gridHtml = $this->exportGridHtml(false);
-        file_put_contents($contentHubDir . '/index.html', $gridHtml);
+        if (empty($rolledTitles)) {
+            return ['success' => false, 'error' => 'None of the selected posts were found'];
+        }
+
+        $count = count($rolledTitles);
+        $commitMsg = $count === 1
+            ? 'Rollout post: ' . $rolledTitles[0]
+            : "Content Hub Rollout ({$count} posts)";
+        $label = $count === 1
+            ? 'GitHub Rollout: ' . $rolledTitles[0]
+            : "GitHub Batch Rollout ({$count} posts)";
+
+        $this->enqueueGitHubSyncJob($targetRepo, $commitMsg, $label);
+
+        return ['success' => true, 'count' => $count];
+    }
+
+    public function rolloutPost(int $id, string $publicPathAbs): array
+    {
+        $post = $this->getPostById($id);
+        if (!$post) {
+            return ['success' => false, 'error' => 'Post not found'];
+        }
+        return $this->rolloutPostsBatch([$id], $publicPathAbs);
+    }
+
+    private function writePostToRepo(array $post, string $targetRepo, string $publicPathAbs): void
+    {
+        $id = (int)$post['id'];
 
         if ($post['post_type'] === 'magazine_highlight') {
-            // Bundle simply the highlight image for the grid index logic
-            if (!empty($post['preview_image_url'])) {
-                $file = ltrim($post['preview_image_url'], '/');
-                if (!preg_match('/^https?:\/\//i', $file)) {
-                    $absPath = rtrim($publicPathAbs, '/') . '/' . $file;
-                    $destAbs = rtrim($targetRepo, '/') . '/' . $file;
-                    if (file_exists($absPath)) {
-                        @mkdir(dirname($destAbs), 0777, true);
-                        @copy($absPath, $destAbs);
-                    }
-                }
-            }
-        } else {
-            // 2. Export the Post HTML (applying the defined prefix)
-            $postsDir = $contentHubDir . '/posts';
-            if (!is_dir($postsDir)) {
-                @mkdir($postsDir, 0777, true);
-            }
-            $postHtml = $this->renderPostHtml($post, true, $post['asset_url_prefix'] ?? '', true);
-            file_put_contents($postsDir . '/' . $post['slug'] . '.html', $postHtml);
-
-            // 3. For cinematic_story also write the sidecar data JS into the assets sub-folder
-            if ($post['post_type'] === 'cinematic_story') {
-                $assetsDirAbs = $postsDir . '/post' . $id;
-                if (!is_dir($assetsDirAbs)) {
-                    @mkdir($assetsDirAbs, 0777, true);
-                }
-                $storyData = $this->buildCinematicStoryData($post, $post['asset_url_prefix'] ?? '');
-                $jsContent = 'var storyboardData = ' . json_encode($storyData, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . ';' . "\n";
-                file_put_contents($assetsDirAbs . '/data_' . $id . '.js', $jsContent);
-            }
-
-            // 3b. For anime_gallery also write the sidecar data JS into the assets sub-folder
-            if ($post['post_type'] === 'anime_gallery') {
-                $assetsDirAbs = $postsDir . '/post' . $id;
-                if (!is_dir($assetsDirAbs)) {
-                    @mkdir($assetsDirAbs, 0777, true);
-                }
-                [$locations, $videos] = $this->buildAnimeGalleryData($post, $post['asset_url_prefix'] ?? '');
-                $jsContent  = 'window.LOCATIONS = ' . json_encode($locations, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . ';' . "\n";
-                $jsContent .= 'window.VIDEOS = '    . json_encode($videos,    JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . ';' . "\n";
-                file_put_contents($assetsDirAbs . '/data_' . $id . '.js', $jsContent);
-            }
-
-            // 3c. For narrative_gallery also write the sidecar data JS into the assets sub-folder
-            if ($post['post_type'] === 'narrative_gallery') {
-                $assetsDirAbs = $postsDir . '/post' . $id;
-                if (!is_dir($assetsDirAbs)) {
-                    @mkdir($assetsDirAbs, 0777, true);
-                }
-                $seqData   = $this->buildNarrativeGalleryData($post, $post['asset_url_prefix'] ?? '');
-                $jsContent  = 'const sequenceData = '  . json_encode($seqData, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . ';' . "\n";
-                $jsContent .= 'const rawExportData = {};' . "\n";
-                file_put_contents($assetsDirAbs . '/data_' . $id . '.js', $jsContent);
-            }
-
-            // 3d. For spatial_viewer also write the sidecar data JS into the assets sub-folder
-            if ($post['post_type'] === 'spatial_viewer') {
-                $assetsDirAbs = $postsDir . '/post' . $id;
-                if (!is_dir($assetsDirAbs)) {
-                    @mkdir($assetsDirAbs, 0777, true);
-                }
-                $spatialData = $this->buildSpatialViewerData($post, $post['asset_url_prefix'] ?? '');
-                $jsContent = 'const seqData = ' . json_encode($spatialData, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . ';' . "\n";
-                file_put_contents($assetsDirAbs . '/data_' . $id . '.js', $jsContent);
-            }
-
-            // 4. Copy Post Assets relative to local repo mirroring the content_hub/posts structure dynamically
-            $sourceAssetsDir = rtrim($publicPathAbs, '/') . '/content_hub/posts/post' . $id;
-            $targetAssetsDir = $postsDir . '/post' . $id;
-
-            if (is_dir($sourceAssetsDir)) {
-                $this->recursiveCopy($sourceAssetsDir, $targetAssetsDir);
-            }
+            $this->copyHighlightCoverToRepo($post, $targetRepo, $publicPathAbs);
+            return;
         }
 
-        // 5. Enqueue GitHub Sync job
+        $postsDir = rtrim($targetRepo, '/') . '/content_hub/posts';
+        if (!is_dir($postsDir)) {
+            @mkdir($postsDir, 0777, true);
+        }
+
+        $postHtml = $this->renderPostHtml($post, true, $post['asset_url_prefix'] ?? '', true);
+        file_put_contents($postsDir . '/' . $post['slug'] . '.html', $postHtml);
+
+        $prefix = $post['asset_url_prefix'] ?? '';
+        $assetsDirAbs = $postsDir . '/post' . $id;
+
+        if ($post['post_type'] === 'cinematic_story') {
+            if (!is_dir($assetsDirAbs)) @mkdir($assetsDirAbs, 0777, true);
+            $storyData = $this->buildCinematicStoryData($post, $prefix, true);
+            $jsContent = 'var storyboardData = ' . json_encode($storyData, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . ';' . "\n";
+            file_put_contents($assetsDirAbs . '/data_' . $id . '.js', $jsContent);
+        } elseif ($post['post_type'] === 'anime_gallery') {
+            if (!is_dir($assetsDirAbs)) @mkdir($assetsDirAbs, 0777, true);
+            [$locations, $videos] = $this->buildAnimeGalleryData($post, $prefix, true);
+            $jsContent  = 'window.LOCATIONS = ' . json_encode($locations, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . ';' . "\n";
+            $jsContent .= 'window.VIDEOS = '    . json_encode($videos,    JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . ';' . "\n";
+            file_put_contents($assetsDirAbs . '/data_' . $id . '.js', $jsContent);
+        } elseif ($post['post_type'] === 'narrative_gallery') {
+            if (!is_dir($assetsDirAbs)) @mkdir($assetsDirAbs, 0777, true);
+            $seqData   = $this->buildNarrativeGalleryData($post, $prefix, true);
+            $jsContent  = 'const sequenceData = '  . json_encode($seqData, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . ';' . "\n";
+            $jsContent .= 'const rawExportData = {};' . "\n";
+            file_put_contents($assetsDirAbs . '/data_' . $id . '.js', $jsContent);
+        } elseif ($post['post_type'] === 'spatial_viewer') {
+            if (!is_dir($assetsDirAbs)) @mkdir($assetsDirAbs, 0777, true);
+            $spatialData = $this->buildSpatialViewerData($post, $prefix, true);
+            $jsContent = 'const seqData = ' . json_encode($spatialData, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . ';' . "\n";
+            file_put_contents($assetsDirAbs . '/data_' . $id . '.js', $jsContent);
+        }
+
+        $sourceAssetsDir = rtrim($publicPathAbs, '/') . '/content_hub/posts/post' . $id;
+        $targetAssetsDir = $postsDir . '/post' . $id;
+        if (is_dir($sourceAssetsDir)) {
+            $this->recursiveCopy($sourceAssetsDir, $targetAssetsDir);
+        }
+    }
+
+    private function copyHighlightCoverToRepo(array $post, string $targetRepo, string $publicPathAbs): void
+    {
+        if (empty($post['preview_image_url'])) return;
+        $file = ltrim($post['preview_image_url'], '/');
+        if (preg_match('/^https?:\/\//i', $file)) return;
+
+        $absPath = rtrim($publicPathAbs, '/') . '/' . $file;
+        if (!file_exists($absPath)) return;
+
+        $media = json_decode($post['media_items'] ?? '{}', true) ?: [];
+        $seriesId = (int)($media['series_id'] ?? 0);
+        $seriesTitle = '';
+        if ($seriesId) {
+            $stStmt = $this->pdo->prepare("SELECT title FROM cinemagic_series WHERE id = ?");
+            $stStmt->execute([$seriesId]);
+            $seriesTitle = (string)$stStmt->fetchColumn();
+        }
+        $seriesSlug = preg_replace('/[^a-z0-9]+/', '-', strtolower($seriesTitle)) ?: 'series_' . $seriesId;
+        if (trim((string)@shell_exec('git -C ' . escapeshellarg($targetRepo) . ' config --bool --get core.sparseCheckout 2>/dev/null')) === 'true') {
+            $rel = 'cinemagic_hub/' . $seriesSlug;
+            @exec('GIT_TERMINAL_PROMPT=0 git -C ' . escapeshellarg($targetRepo) . ' sparse-checkout add ' . escapeshellarg($rel) . ' 2>&1');
+        }
+        $destAbs = rtrim($targetRepo, '/') . '/cinemagic_hub/' . $seriesSlug . '/assets/' . basename($file);
+        if (!file_exists($destAbs) || filesize($destAbs) !== filesize($absPath) || filemtime($destAbs) < filemtime($absPath)) {
+            @mkdir(dirname($destAbs), 0777, true);
+            @copy($absPath, $destAbs);
+        }
+    }
+
+    private function enqueueGitHubSyncJob(string $targetRepo, string $commitMessage, string $label): void
+    {
         $payload = [
             'repo_path'       => $targetRepo,
             'branch_name'     => 'main',
             'remote_name'     => 'origin',
-            'commit_message'  => 'Rollout post: ' . $post['title'],
+            'commit_message'  => $commitMessage,
             'add_all'         => true,
             'commit'          => true,
             'push'            => true,
@@ -909,6 +970,8 @@ HTML;
             'force_push'      => false,
             'git_user_name'   => getenv('GIT_BOT_NAME') ?: 'Post Bot',
             'git_user_email'  => getenv('GIT_BOT_EMAIL') ?: 'post-bot@example.invalid',
+            'purge_after_push' => trim((string)@shell_exec('git -C ' . escapeshellarg($targetRepo) . ' config --bool --get core.sparseCheckout 2>/dev/null')) === 'true',
+            'sparse_keep'      => ['content_hub'],
         ];
 
         $stmt = $this->pdo->prepare("
@@ -916,11 +979,9 @@ HTML;
             VALUES ('github_sync', ?, 'pending', 50, ?, NOW(), NOW())
         ");
         $stmt->execute([
-            'GitHub Rollout: ' . $post['title'],
+            $label,
             json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)
         ]);
-
-        return ['success' => true];
     }
 
     private function recursiveCopy(string $src, string $dst): void
@@ -929,10 +990,14 @@ HTML;
         @mkdir($dst, 0777, true);
         while (($file = readdir($dir)) !== false) {
             if (($file != '.') && ($file != '..')) {
-                if (is_dir($src . '/' . $file)) {
-                    $this->recursiveCopy($src . '/' . $file, $dst . '/' . $file);
+                $srcPath = $src . '/' . $file;
+                $dstPath = $dst . '/' . $file;
+                if (is_dir($srcPath)) {
+                    $this->recursiveCopy($srcPath, $dstPath);
                 } else {
-                    copy($src . '/' . $file, $dst . '/' . $file);
+                    if (!file_exists($dstPath) || filesize($dstPath) !== filesize($srcPath) || filemtime($dstPath) < filemtime($srcPath)) {
+                        copy($srcPath, $dstPath);
+                    }
                 }
             }
         }
@@ -988,7 +1053,7 @@ HTML;
         }
         
         $template = file_get_contents($templatePath);
-        $backLink = $forStaticExport ? '../index.html' : './';
+        $backLink = $forStaticExport ? '../../index.html' : './';
         
         $media = json_decode($post['media_items'], true) ?: [];
         
@@ -1082,7 +1147,7 @@ HTML;
 
     // ── Cinematic Story: data assembly ────────────────────────────────────
 
-    public function buildCinematicStoryData(array $post, string $urlPrefix = ''): array
+    public function buildCinematicStoryData(array $post, string $urlPrefix = '', bool $makeLocalRelative = false): array
     {
         $mediaItems = json_decode($post['media_items'] ?? '[]', true) ?: [];
 
@@ -1152,10 +1217,7 @@ HTML;
             $frameId   = (int)($item['id'] ?? 0);
             $srcRaw    = $item['src'] ?? '';
 
-            $thumb = $srcRaw;
-            if (!empty($urlPrefix) && !preg_match('/^https?:\/\//i', $thumb)) {
-                $thumb = rtrim($urlPrefix, '/') . '/' . ltrim($thumb, '/');
-            }
+            $thumb = $this->resolvePostAssetUrl($srcRaw, $urlPrefix, $makeLocalRelative);
 
             $eType = $frameEntityMap[$frameId]['entity_type'] ?? '';
             $eId   = $frameEntityMap[$frameId]['entity_id']   ?? 0;
@@ -1210,7 +1272,7 @@ HTML;
 
 // ── Anime Gallery: data assembly ──────────────────────────────────────
 
-    public function buildAnimeGalleryData(array $post, string $urlPrefix = ''): array
+    public function buildAnimeGalleryData(array $post, string $urlPrefix = '', bool $makeLocalRelative = false): array
     {
         $mediaItems = json_decode($post['media_items'] ?? '[]', true) ?: [];
 
@@ -1280,13 +1342,8 @@ HTML;
             return $item['alt'] ?? ($item['name'] ?? $post['title']);
         };
 
-        $applyPrefix = function (?string $url) use ($urlPrefix): string {
-            if (!$url) return '';
-            if (preg_match('/^https?:\/\//i', $url)) return $url;
-            if (!empty($urlPrefix)) {
-                return rtrim($urlPrefix, '/') . '/' . ltrim($url, '/');
-            }
-            return $url;
+        $applyPrefix = function (?string $url) use ($urlPrefix, $makeLocalRelative): string {
+            return $this->resolvePostAssetUrl($url, $urlPrefix, $makeLocalRelative);
         };
 
         $locations = [];
@@ -1344,7 +1401,7 @@ HTML;
     
    // ── Narrative Gallery: data assembly ─────────────────────────────────
 
-    public function buildNarrativeGalleryData(array $post, string $urlPrefix = ''): array
+    public function buildNarrativeGalleryData(array $post, string $urlPrefix = '', bool $makeLocalRelative = false): array
     {
         $mediaItems = json_decode($post['media_items'] ?? '[]', true) ?: [];
 
@@ -1416,10 +1473,7 @@ HTML;
             $frameId = (int)($item['id'] ?? 0);
             $srcRaw  = $item['src'] ?? '';
 
-            $thumb = $srcRaw;
-            if (!empty($urlPrefix) && !preg_match('/^https?:\/\//i', $thumb)) {
-                $thumb = rtrim($urlPrefix, '/') . '/' . ltrim($thumb, '/');
-            }
+            $thumb = $this->resolvePostAssetUrl($srcRaw, $urlPrefix, $makeLocalRelative);
 
             $eType = $frameEntityMap[$frameId]['entity_type'] ?? '';
             $eId   = $frameEntityMap[$frameId]['entity_id']   ?? 0;
@@ -1475,7 +1529,7 @@ HTML;
     
     // ── Spatial Viewer: data assembly ─────────────────────────────────────
 
-    public function buildSpatialViewerData(array $post, string $urlPrefix = ''): array
+    public function buildSpatialViewerData(array $post, string $urlPrefix = '', bool $makeLocalRelative = false): array
     {
         $mediaItems = json_decode($post['media_items'] ?? '[]', true) ?: [];
 
@@ -1544,10 +1598,7 @@ HTML;
             $frameId = (int)($item['id'] ?? 0);
             $srcRaw  = $item['src'] ?? '';
 
-            $thumb = $srcRaw;
-            if (!empty($urlPrefix) && !preg_match('/^https?:\/\//i', $thumb)) {
-                $thumb = rtrim($urlPrefix, '/') . '/' . ltrim($thumb, '/');
-            }
+            $thumb = $this->resolvePostAssetUrl($srcRaw, $urlPrefix, $makeLocalRelative);
 
             $eType = $frameEntityMap[$frameId]['entity_type'] ?? '';
             $eId   = $frameEntityMap[$frameId]['entity_id']   ?? 0;
@@ -1594,6 +1645,26 @@ HTML;
         return '<script>const seqData = ' . $json . ';</script>';
     }
 
+    private function resolvePostAssetUrl(?string $url, string $urlPrefix = '', bool $makeLocalRelative = false): string
+    {
+        if (!$url) return '';
+        if (preg_match('/^https?:\/\//i', $url)) return $url;
+        if ($urlPrefix !== '') {
+            return rtrim($urlPrefix, '/') . '/' . ltrim($url, '/');
+        }
+        if ($makeLocalRelative) {
+            if (str_starts_with($url, '/content_hub/posts/')) {
+                return substr($url, 19);
+            } elseif (str_starts_with($url, 'content_hub/posts/')) {
+                return substr($url, 18);
+            } elseif (str_starts_with($url, '/')) {
+                return '../..' . $url;
+            }
+            return '../../' . $url;
+        }
+        return $url;
+    }
+
     private function applyUrlPrefix(?string $url, string $prefix, bool $makeRelativeForGrid = false): ?string {
         if (!$url) return $url;
         if (preg_match('/^https?:\/\//i', $url)) return $url;
@@ -1601,11 +1672,7 @@ HTML;
             return rtrim($prefix, '/') . '/' . ltrim($url, '/');
         }
         if ($makeRelativeForGrid) {
-            if (str_starts_with($url, '/content_hub/')) {
-                return substr($url, 13);
-            } else if (str_starts_with($url, '/')) {
-                return '..' . $url;
-            }
+            return ltrim($url, '/');
         }
         return $url;
     }

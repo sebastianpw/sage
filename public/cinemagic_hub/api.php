@@ -15,7 +15,7 @@ $spw = \App\Core\SpwBase::getInstance();
 $publicPathAbs = $spw->getPublicPath();
 
 $action = $_POST['action'] ?? ($_GET['action'] ?? '');
-$previewActions = ['preview_series', 'preview_episode', 'preview_coverflow', 'serve_image', 'download_local_sitemap_json', 'download_global_sitemap_xml', 'download_pdf'];
+$previewActions = ['preview_series', 'preview_episode', 'preview_coverflow', 'serve_image', 'download_local_sitemap_json', 'download_global_sitemap_xml', 'download_pdf', 'rollout_series_stream', 'rollout_all_published_stream'];
 
 if ($action !== 'export_series_zip' && !in_array($action, $previewActions)) {
     header('Content-Type: application/json');
@@ -69,10 +69,14 @@ try {
         }
         $abs = $publicPathAbs . '/' . $relPath;
         $ext = strtolower(pathinfo($abs, PATHINFO_EXTENSION));
-        if (!file_exists($abs) || !in_array($ext, ['pdf', 'zip'])) { 
+        if (!file_exists($abs) || !in_array($ext, ['pdf', 'zip', 'mp4'])) { 
             http_response_code(404); die('Not found'); 
         }
-        $mime = ($ext === 'zip') ? 'application/zip' : 'application/pdf';
+        
+        if ($ext === 'zip') $mime = 'application/zip';
+        elseif ($ext === 'mp4') $mime = 'video/mp4';
+        else $mime = 'application/pdf';
+
         header('Content-Type: ' . $mime);
         header('Content-Disposition: attachment; filename="' . basename($abs) . '"');
         header('Content-Length: ' . filesize($abs));
@@ -182,6 +186,27 @@ try {
         case 'get_published_magazines_for_local':
             echo json_encode($hub->getPublishedMagazinesForLocal());
             break;
+
+        case 'get_draft_magazines_for_local':
+            echo json_encode($hub->getMagazinesByStatusForLocal('draft'));
+            break;
+
+        case 'set_series_status':
+            echo json_encode($hub->setSeriesStatus((int)($_POST['id'] ?? 0), $_POST['status'] ?? ''));
+            break;
+
+        case 'set_series_paused':
+            echo json_encode($hub->setSeriesPaused((int)($_POST['id'] ?? 0), (int)($_POST['is_paused'] ?? 0)));
+            break;
+
+        case 'reorder_series':
+            $rawIds = $_POST['ids'] ?? '[]';
+            $ids = json_decode($rawIds, true);
+            if (!is_array($ids)) {
+                $ids = array_filter(array_map('intval', explode(',', (string)$rawIds)));
+            }
+            echo json_encode($hub->reorderSeries($ids));
+            break;
             
         case 'get_series_list':
             echo json_encode($hub->getSeriesList());
@@ -210,8 +235,6 @@ try {
         case 'remove_season':
             echo json_encode($hub->removeSeason((int)$_POST['series_id'], (int)$_POST['cinemagic_id']));
             break;
-
-        // ── Series Seasons layer ──────────────────────────────────────────────────
 
         case 'get_series_seasons':
             echo json_encode($hub->getSeriesSeasons((int)$_POST['series_id']));
@@ -243,8 +266,6 @@ try {
         case 'save_cinemagic_cover':
             echo json_encode($hub->saveCinemagicCover((int)$_POST['series_id'], (int)$_POST['cinemagic_id'], $_POST['cover_image_url'] ?? ''));
             break;
-
-        // ── Episode meta ──────────────────────────────────────────────────────────
 
         case 'get_episode_meta':
             echo json_encode(['success' => true, 'meta' => $hub->getEpisodeMeta((int)$_POST['cinemagic_id'], (int)$_POST['sequence_id'])]);
@@ -281,8 +302,53 @@ try {
             break;
 
         case 'rollout_series':
-            echo json_encode($hub->rolloutSeries((int)$_POST['id'], $publicPathAbs));
+            $purge = !empty($_POST['purge_after_push']) && $_POST['purge_after_push'] !== '0';
+            echo json_encode($hub->rolloutSeries((int)$_POST['id'], $publicPathAbs, null, $purge));
             break;
+
+        case 'rollout_all_published':
+            $purge = !empty($_POST['purge_after_push']) && $_POST['purge_after_push'] !== '0';
+            echo json_encode($hub->rolloutAllPublishedSeries($publicPathAbs, null, $purge));
+            break;
+
+        case 'rollout_series_stream':
+        case 'rollout_all_published_stream':
+            if (session_status() === PHP_SESSION_ACTIVE) {
+                session_write_close();
+            }
+            while (ob_get_level() > 0) {
+                @ob_end_clean();
+            }
+            @ini_set('output_buffering', 'off');
+            @ini_set('zlib.output_compression', '0');
+            @set_time_limit(0);
+
+            header('Content-Type: application/x-ndjson; charset=utf-8');
+            header('Cache-Control: no-cache, no-store, must-revalidate');
+            header('X-Accel-Buffering: no');
+
+            $emit = static function (array $payload): void {
+                echo json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) . "\n";
+                @ob_flush();
+                flush();
+            };
+
+            $onLog = static function (string $msg, string $level = 'info') use ($emit): void {
+                $emit(['type' => 'log', 'level' => $level, 'msg' => $msg]);
+            };
+
+            try {
+                $purge = !empty($_POST['purge_after_push']) && $_POST['purge_after_push'] !== '0';
+                if ($action === 'rollout_series_stream') {
+                    $res = $hub->rolloutSeries((int)($_POST['id'] ?? $_GET['id'] ?? 0), $publicPathAbs, $onLog, $purge);
+                } else {
+                    $res = $hub->rolloutAllPublishedSeries($publicPathAbs, $onLog, $purge);
+                }
+                $emit(['type' => 'done', 'result' => $res]);
+            } catch (\Throwable $streamEx) {
+                $emit(['type' => 'done', 'result' => ['success' => false, 'error' => $streamEx->getMessage()]]);
+            }
+            exit;
 
         case 'get_languages':
             echo json_encode($hub->getSystemLanguages());
@@ -330,7 +396,112 @@ try {
                 break;
             }
 
-            $url = rtrim($pyapiUrl, '/') . '/magazine-pdf/status/' . $pyJobId;
+            $cleanPyUrl = rtrim($pyapiUrl, '/');
+            if (str_contains($cleanPyUrl, 'localhost') || str_contains($cleanPyUrl, '127.0.0.1')) {
+                $cleanPyUrl = preg_replace('#^https?://(localhost|127\.0\.0\.1)(:\d+)?#i', 'http://127.0.0.1$2', $cleanPyUrl);
+            }
+
+            $url = $cleanPyUrl . '/magazine-pdf/status/' . $pyJobId;
+            $ch = curl_init($url);
+            curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+            curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 3);
+            curl_setopt($ch, CURLOPT_TIMEOUT, 10);
+            $response = curl_exec($ch);
+            $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+            $err = curl_error($ch);
+            curl_close($ch);
+
+            if ($httpCode === 404 || $httpCode === 410) {
+                $errMsg = "Job expired or missing on PyAPI (HTTP $httpCode)";
+                $pdo->prepare("UPDATE magazine_pdf_jobs SET status = 'error', error_message = :err WHERE id = :id")
+                    ->execute([':err' => $errMsg, ':id' => $jobDbId]);
+                echo json_encode(['success' => true, 'status' => 'error', 'error_message' => $errMsg]);
+                break;
+            }
+
+            if ($httpCode >= 400 || !$response) {
+                echo json_encode(['success' => false, 'error' => "PyAPI returned HTTP $httpCode: $err"]);
+                break;
+            }
+
+            $data = json_decode($response, true);
+            if (!$data) {
+                echo json_encode(['success' => false, 'error' => 'Invalid JSON from PyAPI']);
+                break;
+            }
+
+            $status = $data['status'] ?? 'pending';
+            $errMsg = $data['error_message'] ?? null;
+
+            $stmt = $pdo->prepare("UPDATE magazine_pdf_jobs SET status = :status, error_message = :err WHERE id = :id");
+            $stmt->execute([':status' => $status, ':err' => $errMsg, ':id' => $jobDbId]);
+
+            if ($status === 'done') {
+                $hub->fetchAndStorePdfJob($jobDbId, $pyJobId, $pyapiUrl, $publicPathAbs);
+                $chk = $pdo->prepare("SELECT status, error_message FROM magazine_pdf_jobs WHERE id = ?");
+                $chk->execute([$jobDbId]);
+                if ($row = $chk->fetch(\PDO::FETCH_ASSOC)) {
+                    $status = $row['status'];
+                    $errMsg = $row['error_message'];
+                }
+            }
+
+            echo json_encode(['success' => true, 'status' => $status, 'error_message' => $errMsg]);
+            break;
+
+        case 'sync_pending_pdf_jobs':
+            echo json_encode($hub->syncPendingPdfJobs($publicPathAbs));
+            break;
+
+        case 'get_pdf_jobs':
+            $seriesId = (int)($_POST['series_id'] ?? 0);
+            $stmt = $pdo->prepare(
+                "SELECT id, series_id, sequence_id, languages, status, result_zip, error_message, pyapi_job_id, pyapi_url, created_at, updated_at
+                   FROM magazine_pdf_jobs
+                  WHERE series_id = :sid
+                  ORDER BY created_at DESC
+                  LIMIT 20"
+            );
+            $stmt->bindValue(':sid', $seriesId, \PDO::PARAM_INT);
+            $stmt->execute();
+            $rows = $stmt->fetchAll(\PDO::FETCH_ASSOC);
+            echo json_encode(['success' => true, 'jobs' => $rows]);
+            break;
+
+        // MP4 Endpoints
+        case 'get_cinemagic_mp4s':
+            $seriesId = (int)($_POST['series_id'] ?? 0);
+            if (!$seriesId) {
+                echo json_encode(['success' => false, 'error' => 'series_id required']);
+                break;
+            }
+            echo json_encode($hub->getCinemagicMp4sForSeries($seriesId));
+            break;
+
+        case 'submit_mp4_export_job':
+            $seriesId = (int)($_POST['series_id'] ?? 0);
+            $seqId    = (int)($_POST['sequence_id'] ?? 0);
+            $pyapiUrl = rtrim($_POST['pyapi_url'] ?? '', '/');
+
+            if (!$seriesId || !$seqId || !$pyapiUrl) {
+                echo json_encode(['success' => false, 'error' => 'Missing required parameters']);
+                break;
+            }
+
+            echo json_encode($hub->submitMp4JobToPyAPI($seriesId, $seqId, $pyapiUrl, $publicPathAbs));
+            break;
+
+        case 'poll_pyapi_mp4_job':
+            $jobDbId  = (int)($_POST['job_db_id'] ?? 0);
+            $pyJobId  = $_POST['pyapi_job_id'] ?? '';
+            $pyapiUrl = $_POST['pyapi_url'] ?? '';
+
+            if (!$jobDbId || !$pyJobId || !$pyapiUrl) {
+                echo json_encode(['success' => false, 'error' => 'Missing required parameters']);
+                break;
+            }
+
+            $url = rtrim($pyapiUrl, '/') . '/magazine-mp4/status/' . $pyJobId;
             $ch = curl_init($url);
             curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
             curl_setopt($ch, CURLOPT_TIMEOUT, 10);
@@ -353,50 +524,21 @@ try {
             $status = $data['status'] ?? 'pending';
             $errMsg = $data['error_message'] ?? null;
 
-            $stmt = $pdo->prepare(
-                "UPDATE magazine_pdf_jobs SET status = :status, error_message = :err WHERE id = :id"
-            );
+            $stmt = $pdo->prepare("UPDATE magazine_mp4_jobs SET status = :status, error_message = :err WHERE id = :id");
             $stmt->execute([':status' => $status, ':err' => $errMsg, ':id' => $jobDbId]);
 
             if ($status === 'done') {
-                $hub->fetchAndStorePdfJob($jobDbId, $pyJobId, $pyapiUrl, $publicPathAbs);
+                $hub->fetchAndStoreMp4Job($jobDbId, $pyJobId, $pyapiUrl, $publicPathAbs);
             }
 
             echo json_encode(['success' => true, 'status' => $status, 'error_message' => $errMsg]);
             break;
 
-        case 'update_pdf_job_status':
-            $jobDbId  = (int)($_POST['job_db_id'] ?? 0);
-            $status   = $_POST['status'] ?? '';
-            $pyJobId  = $_POST['pyapi_job_id'] ?? '';
-            $pyapiUrl = $_POST['pyapi_url'] ?? '';
-            
-            $allowed = ['pending', 'processing', 'done', 'error'];
-            if (!$jobDbId || !in_array($status, $allowed)) {
-                echo json_encode(['success' => false, 'error' => 'Invalid parameters']);
-                break;
-            }
-            $errMsg = $_POST['error_message'] ?? null;
-            $stmt = $pdo->prepare(
-                "UPDATE magazine_pdf_jobs SET status = :status, error_message = :err WHERE id = :id"
-            );
-            $stmt->bindValue(':status', $status,  \PDO::PARAM_STR);
-            $stmt->bindValue(':err',    $errMsg,  $errMsg === null ? \PDO::PARAM_NULL : \PDO::PARAM_STR);
-            $stmt->bindValue(':id',     $jobDbId, \PDO::PARAM_INT);
-            $stmt->execute();
-            
-            if ($status === 'done' && $pyJobId && $pyapiUrl) {
-                $hub->fetchAndStorePdfJob($jobDbId, $pyJobId, $pyapiUrl, $publicPathAbs);
-            }
-            
-            echo json_encode(['success' => true]);
-            break;
-
-        case 'get_pdf_jobs':
+        case 'get_mp4_jobs':
             $seriesId = (int)($_POST['series_id'] ?? 0);
             $stmt = $pdo->prepare(
-                "SELECT id, series_id, sequence_id, languages, status, result_zip, error_message, pyapi_job_id, pyapi_url, created_at, updated_at
-                   FROM magazine_pdf_jobs
+                "SELECT id, series_id, sequence_id, status, result_mp4, error_message, pyapi_job_id, pyapi_url, created_at, updated_at
+                   FROM magazine_mp4_jobs
                   WHERE series_id = :sid
                   ORDER BY created_at DESC
                   LIMIT 20"
@@ -406,6 +548,14 @@ try {
             $rows = $stmt->fetchAll(\PDO::FETCH_ASSOC);
             echo json_encode(['success' => true, 'jobs' => $rows]);
             break;
+        case 'delete_mp4_file':
+            $jobDbId = (int)($_POST['job_db_id'] ?? 0);
+            if (!$jobDbId) {
+                echo json_encode(['success' => false, 'error' => 'Missing job ID']);
+                break;
+            }
+            echo json_encode($hub->deleteMp4File($jobDbId));
+            break;
 
         default:
             echo json_encode(['success' => false, 'error' => 'Unknown action: ' . $action]);
@@ -414,3 +564,5 @@ try {
     if ($action === 'export_series_zip' || in_array($action, $previewActions)) die($e->getMessage());
     echo json_encode(['success' => false, 'error' => $e->getMessage()]);
 }
+
+

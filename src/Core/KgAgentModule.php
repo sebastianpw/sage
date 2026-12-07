@@ -16,8 +16,9 @@ CRITICAL: To reliably link nodes with edges in a single response, you should fir
 
 1. Reserve an ID Block (Allocates a guaranteed empty range of IDs for your nodes or edges):
 {"action": "reserve_id_block", "project_name": "Emberveil Characters", "target_table": "kg_nodes", "size": 1000, "start_id": 2000}
-- `target_table` MUST be either "kg_nodes" or "kg_node_items".
-- `start_id` is OPTIONAL. If requested by the user, use it. Otherwise, omit it and the system will auto-calculate a safe start ID above the current MAX(id).
+- `target_table` MUST be one of "kg_categories", "kg_nodes", "kg_node_items".
+- `start_id` is OPTIONAL, but in a LIVE database you MUST pass the start/end of the PROJECT ID RESERVATIONS block shown in your context. Only omit it for a brand-new project: the system then auto-calculates a safe start above the current MAX(id).
+- ID SPACES ARE SEPARATE PER TABLE. kg_node_items (graph edges + linked resources) always needs far more room than kg_nodes: one node can carry many edges.
 
 2. Add Category:
 {"action": "add_category", "id": 150, "name": "Factions", "parent_id": null}
@@ -46,7 +47,7 @@ EOT;
         $maxEdge = (int)$this->pdo->query("SELECT MAX(id) FROM kg_node_items")->fetchColumn();
 
         // 2. Get ID Reservations
-        $reservations = $this->pdo->query("SELECT * FROM kg_id_reservations ORDER BY id DESC LIMIT 15")->fetchAll(PDO::FETCH_ASSOC);
+        $reservations = $this->pdo->query("SELECT * FROM kg_id_reservations ORDER BY FIELD(target_table,'kg_categories','kg_nodes','kg_node_items'), start_id LIMIT 200")->fetchAll(PDO::FETCH_ASSOC);
         
         // 3. Get Categories (Context for where to put things)
         $categories = $this->pdo->query("SELECT id, parent_id, name FROM kg_categories ORDER BY id ASC")->fetchAll(PDO::FETCH_ASSOC);
@@ -95,7 +96,7 @@ EOT;
                 if ($action === 'reserve_id_block') {
                     $project = trim($op['project_name'] ?? 'Unnamed Project');
                     $targetTable = trim($op['target_table'] ?? 'kg_nodes');
-                    if (!in_array($targetTable, ['kg_nodes', 'kg_node_items'])) $targetTable = 'kg_nodes';
+                    if (!in_array($targetTable, ['kg_categories', 'kg_nodes', 'kg_node_items'])) $targetTable = 'kg_nodes';
                     
                     $size = max(1, min(100000, (int)($op['size'] ?? 100)));
                     $startId = !empty($op['start_id']) ? (int)$op['start_id'] : 0;

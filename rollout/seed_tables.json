@@ -1,0 +1,35 @@
+{
+    "sources": [
+        "sage_settings",
+        "sage_task_wrappers",
+        "scheduled_tasks",
+        "agent_tools",
+        "agent_recipes",
+        "worker_img_api_endpoint",
+        "worker_img_api_endpoint_param",
+        "worker_img_provider_default",
+        "task_wrappers",
+        "system_languages",
+        "styles",
+        "generator_config",
+        "forge_tool_settings",
+        "backup_destinations"
+    ],
+    "checked": [
+        "worker_img_api_endpoint",
+        "worker_img_api_endpoint_param",
+        "worker_img_provider_default",
+        "task_wrappers",
+        "system_languages",
+        "styles",
+        "generator_config",
+        "forge_tool_settings",
+        "backup_destinations",
+        "agent_recipes",
+        "agent_tools",
+        "sage_settings",
+        "sage_task_wrappers",
+        "scheduled_tasks"
+    ],
+    "updated_at": "2026-12-06T17:32:25Z"
+}

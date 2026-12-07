@@ -72,7 +72,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'promo
             } else {
                 if (SetupManager::promoteToAdmin($pdo, (int)$sessionUser['id'])) {
                     $_SESSION['role'] = 'admin';
-                    header('Location: /dashboard.php');
+                    header('Location: /index.php');
                     exit;
                 } else {
                     $errors[] = "Database error promoting user to admin.";

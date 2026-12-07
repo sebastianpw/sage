@@ -578,10 +578,48 @@ def _draw_segmented_path(draw, pts, stroke, width, predicate):
 
 
 def _render_panel(canvas: Image.Image, el: PanelElement):
-    AA = 4
     base_w = max(1, int(el.width))
     base_h = max(1, int(el.height))
     base_sw = max(1, int(el.stroke_width))
+    border_style = getattr(el, 'border_style', 'solid') or 'solid'
+
+    # Fast 1x path for axis-aligned rectangular borderless/solid panels (avoids 16x AA=4 overhead on mobile)
+    if (
+        el.panel_type != 'diagonal'
+        and abs(el.rotation) < 0.01
+        and abs(el.scaleX - 1.0) < 0.001
+        and abs(el.scaleY - 1.0) < 0.001
+        and border_style in ('borderless', 'solid')
+    ):
+        fill = (0, 0, 0, 0) if el.fill_color in ('transparent', '', 'none') else _parse_color(el.fill_color)
+        panel_img = Image.new("RGBA", (base_w, base_h), fill)
+
+        inner_path = el.innerImageAbsPath or (el.innerImageFilename and _resolve_path(el.innerImageFilename))
+        if inner_path and Path(inner_path).exists():
+            try:
+                inner_src = Image.open(inner_path).convert("RGBA")
+                inner_src = ImageOps.exif_transpose(inner_src)
+                t_w = max(1, int(inner_src.width * el.innerImageScale))
+                t_h = max(1, int(inner_src.height * el.innerImageScale))
+                if t_w != inner_src.width or t_h != inner_src.height:
+                    inner_r = inner_src.resize((t_w, t_h), Image.Resampling.LANCZOS)
+                else:
+                    inner_r = inner_src
+                _alpha_composite_safe(panel_img, inner_r, int(el.innerImageX), int(el.innerImageY))
+            except Exception as e:
+                logger.warning(f"BANG! panel fast-path inner image failed: {e}")
+
+        if border_style == 'solid' and base_sw > 0:
+            stroke = _parse_color(el.stroke_color)
+            ImageDraw.Draw(panel_img).rectangle([0, 0, base_w - 1, base_h - 1], outline=stroke, width=base_sw)
+
+        if el.opacity < 1.0:
+            panel_img = _apply_opacity(panel_img, el.opacity)
+
+        _alpha_composite_safe(canvas, panel_img, int(el.x), int(el.y))
+        return
+
+    AA = 4
     
     if el.panel_type == 'diagonal':
         off_l = int(math.tan(math.radians(el.angle_left_deg)) * base_h)

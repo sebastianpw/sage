@@ -59,6 +59,20 @@ class TaskLockManager
         }
     }
 
+    private function buildSlotLockKey(string $baseKey, int $slot): string
+    {
+        return $slot <= 1 ? $baseKey : "{$baseKey}#{$slot}";
+    }
+
+    public function getLockKeyById(int $lockId): ?string
+    {
+        if ($lockId <= 0) return null;
+        $stmt = $this->pdo->prepare("SELECT lock_key FROM task_locks WHERE id = :id LIMIT 1");
+        $stmt->execute([':id' => $lockId]);
+        $val = $stmt->fetchColumn();
+        return ($val !== false && $val !== '') ? (string)$val : null;
+    }
+
     public function acquireLock(
         int $taskId,
         ?string $entityType = null,
@@ -83,15 +97,15 @@ class TaskLockManager
             return ['bypass' => true, 'task_id' => $taskId];
         }
 
-        $lockKey = $this->generateLockKey($taskId, $task['lock_scope'], $entityType, $entityId);
+        $baseKey = $this->generateLockKey($taskId, $task['lock_scope'], $entityType, $entityId);
         $this->cleanupExpiredLocks();
 
-        $currentLocks = $this->getActiveLockCount($lockKey, $taskId);
-        $maxConcurrent = (int)($task['max_concurrent_runs'] ?? 1);
+        $currentLocks = $this->getActiveLockCount($baseKey, $taskId);
+        $maxConcurrent = max(1, (int)($task['max_concurrent_runs'] ?? 1));
         if ($currentLocks >= $maxConcurrent) {
             $this->logger->log('WARNING', [
                 "Cannot acquire lock for task {$task['name']}",
-                "lock_key" => $lockKey,
+                "lock_key" => $baseKey,
                 "current_locks" => $currentLocks,
                 "max_concurrent" => $maxConcurrent
             ]);
@@ -99,98 +113,103 @@ class TaskLockManager
         }
 
         $ownerToken = $this->uuidV4();
+        $timeoutMinutes = max(1, (int)($task['lock_timeout_minutes'] ?? 60));
         $now = new \DateTimeImmutable('now', new \DateTimeZone('UTC'));
-        $expiresAt = $now->modify("+{$task['lock_timeout_minutes']} minutes");
+        $expiresAt = $now->modify("+{$timeoutMinutes} minutes");
 
         $this->logger->log('DEBUG', [
             "Attempting lock acquire",
             "task_id" => $taskId,
             "task_name" => $task['name'],
-            "lock_key" => $lockKey,
+            "lock_key" => $baseKey,
             "run_id" => $runId,
             "max_concurrent" => $maxConcurrent,
-            "timeout_minutes" => $task['lock_timeout_minutes']
+            "timeout_minutes" => $timeoutMinutes
         ]);
 
-        try {
-            $insert = $this->pdo->prepare("
-                INSERT INTO task_locks
-                (task_id, lock_key, acquired_at, expires_at, run_id, pid, hostname, status, owner_token, last_renewed)
-                VALUES
-                (:task_id, :lock_key, :acquired_at, :expires_at, :run_id, :pid, :hostname, 'active', :owner_token, :last_renewed)
+        for ($slot = 1; $slot <= $maxConcurrent; $slot++) {
+            $lockKey = $this->buildSlotLockKey($baseKey, $slot);
+
+            try {
+                $insert = $this->pdo->prepare("
+                    INSERT INTO task_locks
+                    (task_id, lock_key, acquired_at, expires_at, run_id, pid, hostname, status, owner_token, last_renewed)
+                    VALUES
+                    (:task_id, :lock_key, :acquired_at, :expires_at, :run_id, :pid, :hostname, 'active', :owner_token, :last_renewed)
+                ");
+                $insert->execute([
+                    ':task_id' => $taskId,
+                    ':lock_key' => $lockKey,
+                    ':acquired_at' => $now->format('Y-m-d H:i:s'),
+                    ':expires_at' => $expiresAt->format('Y-m-d H:i:s'),
+                    ':run_id' => $runId,
+                    ':pid' => getmypid(),
+                    ':hostname' => gethostname(),
+                    ':owner_token' => $ownerToken,
+                    ':last_renewed' => $now->format('Y-m-d H:i:s')
+                ]);
+
+                $lockId = (int)$this->pdo->lastInsertId();
+                $this->logger->log('INFO', ["Lock acquired (insert) for task {$task['name']}", "lock_id" => $lockId, "lock_key" => $lockKey]);
+
+                return [
+                    'lock_id' => $lockId,
+                    'task_id' => $taskId,
+                    'lock_key' => $lockKey,
+                    'owner_token' => $ownerToken,
+                    'acquired_at' => $now->format('Y-m-d H:i:s'),
+                    'expires_at' => $expiresAt->format('Y-m-d H:i:s')
+                ];
+            } catch (\PDOException $e) {
+                if ($e->getCode() !== '23000') {
+                    throw $e;
+                }
+            }
+
+            // Steal expired or released lock slot
+            $update = $this->pdo->prepare("
+                UPDATE task_locks
+                SET owner_token = :owner_token,
+                    acquired_at = :acquired_at,
+                    expires_at = :expires_at,
+                    run_id = :run_id,
+                    pid = :pid,
+                    hostname = :hostname,
+                    status = 'active',
+                    last_renewed = :last_renewed
+                WHERE lock_key = :lock_key
+                  AND (status != 'active' OR expires_at <= UTC_TIMESTAMP())
             ");
-            $insert->execute([
-                ':task_id' => $taskId,
-                ':lock_key' => $lockKey,
+            $update->execute([
+                ':owner_token' => $ownerToken,
                 ':acquired_at' => $now->format('Y-m-d H:i:s'),
                 ':expires_at' => $expiresAt->format('Y-m-d H:i:s'),
                 ':run_id' => $runId,
                 ':pid' => getmypid(),
                 ':hostname' => gethostname(),
-                ':owner_token' => $ownerToken,
-                ':last_renewed' => $now->format('Y-m-d H:i:s')
+                ':last_renewed' => $now->format('Y-m-d H:i:s'),
+                ':lock_key' => $lockKey
             ]);
 
-            $lockId = (int)$this->pdo->lastInsertId();
-            $this->logger->log('INFO', ["Lock acquired (insert) for task {$task['name']}", "lock_id" => $lockId]);
+            if ($update->rowCount() > 0) {
+                $stmt = $this->pdo->prepare("SELECT id FROM task_locks WHERE lock_key = :lock_key LIMIT 1");
+                $stmt->execute([':lock_key' => $lockKey]);
+                $row = $stmt->fetch(PDO::FETCH_ASSOC);
+                $lockId = (int)$row['id'];
 
-            return [
-                'lock_id' => $lockId,
-                'task_id' => $taskId,
-                'lock_key' => $lockKey,
-                'owner_token' => $ownerToken,
-                'acquired_at' => $now->format('Y-m-d H:i:s'),
-                'expires_at' => $expiresAt->format('Y-m-d H:i:s')
-            ];
-        } catch (\PDOException $e) {
-            if ($e->getCode() !== '23000') {
-                throw $e;
+                $this->logger->log('INFO', ["Lock stolen for task {$task['name']}", "lock_id" => $lockId, "lock_key" => $lockKey]);
+                return [
+                    'lock_id' => $lockId,
+                    'task_id' => $taskId,
+                    'lock_key' => $lockKey,
+                    'owner_token' => $ownerToken,
+                    'acquired_at' => $now->format('Y-m-d H:i:s'),
+                    'expires_at' => $expiresAt->format('Y-m-d H:i:s')
+                ];
             }
         }
 
-        // Steal expired lock
-        $update = $this->pdo->prepare("
-            UPDATE task_locks
-            SET owner_token = :owner_token,
-                acquired_at = :acquired_at,
-                expires_at = :expires_at,
-                run_id = :run_id,
-                pid = :pid,
-                hostname = :hostname,
-                status = 'active',
-                last_renewed = :last_renewed
-            WHERE lock_key = :lock_key
-              AND (status != 'active' OR expires_at <= UTC_TIMESTAMP())
-        ");
-        $update->execute([
-            ':owner_token' => $ownerToken,
-            ':acquired_at' => $now->format('Y-m-d H:i:s'),
-            ':expires_at' => $expiresAt->format('Y-m-d H:i:s'),
-            ':run_id' => $runId,
-            ':pid' => getmypid(),
-            ':hostname' => gethostname(),
-            ':last_renewed' => $now->format('Y-m-d H:i:s'),
-            ':lock_key' => $lockKey
-        ]);
-
-        if ($update->rowCount() > 0) {
-            $stmt = $this->pdo->prepare("SELECT id FROM task_locks WHERE lock_key = :lock_key LIMIT 1");
-            $stmt->execute([':lock_key' => $lockKey]);
-            $row = $stmt->fetch(PDO::FETCH_ASSOC);
-            $lockId = (int)$row['id'];
-
-            $this->logger->log('INFO', ["Lock stolen for task {$task['name']}", "lock_id" => $lockId]);
-            return [
-                'lock_id' => $lockId,
-                'task_id' => $taskId,
-                'lock_key' => $lockKey,
-                'owner_token' => $ownerToken,
-                'acquired_at' => $now->format('Y-m-d H:i:s'),
-                'expires_at' => $expiresAt->format('Y-m-d H:i:s')
-            ];
-        }
-
-        $this->logger->log('DEBUG', ["Lock acquisition failed - active lock present", "lock_key" => $lockKey]);
+        $this->logger->log('DEBUG', ["Lock acquisition failed - active lock present", "lock_key" => $baseKey]);
         return null;
     }
 
@@ -331,7 +350,7 @@ class TaskLockManager
                 last_renewed = UTC_TIMESTAMP()
             WHERE id = :lock_id AND status = 'active' AND owner_token = :owner_token
         ");
-        $stmt->execute([':minutes' => $additionalMinutes, ':lock_id' => $lockId, ':owner_token' => $ownerToken]);
+        $stmt->execute([':minutes' => max(1, $additionalMinutes), ':lock_id' => $lockId, ':owner_token' => $ownerToken]);
 
         return $stmt->rowCount() > 0;
     }
@@ -360,20 +379,32 @@ class TaskLockManager
         ");
         $stmt->execute();
         $count = $stmt->rowCount();
-        if ($count > 0) $this->logger->log('INFO', ["Cleaned up $count expired locks"]);
-        return $count;
+
+        // Also release any active locks whose associated run already finished
+        $finishedStmt = $this->pdo->prepare("
+            UPDATE task_locks tl
+            JOIN task_runs tr ON tl.run_id = tr.id
+            SET tl.status = 'released', tl.released_at = UTC_TIMESTAMP()
+            WHERE tl.status = 'active'
+              AND tr.status IN ('completed', 'failed', 'stale', 'cancelled')
+        ");
+        $finishedStmt->execute();
+        $finishedCount = $finishedStmt->rowCount();
+
+        $total = $count + $finishedCount;
+        if ($total > 0) $this->logger->log('INFO', ["Cleaned up $total expired/finished locks"]);
+        return $total;
     }
 
     public function forceReleaseTaskLocks(int $taskId): int
     {
-        $stmt = $this->pdo->prepare("
-            UPDATE task_locks
-            SET status = 'released', released_at = UTC_TIMESTAMP()
-            WHERE task_id = :task_id AND status = 'active'
-        ");
+        $stmt = $this->pdo->prepare("SELECT id FROM task_locks WHERE task_id = :task_id AND status = 'active'");
         $stmt->execute([':task_id' => $taskId]);
-        $count = $stmt->rowCount();
-        if ($count > 0) $this->logger->log('WARNING', ["Force released $count locks for task $taskId"]);
+        $ids = $stmt->fetchAll(PDO::FETCH_COLUMN);
+        $count = 0;
+        foreach ($ids as $lid) {
+            if ($this->forceReleaseLock((int)$lid)) $count++;
+        }
         return $count;
     }
 
@@ -401,6 +432,7 @@ class TaskLockManager
         string $hostname,
         int $ttlMinutes = 60
     ): bool {
+        $ttlMinutes = max(1, $ttlMinutes);
         $now = (new \DateTimeImmutable('now', new \DateTimeZone('UTC')))->format('Y-m-d H:i:s');
         $expiresAtExpr = (new \DateTimeImmutable('now', new \DateTimeZone('UTC')))->modify("+{$ttlMinutes} minutes")->format('Y-m-d H:i:s');
 
@@ -447,16 +479,37 @@ class TaskLockManager
         return true;
     }
 
+    public function hasAvailableSlot(int $taskId, ?string $entityType = null, ?int $entityId = null): bool
+    {
+        $stmt = $this->pdo->prepare("SELECT require_lock, lock_scope, max_concurrent_runs FROM scheduled_tasks WHERE id = ?");
+        $stmt->execute([$taskId]);
+        $task = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!$task) return false;
+        if (empty($task['require_lock']) || ($task['lock_scope'] ?? 'global') === 'none') return true;
+
+        $this->cleanupExpiredLocks();
+        $lockKey = $this->generateLockKey($taskId, $task['lock_scope'], $entityType, $entityId);
+        $maxConcurrent = max(1, (int)($task['max_concurrent_runs'] ?? 1));
+        return $this->getActiveLockCount($lockKey, $taskId) < $maxConcurrent;
+    }
+
+    public function updateLockPid(int $lockId, int $pid): void
+    {
+        if ($lockId <= 0 || $pid <= 0) return;
+        $this->pdo->prepare("UPDATE task_locks SET pid = :pid WHERE id = :id")
+            ->execute([':pid' => $pid, ':id' => $lockId]);
+    }
+
     private function getActiveLockCount(string $lockKey, int $taskId): int
     {
         $stmt = $this->pdo->prepare("
             SELECT COUNT(*) FROM task_locks
-            WHERE lock_key = :lock_key 
+            WHERE (lock_key = :lock_key OR SUBSTRING_INDEX(lock_key, '#', 1) = :base_key)
               AND task_id = :task_id 
               AND status = 'active' 
               AND expires_at > UTC_TIMESTAMP()
         ");
-        $stmt->execute([':lock_key' => $lockKey, ':task_id' => $taskId]);
+        $stmt->execute([':lock_key' => $lockKey, ':base_key' => $lockKey, ':task_id' => $taskId]);
         return (int)$stmt->fetchColumn();
     }
 

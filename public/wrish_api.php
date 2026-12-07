@@ -21,11 +21,113 @@ if (!isset($pdo)) {
     $pdo = $spw->getPDO();
 }
 
+// Zero-touch migrations
+try { $pdo->exec("ALTER TABLE wrish_chat_sessions ADD COLUMN is_generating TINYINT(1) DEFAULT 0"); } catch (\Exception $e) {}
+try { $pdo->exec("ALTER TABLE wrish_settings ADD COLUMN model_override VARCHAR(100) DEFAULT NULL"); } catch (\Exception $e) {}
+try { $pdo->exec("ALTER TABLE wrish_settings ADD COLUMN mute_notifications TINYINT(1) DEFAULT 0"); } catch (\Exception $e) {}
+try { $pdo->exec("ALTER TABLE wrish_settings ADD COLUMN last_read_msg_id INT(11) DEFAULT 0"); } catch (\Exception $e) {}
+try { $pdo->exec("ALTER TABLE wrish_session_settings ADD COLUMN model_override VARCHAR(100) DEFAULT NULL"); } catch (\Exception $e) {}
+try { $pdo->exec("ALTER TABLE wrish_settings ADD COLUMN generator_config_id VARCHAR(255) DEFAULT NULL"); } catch (\Exception $e) {}
+try { $pdo->exec("ALTER TABLE wrish_session_settings ADD COLUMN generator_config_id VARCHAR(255) DEFAULT NULL"); } catch (\Exception $e) {}
+try { $pdo->exec("ALTER TABLE wrish_settings ADD COLUMN fallback_model VARCHAR(100) DEFAULT NULL"); } catch (\Exception $e) {}
+try { $pdo->exec("ALTER TABLE wrish_session_settings ADD COLUMN fallback_model VARCHAR(100) DEFAULT NULL"); } catch (\Exception $e) {}
+
+function wrishReconcileStaleFlags(PDO $pdo, int $userId): void {
+    try {
+        // 1. Reconcile orphaned wrish-wtf-<wtfRunId>-* runs whose parent wtf_runs is no longer running
+        $st = $pdo->prepare("SELECT id, session_id FROM wrish_runs WHERE user_id = ? AND status = 'running' AND session_id LIKE 'wrish-wtf-%'");
+        $st->execute([$userId]);
+        $parentSt = $pdo->prepare("SELECT status FROM wtf_runs WHERE id = ?");
+        foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $wr) {
+            if (preg_match('/^wrish-wtf-(\d+)-/', (string)$wr['session_id'], $m)) {
+                $parentSt->execute([(int)$m[1]]);
+                $pStatus = $parentSt->fetchColumn();
+                if ($pStatus !== false && !in_array($pStatus, ['running', 'paused'], true)) {
+                    $pdo->prepare("UPDATE wrish_runs SET status='cancelled', finished_at=NOW() WHERE id=?")->execute([(int)$wr['id']]);
+                }
+            }
+        }
+
+        // 2. Clear dead standalone is_generating flags (older than 2m with no live PID file)
+        $gSt = $pdo->prepare("SELECT session_id FROM wrish_chat_sessions WHERE user_id = ? AND is_generating = 1 AND updated_at < (NOW() - INTERVAL 2 MINUTE)");
+        $gSt->execute([$userId]);
+        foreach ($gSt->fetchAll(PDO::FETCH_COLUMN) as $sid) {
+            $pidFile = PROJECT_ROOT . "/temp/wrish_pid_{$sid}.pid";
+            $alive = false;
+            if (is_file($pidFile)) {
+                $pid = (int)trim((string)@file_get_contents($pidFile));
+                if ($pid > 0 && ((is_file("/proc/{$pid}/status")) || (function_exists('posix_kill') && @posix_kill($pid, 0)))) {
+                    $alive = true;
+                }
+            }
+            if (!$alive) {
+                $pdo->prepare("UPDATE wrish_chat_sessions SET is_generating = 0 WHERE session_id = ? AND user_id = ?")->execute([$sid, $userId]);
+            }
+        }
+    } catch (\Throwable $e) {}
+}
+
+function wrishEnrichActiveRun(PDO $pdo, ?array $run, ?string $sessionId): ?array {
+    if (!$run || !$sessionId) return $run;
+    $st = $pdo->prepare("
+        SELECT COUNT(*) AS total_steps,
+               SUM(CASE WHEN s.status = 'done' THEN 1 ELSE 0 END) AS done_steps
+        FROM wrish_plan_steps s
+        JOIN wrish_plans p ON s.plan_id = p.id
+        WHERE p.session_id = ?
+    ");
+    $st->execute([$sessionId]);
+    $counts = $st->fetch(PDO::FETCH_ASSOC);
+    $run['plan_steps_total'] = (int)($counts['total_steps'] ?? 0);
+    $run['plan_steps_done'] = (int)($counts['done_steps'] ?? 0);
+    return $run;
+}
+
+function wrishAppendPendingUserMsg(array &$conversation, ?string $sessionId, bool $isGenerating): void {
+    if (!$sessionId || !$isGenerating) return;
+    $reqFile = PROJECT_ROOT . "/temp/wrish_req_{$sessionId}.json";
+    if (!is_file($reqFile)) return;
+    $reqData = json_decode((string)@file_get_contents($reqFile), true);
+    if (!is_array($reqData)) return;
+
+    $beforeCount = isset($reqData['conv_count_before']) ? (int)$reqData['conv_count_before'] : 0;
+    if (count($conversation) > $beforeCount) return;
+
+    $pendingMsg = trim((string)($reqData['message'] ?? ''));
+    if ($pendingMsg === '' && empty($conversation)) {
+        $pendingMsg = 'Plan a full season battle plan, then begin.';
+    }
+    if ($pendingMsg === '') return;
+
+    $conversation[] = [
+        'id' => null,
+        'role' => 'user',
+        'content' => $pendingMsg,
+        'display_content' => $pendingMsg,
+        'ts' => (int)($reqData['ts'] ?? round(microtime(true) * 1000)),
+        'pending' => true,
+    ];
+}
+
 $data = json_decode(file_get_contents('php://input'), true) ?: [];
 $action = $_GET['action'] ?? $data['action'] ?? '';
 
+// ── LIST GENERATOR CONFIGS ────────────────────────────────────────────────
+if ($action === 'list_generator_configs') {
+    $stmt = $pdo->prepare("
+        SELECT id, config_id, title, model
+        FROM generator_config
+        WHERE active = 1 AND (user_id = ? OR is_public = 1)
+        ORDER BY (config_id LIKE 'wrish_%') DESC, title ASC
+    ");
+    $stmt->execute([$userId]);
+    echo json_encode(['success' => true, 'configs' => $stmt->fetchAll(PDO::FETCH_ASSOC)]);
+    exit;
+}
+
 // ── LOAD STATE ─────────────────────────────────────────────────────────────
 if ($action === 'load_state') {
+    wrishReconcileStaleFlags($pdo, (int)$userId);
     // 1. Settings (Global default)
     $stmt = $pdo->prepare("SELECT * FROM wrish_settings WHERE user_id = ?");
     $stmt->execute([$userId]);
@@ -37,7 +139,13 @@ if ($action === 'load_state') {
     $pools = $stmt->fetchAll(PDO::FETCH_ASSOC);
     
     // 3. Chat Sessions
-    $stmt = $pdo->prepare("SELECT session_id as id, title, updated_at FROM wrish_chat_sessions WHERE user_id = ? ORDER BY updated_at DESC");
+    $stmt = $pdo->prepare("
+        SELECT session_id AS id, title, updated_at, is_generating,
+               (SELECT COUNT(*) FROM wrish_runs wr WHERE wr.session_id = wrish_chat_sessions.session_id AND wr.user_id = wrish_chat_sessions.user_id AND wr.status = 'running') AS has_active_run
+        FROM wrish_chat_sessions
+        WHERE user_id = ?
+        ORDER BY updated_at DESC
+    ");
     $stmt->execute([$userId]);
     $chatSessions = $stmt->fetchAll(PDO::FETCH_ASSOC);
     
@@ -45,10 +153,15 @@ if ($action === 'load_state') {
     
     // 1b. Settings (Session specific)
     $sessSettingsRow = [];
+    $isGenerating = false;
     if ($currentSessionId) {
         $stmt = $pdo->prepare("SELECT * FROM wrish_session_settings WHERE user_id = ? AND session_id = ?");
         $stmt->execute([$userId, $currentSessionId]);
         $sessSettingsRow = $stmt->fetch(PDO::FETCH_ASSOC) ?: [];
+        
+        $stmt = $pdo->prepare("SELECT is_generating FROM wrish_chat_sessions WHERE session_id = ? AND user_id = ?");
+        $stmt->execute([$currentSessionId, $userId]);
+        $isGenerating = (bool)$stmt->fetchColumn();
     }
     
     $settings = [
@@ -58,7 +171,12 @@ if ($action === 'load_state') {
         'sessionTopic' => $sessSettingsRow['session_topic'] ?? $globalSettings['session_topic'] ?? '',
         'contextExtra' => $sessSettingsRow['context_extra'] ?? $globalSettings['context_extra'] ?? '',
         'offlineMode' => (bool)($sessSettingsRow['offline_mode'] ?? $globalSettings['offline_mode'] ?? 0),
-        'overwriteDone' => (bool)($sessSettingsRow['overwrite_done'] ?? $globalSettings['overwrite_done'] ?? 0)
+        'overwriteDone' => (bool)($sessSettingsRow['overwrite_done'] ?? $globalSettings['overwrite_done'] ?? 0),
+        'modelOverride' => $sessSettingsRow['model_override'] ?? $globalSettings['model_override'] ?? '',
+        'fallbackModel' => $sessSettingsRow['fallback_model'] ?? $globalSettings['fallback_model'] ?? '',
+        'generatorConfigId' => !empty($sessSettingsRow['generator_config_id']) ? $sessSettingsRow['generator_config_id'] : (!empty($globalSettings['generator_config_id']) ? $globalSettings['generator_config_id'] : \App\Service\WrishEngine::CREATIVE_CONFIG_ID),
+        'globalGeneratorConfigId' => !empty($globalSettings['generator_config_id']) ? $globalSettings['generator_config_id'] : \App\Service\WrishEngine::CREATIVE_CONFIG_ID,
+        'muteNotifications' => (bool)($sessSettingsRow['mute_notifications'] ?? $globalSettings['mute_notifications'] ?? 0)
     ];
     
     // 4. Plan
@@ -97,14 +215,14 @@ if ($action === 'load_state') {
         }
     }
 
+    wrishAppendPendingUserMsg($conversation, $currentSessionId, $isGenerating);
+
     // 6. Active run
     $activeRun = null;
     if ($currentSessionId) {
         $engine = new \App\Service\WrishEngine();
-        $activeRun = $engine->getActiveRun($userId, $currentSessionId);
+        $activeRun = wrishEnrichActiveRun($pdo, $engine->getActiveRun($userId, $currentSessionId), $currentSessionId);
     }
-    
-    
     
    echo json_encode([
         'success' => true,
@@ -115,14 +233,52 @@ if ($action === 'load_state') {
             'chat_session_id' => $currentSessionId,
             'plan' => $plan,
             'conversation' => $conversation,
-            'active_run' => $activeRun
+            'active_run' => $activeRun,
+            'is_generating' => $isGenerating
         ]
     ]);
     exit;
 }
 
+// ── UNREAD NOTIFICATIONS ────────────────────────────────────────────────
+if ($action === 'check_unread') {
+    $stmt = $pdo->prepare("SELECT last_read_msg_id, mute_notifications FROM wrish_settings WHERE user_id = ?");
+    $stmt->execute([$userId]);
+    $set = $stmt->fetch(PDO::FETCH_ASSOC);
+    
+    $lastRead = (int)($set['last_read_msg_id'] ?? 0);
+    $mute = (int)($set['mute_notifications'] ?? 0);
+
+    if ($mute) {
+        echo json_encode(['success' => true, 'unread' => 0]);
+        exit;
+    }
+    
+    $stmt = $pdo->prepare("SELECT COUNT(*) FROM wrish_conversation WHERE user_id = ? AND role = 'assistant' AND id > ?");
+    $stmt->execute([$userId, $lastRead]);
+    $unreadCount = (int)$stmt->fetchColumn();
+
+    echo json_encode(['success' => true, 'unread' => $unreadCount]);
+    exit;
+}
+
+if ($action === 'mark_read') {
+    $stmt = $pdo->prepare("SELECT MAX(id) FROM wrish_conversation WHERE user_id = ?");
+    $stmt->execute([$userId]);
+    $maxId = (int)$stmt->fetchColumn();
+    
+    if ($maxId > 0) {
+        $stmt = $pdo->prepare("UPDATE wrish_settings SET last_read_msg_id = ? WHERE user_id = ?");
+        $stmt->execute([$maxId, $userId]);
+    }
+    
+    echo json_encode(['success' => true]);
+    exit;
+}
+
 // ── LIST CHAT SESSIONS (paginated) ──────────────────────────────────────────
 if ($action === 'list_chat_sessions') {
+    wrishReconcileStaleFlags($pdo, (int)$userId);
     $page = max(1, (int)($_GET['page'] ?? $data['page'] ?? 1));
     $limit = max(1, (int)($_GET['limit'] ?? $data['limit'] ?? 20));
     $offset = ($page - 1) * $limit;
@@ -131,7 +287,13 @@ if ($action === 'list_chat_sessions') {
     $countStmt->execute([$userId]);
     $total = (int)$countStmt->fetchColumn();
 
-    $stmt = $pdo->prepare("SELECT session_id as id, title, updated_at FROM wrish_chat_sessions WHERE user_id = ? ORDER BY updated_at DESC LIMIT ? OFFSET ?");
+    $stmt = $pdo->prepare("
+        SELECT session_id AS id, title, updated_at, is_generating,
+               (SELECT COUNT(*) FROM wrish_runs wr WHERE wr.session_id = wrish_chat_sessions.session_id AND wr.user_id = wrish_chat_sessions.user_id AND wr.status = 'running') AS has_active_run
+        FROM wrish_chat_sessions
+        WHERE user_id = ?
+        ORDER BY updated_at DESC LIMIT ? OFFSET ?
+    ");
     $stmt->bindValue(1, $userId, PDO::PARAM_INT);
     $stmt->bindValue(2, $limit, PDO::PARAM_INT);
     $stmt->bindValue(3, $offset, PDO::PARAM_INT);
@@ -156,50 +318,47 @@ if ($action === 'save_settings') {
     
     if ($sessionId) {
         $stmt = $pdo->prepare("
-            INSERT INTO wrish_session_settings (session_id, user_id, depth, session_topic, offline_mode, auto_advance, friction_intensity, context_extra, overwrite_done)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO wrish_session_settings (session_id, user_id, depth, session_topic, offline_mode, auto_advance, friction_intensity, context_extra, overwrite_done, model_override, fallback_model, generator_config_id)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON DUPLICATE KEY UPDATE 
             depth=VALUES(depth), session_topic=VALUES(session_topic), offline_mode=VALUES(offline_mode),
-            auto_advance=VALUES(auto_advance), friction_intensity=VALUES(friction_intensity), context_extra=VALUES(context_extra), overwrite_done=VALUES(overwrite_done)
+            auto_advance=VALUES(auto_advance), friction_intensity=VALUES(friction_intensity), context_extra=VALUES(context_extra), overwrite_done=VALUES(overwrite_done), model_override=VALUES(model_override), fallback_model=VALUES(fallback_model), generator_config_id=VALUES(generator_config_id)
         ");
         $stmt->execute([
-            $sessionId,
-            $userId,
-            $s['depth'] ?? 'standard',
-            $s['sessionTopic'] ?? '',
-            !empty($s['offlineMode']) ? 1 : 0,
-            !empty($s['autoAdvance']) ? 1 : 0,
-            $s['frictionIntensity'] ?? 'medium',
-            $s['contextExtra'] ?? '',
-            !empty($s['overwriteDone']) ? 1 : 0
+            $sessionId, $userId,
+            $s['depth'] ?? 'standard', $s['sessionTopic'] ?? '',
+            !empty($s['offlineMode']) ? 1 : 0, !empty($s['autoAdvance']) ? 1 : 0,
+            $s['frictionIntensity'] ?? 'medium', $s['contextExtra'] ?? '',
+            !empty($s['overwriteDone']) ? 1 : 0, $s['modelOverride'] ?? '',
+            $s['fallbackModel'] ?? '',
+            trim((string)($s['generatorConfigId'] ?? '')) ?: null
         ]);
     }
     
+    if (empty($data['session_only'])) {
     $stmt = $pdo->prepare("
-        INSERT INTO wrish_settings (user_id, depth, session_topic, offline_mode, auto_advance, friction_intensity, context_extra, overwrite_done)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO wrish_settings (user_id, depth, session_topic, offline_mode, auto_advance, friction_intensity, context_extra, overwrite_done, model_override, fallback_model, generator_config_id, mute_notifications)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON DUPLICATE KEY UPDATE 
         depth=VALUES(depth), session_topic=VALUES(session_topic), offline_mode=VALUES(offline_mode),
-        auto_advance=VALUES(auto_advance), friction_intensity=VALUES(friction_intensity), context_extra=VALUES(context_extra), overwrite_done=VALUES(overwrite_done)
+        auto_advance=VALUES(auto_advance), friction_intensity=VALUES(friction_intensity), context_extra=VALUES(context_extra), overwrite_done=VALUES(overwrite_done), model_override=VALUES(model_override), fallback_model=VALUES(fallback_model), generator_config_id=VALUES(generator_config_id), mute_notifications=VALUES(mute_notifications)
     ");
     $stmt->execute([
         $userId,
-        $s['depth'] ?? 'standard',
-        $s['sessionTopic'] ?? '',
-        !empty($s['offlineMode']) ? 1 : 0,
-        !empty($s['autoAdvance']) ? 1 : 0,
-        $s['frictionIntensity'] ?? 'medium',
-        $s['contextExtra'] ?? '',
-        !empty($s['overwriteDone']) ? 1 : 0
+        $s['depth'] ?? 'standard', $s['sessionTopic'] ?? '',
+        !empty($s['offlineMode']) ? 1 : 0, !empty($s['autoAdvance']) ? 1 : 0,
+        $s['frictionIntensity'] ?? 'medium', $s['contextExtra'] ?? '',
+        !empty($s['overwriteDone']) ? 1 : 0, $s['modelOverride'] ?? '',
+        $s['fallbackModel'] ?? '',
+        trim((string)($s['generatorConfigId'] ?? '')) ?: null,
+        !empty($s['muteNotifications']) ? 1 : 0
     ]);
+    }
     echo json_encode(['success' => true]);
     exit;
 }
     
-    
-    
-    
-   // ── SAVE POOL ────────────────────────────────────────────────────────────
+// ── SAVE POOL ────────────────────────────────────────────────────────────
 if ($action === 'save_pool') {
     $entry = $data['entry'] ?? [];
     if (empty($entry['label'])) { echo json_encode(['error'=>'Missing label']); exit; }
@@ -269,6 +428,7 @@ if ($action === 'export_full_result') {
     $output = "WRISH SESSION EXPORT\n";
     $output .= "Session ID: " . $sessionId . "\n\n";
 
+    $stepBodies = [];
     if ($plan) {
         $output .= "Plan Title: " . $plan['title'] . "\n";
         if (!empty($plan['premise'])) {
@@ -281,34 +441,47 @@ if ($action === 'export_full_result') {
         $steps = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
         foreach ($steps as $step) {
+            $summaryText = (string)($step['result_summary'] ?? '');
+            if (trim($summaryText) !== '') {
+                $stepBodies[trim($summaryText)] = true;
+            }
             $output .= "========================================\n";
             $output .= "STEP " . $step['step_order'] . ": " . $step['title'] . "\n";
             if (!empty($step['purpose'])) {
                 $output .= "PURPOSE: " . $step['purpose'] . "\n";
             }
             $output .= "========================================\n\n";
-            $output .= ($step['result_summary'] ?? '(No result yet)') . "\n\n";
+            $output .= ($summaryText !== '' ? $summaryText : '(No result yet)') . "\n\n";
         }
     } else {
         $output .= "No battle plan found for this session.\n\n";
     }
 
-    $output .= "\n--- CONVERSATION LOG ---\n\n";
+    $logEntries = [];
     $stmt = $pdo->prepare("SELECT role, display_content, content FROM wrish_conversation WHERE user_id = ? AND session_id = ? ORDER BY id ASC");
     $stmt->execute([$userId, $sessionId]);
     while ($msg = $stmt->fetch(PDO::FETCH_ASSOC)) {
-        $role = strtoupper($msg['role']);
-        $text = $msg['display_content'] ?: $msg['content'];
-        $output .= "[{$role}]:\n{$text}\n\n";
+        $role = strtoupper((string)$msg['role']);
+        $text = (string)($msg['display_content'] ?: $msg['content']);
+        if ($role === 'USER' && ($mPos = strrpos($text, "\n\nQUERY:\n")) !== false) {
+            $text = substr($text, $mPos + 9);
+        }
+        // Skip assistant replies already included verbatim under --- STEPS ---
+        if ($role === 'ASSISTANT' && isset($stepBodies[trim($text)])) {
+            continue;
+        }
+        $logEntries[] = "[{$role}]:\n{$text}";
+    }
+
+    if (!empty($logEntries)) {
+        $output .= "\n--- CONVERSATION LOG (User Prompts & Initial Plan) ---\n\n";
+        $output .= implode("\n\n", $logEntries) . "\n\n";
     }
 
     echo json_encode(['success' => true, 'export_text' => $output]);
     exit;
 }
     
-    
-    
-   
 // ── SAVE PLAN ────────────────────────────────────────────────────────────
 if ($action === 'save_plan') {
     $chatSessionId = $data['chat_session_id'] ?? '';
@@ -398,8 +571,38 @@ if ($action === 'save_conversation') {
     exit;
 }
 
+// ── STOP WAITING / CANCEL GENERATION ────────────────────────────────────
+if ($action === 'stop_waiting') {
+    $sessionId = $data['chat_session_id'] ?? $_GET['chat_session_id'] ?? '';
+    if ($sessionId) {
+        $pdo->prepare("UPDATE wrish_chat_sessions SET is_generating = 0 WHERE session_id = ? AND user_id = ?")
+            ->execute([$sessionId, $userId]);
+
+        $pidFile = PROJECT_ROOT . "/temp/wrish_pid_{$sessionId}.pid";
+        if (file_exists($pidFile)) {
+            $pid = (int)trim(file_get_contents($pidFile));
+            if ($pid > 0) {
+                if (function_exists('posix_kill')) {
+                    @posix_kill($pid, SIGTERM);
+                } else {
+                    @exec("kill -15 " . escapeshellarg($pid) . " 2>/dev/null");
+                }
+            }
+            @unlink($pidFile);
+        }
+
+        $reqFile = PROJECT_ROOT . "/temp/wrish_req_{$sessionId}.json";
+        if (file_exists($reqFile)) {
+            @unlink($reqFile);
+        }
+    }
+    echo json_encode(['success' => true]);
+    exit;
+}
+
 // ── LOAD CHAT ────────────────────────────────────────────────────────────
 if ($action === 'load_chat') {
+    wrishReconcileStaleFlags($pdo, (int)$userId);
     $sessionId = $_GET['session_id'] ?? '';
     
     $stmt = $pdo->prepare("SELECT * FROM wrish_conversation WHERE user_id = ? AND session_id = ? ORDER BY id ASC");
@@ -447,18 +650,26 @@ if ($action === 'load_chat') {
         'sessionTopic' => $sessSettingsRow['session_topic'] ?? $globalSettings['session_topic'] ?? '',
         'contextExtra' => $sessSettingsRow['context_extra'] ?? $globalSettings['context_extra'] ?? '',
         'offlineMode' => (bool)($sessSettingsRow['offline_mode'] ?? $globalSettings['offline_mode'] ?? 0),
-        'overwriteDone' => (bool)($sessSettingsRow['overwrite_done'] ?? $globalSettings['overwrite_done'] ?? 0)
+        'overwriteDone' => (bool)($sessSettingsRow['overwrite_done'] ?? $globalSettings['overwrite_done'] ?? 0),
+        'modelOverride' => $sessSettingsRow['model_override'] ?? $globalSettings['model_override'] ?? '',
+        'fallbackModel' => $sessSettingsRow['fallback_model'] ?? $globalSettings['fallback_model'] ?? '',
+        'generatorConfigId' => !empty($sessSettingsRow['generator_config_id']) ? $sessSettingsRow['generator_config_id'] : (!empty($globalSettings['generator_config_id']) ? $globalSettings['generator_config_id'] : \App\Service\WrishEngine::CREATIVE_CONFIG_ID),
+        'globalGeneratorConfigId' => !empty($globalSettings['generator_config_id']) ? $globalSettings['generator_config_id'] : \App\Service\WrishEngine::CREATIVE_CONFIG_ID,
+        'muteNotifications' => (bool)($sessSettingsRow['mute_notifications'] ?? $globalSettings['mute_notifications'] ?? 0)
     ];
 
     $engine = new \App\Service\WrishEngine();
-    $activeRun = $engine->getActiveRun($userId, $sessionId);
+    $activeRun = wrishEnrichActiveRun($pdo, $engine->getActiveRun($userId, $sessionId), $sessionId);
+    
+    $stmt = $pdo->prepare("SELECT is_generating FROM wrish_chat_sessions WHERE session_id = ? AND user_id = ?");
+    $stmt->execute([$sessionId, $userId]);
+    $isGenerating = (bool)$stmt->fetchColumn();
 
-    echo json_encode(['success' => true, 'conversation' => $conversation, 'plan' => $plan, 'active_run' => $activeRun, 'settings' => $settings]);
+    wrishAppendPendingUserMsg($conversation, $sessionId, $isGenerating);
+
+    echo json_encode(['success' => true, 'conversation' => $conversation, 'plan' => $plan, 'active_run' => $activeRun, 'settings' => $settings, 'is_generating' => $isGenerating]);
     exit;
 }
-    
-    
-    
    
 // ── DELETE CHAT ──────────────────────────────────────────────────────────
 if ($action === 'delete_chat') {
@@ -478,10 +689,68 @@ if ($action === 'delete_chat') {
     $pdo->prepare("DELETE FROM wrish_chat_sessions WHERE user_id = ? AND session_id = ?")->execute([$userId, $sessionId]);
     $pdo->prepare("DELETE FROM wrish_conversation WHERE user_id = ? AND session_id = ?")->execute([$userId, $sessionId]);
     $pdo->prepare("DELETE FROM wrish_session_settings WHERE user_id = ? AND session_id = ?")->execute([$userId, $sessionId]);
+
+    $pidFile = PROJECT_ROOT . "/temp/wrish_pid_{$sessionId}.pid";
+    if (file_exists($pidFile)) {
+        $pid = (int)trim(file_get_contents($pidFile));
+        if ($pid > 0) {
+            if (function_exists('posix_kill')) {
+                @posix_kill($pid, SIGTERM);
+            } else {
+                @exec("kill -15 " . escapeshellarg($pid) . " 2>/dev/null");
+            }
+        }
+        @unlink($pidFile);
+    }
+
+    $reqFile = PROJECT_ROOT . "/temp/wrish_req_{$sessionId}.json";
+    if (file_exists($reqFile)) {
+        @unlink($reqFile);
+    }
     
     echo json_encode(['success' => true]);
     exit;
 }
+
+// ── REWIND / RETRY LAST TURN (API & EXPORT MODE) ─────────────────────────
+if ($action === 'rewind_turn') {
+    try {
+        $sessionId = $data['chat_session_id'] ?? '';
+        if (!$sessionId) {
+            echo json_encode(['error' => 'Missing chat_session_id']);
+            exit;
+        }
+        $engine = new \App\Service\WrishEngine();
+        $originalPrompt = $engine->rewindLastTurn($userId, $sessionId);
+        
+        echo json_encode([
+            'success' => true, 
+            'original_prompt' => $originalPrompt
+        ]);
+    } catch (Exception $e) {
+        echo json_encode(['error' => $e->getMessage()]);
+    }
+    exit;
+}
+
+// ── ROLLBACK TO SPECIFIC STEP (SPLASHU-STYLE) ───────────────────────────
+if ($action === 'rollback_to_step') {
+    try {
+        $sessionId = $data['chat_session_id'] ?? '';
+        $stepOrder = isset($data['step_order']) ? (int)$data['step_order'] : -1;
+        if (!$sessionId || $stepOrder < 0) {
+            echo json_encode(['error' => 'Missing chat_session_id or invalid step_order']);
+            exit;
+        }
+        $engine = new \App\Service\WrishEngine();
+        $originalPrompt = $engine->rollbackToStep($userId, $sessionId, $stepOrder);
+        echo json_encode(['success' => true, 'original_prompt' => $originalPrompt]);
+    } catch (Exception $e) {
+        echo json_encode(['error' => $e->getMessage()]);
+    }
+    exit;
+}
+
 // ── DETERMINE NEXT TURN (NEW, v2) ────────────────────────────────────────
 // Tells the UI what the next turn's kind is (plan|step|done) without
 // making any AI call — used so the UI can render the right controls
@@ -503,13 +772,9 @@ if ($action === 'next_turn_info') {
     exit;
 }
 
-// ── RUN STEP (v2 — API MODE) ─────────────────────────────────────────────
-// Does exactly one turn — whichever kind determineNextTurn() says is next
-// — via a live API call. Zero classification/parsing for step turns; the
-// one-time step-title extraction only ever runs internally, immediately
-// after turn 1 (battle plan creation). $message is the existing message
-// input box's text, included in the prompt exactly where it already sits
-// today (end of context, as the QUERY).
+// ── RUN STEP (v2 — ASYNC API MODE) ─────────────────────────────────────────────
+// Submits a background runner request so Wrish operates asynchronously 
+// allowing large context/large response generations to not block the browser.
 if ($action === 'run_step') {
     try {
         $sessionId = $data['chat_session_id'] ?? '';
@@ -523,9 +788,87 @@ if ($action === 'run_step') {
         $settings = $data['settings'] ?? [];
         $runId = isset($data['run_id']) ? (int)$data['run_id'] : null;
 
-        $result = $engine->runStep($userId, $sessionId, $userInput, $settings, $runId);
+        if (!empty($settings)) {
+            $setStmt = $pdo->prepare("
+                INSERT INTO wrish_session_settings (session_id, user_id, depth, session_topic, offline_mode, auto_advance, friction_intensity, context_extra, overwrite_done, model_override, fallback_model, generator_config_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON DUPLICATE KEY UPDATE
+                depth=VALUES(depth), session_topic=VALUES(session_topic), offline_mode=VALUES(offline_mode),
+                auto_advance=VALUES(auto_advance), friction_intensity=VALUES(friction_intensity), context_extra=VALUES(context_extra), overwrite_done=VALUES(overwrite_done), model_override=VALUES(model_override), fallback_model=VALUES(fallback_model), generator_config_id=VALUES(generator_config_id)
+            ");
+            $setStmt->execute([
+                $sessionId, $userId,
+                $settings['depth'] ?? 'standard', $settings['sessionTopic'] ?? '',
+                !empty($settings['offlineMode']) ? 1 : 0, !empty($settings['autoAdvance']) ? 1 : 0,
+                $settings['frictionIntensity'] ?? 'medium', $settings['contextExtra'] ?? '',
+                !empty($settings['overwriteDone']) ? 1 : 0, $settings['modelOverride'] ?? '',
+                $settings['fallbackModel'] ?? '',
+                trim((string)($settings['generatorConfigId'] ?? '')) ?: null
+            ]);
+        }
 
-        echo json_encode(['success' => true] + $result);
+        if (empty($settings['offlineMode'])) {
+            $cntStmt = $pdo->prepare("SELECT COUNT(*) FROM wrish_conversation WHERE user_id = ? AND session_id = ?");
+            $cntStmt->execute([$userId, $sessionId]);
+            $convCountBefore = (int)$cntStmt->fetchColumn();
+
+            // Write request to temp file
+            $reqFile = PROJECT_ROOT . "/temp/wrish_req_{$sessionId}.json";
+            if (!is_dir(dirname($reqFile))) mkdir(dirname($reqFile), 0777, true);
+            file_put_contents($reqFile, json_encode([
+                'user_id' => $userId,
+                'session_id' => $sessionId,
+                'message' => $userInput,
+                'settings' => $settings,
+                'run_id' => $runId,
+                'conv_count_before' => $convCountBefore,
+                'ts' => (int)round(microtime(true) * 1000)
+            ]));
+
+            // Upsert the session so the UI polling sees the flag accurately 
+            // even on a brand new session that wasn't in DB yet.
+            $stmt = $pdo->prepare("
+                INSERT INTO wrish_chat_sessions (session_id, user_id, title, is_generating, updated_at)
+                VALUES (?, ?, ?, 1, NOW())
+                ON DUPLICATE KEY UPDATE is_generating = 1, updated_at = NOW()
+            ");
+            $title = $userInput ? mb_substr($userInput, 0, 40) : 'New Session';
+            $stmt->execute([$sessionId, $userId, $title]);
+
+            // TRIGGER ASYNC GENERATION VIA PYAPI
+            $pyapiUrl = rtrim($GLOBALS['WORDNET_PYAPI_URL'] ?? 'http://127.0.0.1:8009', '/');
+            $ch = curl_init($pyapiUrl . '/aiprovider/wrish_bg');
+            curl_setopt($ch, CURLOPT_POST, 1);
+            curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode([
+                'session_id' => $sessionId,
+                'user_id' => $userId
+            ]));
+            curl_setopt($ch, CURLOPT_HTTPHEADER, ['Content-Type: application/json']);
+            curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+            curl_setopt($ch, CURLOPT_TIMEOUT, 5);
+            $pyResp = curl_exec($ch);
+            $pyHttpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+            $pyErr = curl_error($ch);
+            curl_close($ch);
+
+            if ($pyResp === false || $pyHttpCode < 200 || $pyHttpCode >= 300) {
+                $pdo->prepare("UPDATE wrish_chat_sessions SET is_generating = 0 WHERE session_id = ? AND user_id = ?")
+                    ->execute([$sessionId, $userId]);
+                if (file_exists($reqFile)) {
+                    @unlink($reqFile);
+                }
+                echo json_encode(['error' => 'Failed to reach PyAPI background service: ' . ($pyErr ?: "HTTP {$pyHttpCode}")]);
+                exit;
+            }
+
+            echo json_encode(['success' => true, 'status' => 'processing']);
+            exit;
+        } else {
+            // Fallback just in case, offlineMode should normally hit exportStepPrompt
+            $result = $engine->runStep($userId, $sessionId, $userInput, $settings, $runId);
+            echo json_encode(['success' => true] + $result);
+            exit;
+        }
     } catch (Exception $e) {
         echo json_encode(['error' => $e->getMessage()]);
     }
@@ -556,16 +899,14 @@ if ($action === 'export_step_prompt') {
         $fullContext = "";
 
         // AI INSTRUCTIONS: the system_role + instructions from the active
-        // wrish_showrunner_v1 generator config. These are normally injected
-        // live as a system message in callGenerator() and never persisted
-        // anywhere else — so without this block they're absent from every
-        // export, not just recently.
+        // wrish_showrunner_v1 generator config.
         $stmt = $pdo->prepare("
             SELECT system_role, instructions FROM generator_config
             WHERE config_id = ? AND active = 1 AND (user_id = ? OR user_id IS NULL)
             ORDER BY user_id IS NULL ASC LIMIT 1
         ");
-        $stmt->execute([\App\Service\WrishEngine::CREATIVE_CONFIG_ID, $userId]);
+        $resolvedCfgId = $engine->resolveCreativeConfigId($userId, $sessionId, $settings);
+        $stmt->execute([$resolvedCfgId, $userId]);
         $genCfg = $stmt->fetch(PDO::FETCH_ASSOC);
         if ($genCfg) {
             $fullContext .= "=== AI INSTRUCTIONS (SYSTEM) ===\n\n";
@@ -586,6 +927,7 @@ if ($action === 'export_step_prompt') {
         $fullContext .= "WRISH SESSION EXPORT\n";
         $fullContext .= "Session ID: " . $sessionId . "\n\n";
 
+        $stepBodies = [];
         if ($plan) {
             $fullContext .= "Plan Title: " . $plan['title'] . "\n";
             if (!empty($plan['premise'])) {
@@ -598,25 +940,43 @@ if ($action === 'export_step_prompt') {
             $steps = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
             foreach ($steps as $step) {
+                $summaryText = (string)($step['result_summary'] ?? '');
+                if (trim($summaryText) !== '') {
+                    $stepBodies[trim($summaryText)] = true;
+                }
                 $fullContext .= "========================================\n";
                 $fullContext .= "STEP " . $step['step_order'] . ": " . $step['title'] . "\n";
                 if (!empty($step['purpose'])) {
                     $fullContext .= "PURPOSE: " . $step['purpose'] . "\n";
                 }
                 $fullContext .= "========================================\n\n";
-                $fullContext .= ($step['result_summary'] ?? '(No result yet)') . "\n\n";
+                $fullContext .= ($summaryText !== '' ? $summaryText : '(No result yet)') . "\n\n";
             }
         } else {
             $fullContext .= "No battle plan found for this session.\n\n";
         }
 
-        $fullContext .= "\n--- CONVERSATION LOG ---\n\n";
+        $logEntries = [];
         $stmt = $pdo->prepare("SELECT role, display_content, content FROM wrish_conversation WHERE user_id = ? AND session_id = ? ORDER BY id ASC");
         $stmt->execute([$userId, $sessionId]);
         while ($msg = $stmt->fetch(PDO::FETCH_ASSOC)) {
-            $role = strtoupper($msg['role']);
-            $text = $msg['display_content'] ?: $msg['content'];
-            $fullContext .= "[{$role}]:\n{$text}\n\n";
+            $role = strtoupper((string)$msg['role']);
+            $text = (string)($msg['display_content'] ?: $msg['content']);
+            if ($role === 'USER' && ($mPos = strrpos($text, "\n\nQUERY:\n")) !== false) {
+                $text = substr($text, $mPos + 9);
+            }
+            if ($role === 'ASSISTANT' && isset($stepBodies[trim($text)])) {
+                continue;
+            }
+            if ($role === 'USER' && !empty($stepBodies) && str_starts_with(trim($text), 'Write this step now:')) {
+                continue;
+            }
+            $logEntries[] = "[{$role}]:\n{$text}";
+        }
+
+        if (!empty($logEntries)) {
+            $fullContext .= "\n--- CONVERSATION LOG (Initial Plan & Non-Step Turns) ---\n\n";
+            $fullContext .= implode("\n\n", $logEntries) . "\n\n";
         }
 
         $fullContext .= "\n--- NEXT STEP PROMPT (this is the one to run externally) ---\n\n";
@@ -629,14 +989,7 @@ if ($action === 'export_step_prompt') {
     exit;
 }
 
-
-
-
 // ── INJECT STEP (v2 — EXPORT MODE, step B) ───────────────────────────────
-// Persists a pasted-in creative response for whichever turn is currently
-// next, and commits it exactly like a live API turn would (including the
-// one-time step-title extraction if this was turn 1). Zero API calls
-// beyond that single internal extraction call when applicable.
 if ($action === 'inject_step') {
     try {
         $sessionId = $data['chat_session_id'] ?? '';
@@ -658,11 +1011,6 @@ if ($action === 'inject_step') {
 }
 
 // ── REPLACE LAST ASSISTANT MESSAGE (v2 — EXPORT MODE ONLY) ───────────────
-// Corrects an accidental bad paste. Only ever touches the most recent
-// assistant message — by design, never an arbitrary historical one — since
-// that's the only message that hasn't yet caused any downstream plan/step
-// state to unwind. The human can keep editing/replacing freely until they
-// click the next-step action, at which point that content is committed.
 if ($action === 'replace_last_response') {
     try {
         $sessionId = $data['chat_session_id'] ?? '';
@@ -730,13 +1078,3 @@ if ($action === 'cancel_run') {
     echo json_encode(['success' => true, 'run' => $engine->getRun($userId, $runId)]);
     exit;
 }
-
-
-
-
-
-
-
-    
-    
-    

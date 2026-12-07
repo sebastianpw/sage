@@ -15,7 +15,7 @@ $hub = new CinemagicHubManager($pdo);
 <html lang="en" data-theme="dark">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Cinemagic Magazine Hub · SAGE AI</title>
 <script>
 (function(){
@@ -60,7 +60,9 @@ $hub = new CinemagicHubManager($pdo);
 
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 html { font-size: 14px; }
+html, body { touch-action: manipulation; }
 body { font-family: var(--font-body); background: var(--bg-void); color: var(--text-body); min-height: 100vh; line-height: 1.6; overflow-x:hidden;}
+input:not([type="checkbox"]):not([type="radio"]), select, textarea { font-size: 16px !important; }
 
 .hub-layout { display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
 
@@ -89,6 +91,22 @@ body { font-family: var(--font-body); background: var(--bg-void); color: var(--t
 .sidebar-overlay { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.5); backdrop-filter: blur(2px); z-index: 150; opacity: 0; transition: opacity 0.3s; }
 .sidebar-top { padding: 14px 16px 8px; flex-shrink: 0; }
 .sidebar-label { font-family: var(--font-mono); font-size: 10px; letter-spacing: 0.15em; text-transform: uppercase; color: var(--text-dim); font-weight: 700; margin-bottom: 8px; display:flex; justify-content:space-between; align-items:center; }
+.sidebar-series-areas { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: hidden; }
+.sidebar-series-pane { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: hidden; }
+.sidebar-series-pane + .sidebar-series-pane { border-top: 1px solid var(--border); }
+.sidebar-pane-hdr { padding: 8px 16px 6px; font-family: var(--font-mono); font-size: 9px; letter-spacing: 0.15em; text-transform: uppercase; color: var(--text-muted); font-weight: 700; display: flex; justify-content: space-between; align-items: center; flex-shrink: 0; background: var(--bg-base); }
+.sidebar-pane-list { display: flex; flex-direction: column; overflow-y: auto; flex: 1; min-height: 0; }
+.sidebar-series-row { display: flex; align-items: stretch; position: relative; transition: background 0.12s; }
+.sidebar-series-row:hover { background: var(--bg-hover); }
+.sidebar-series-row.is-active { background: var(--amber-glow); }
+.sidebar-series-row.is-active::before { content: ''; position: absolute; left: 0; top: 4px; bottom: 4px; width: 3px; background: var(--amber); border-radius: 0 3px 3px 0; }
+.sidebar-series-row .nav-item { flex: 1; min-width: 0; padding: 9px 12px 9px 4px; background: transparent !important; }
+.sidebar-series-row .nav-item.active::before { display: none; }
+.series-drag-handle { width: 30px; display: flex; align-items: center; justify-content: center; color: var(--text-dim); cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; flex-shrink: 0; transition: color 0.15s; }
+.sidebar-series-row:hover .series-drag-handle, .series-drag-handle:active { color: var(--amber); }
+.series-drag-handle:active { cursor: grabbing; }
+.series-drag-handle svg { width: 14px; height: 14px; fill: currentColor; pointer-events: none; }
+.sidebar-series-row.dragging-placeholder { opacity: 0.22; background: var(--amber-glow); }
 
 .nav-item { display: flex; align-items: center; gap: 9px; padding: 12px 16px; color: var(--text-muted); text-decoration: none; font-size: 13px; border: none; background: none; width: 100%; text-align: left; cursor: pointer; transition: all 0.12s; position: relative; font-family: var(--font-body); border-bottom: 1px solid transparent; }
 .nav-item svg { width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-width: 1.5; flex-shrink: 0; }
@@ -107,6 +125,27 @@ body { font-family: var(--font-body); background: var(--bg-void); color: var(--t
 .cover-card:hover { transform: translateY(-2px); border-color: var(--amber); box-shadow: 0 8px 24px rgba(0,0,0,0.4); }
 .cover-image { width: 100%; aspect-ratio: 2/3; object-fit: cover; background: var(--bg-void); border-bottom: 1px solid var(--border); display: block; color: transparent; }
 .cover-title { padding: 12px 8px; font-family: var(--font-display); font-size: 13px; font-weight: 700; color: var(--text-bright); text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cover-footer { display: flex; align-items: center; gap: 3px; padding: 0 6px; height: 44px; }
+.cover-footer-title { flex: 1; min-width: 0; font-family: var(--font-display); font-size: 13px; font-weight: 700; color: var(--text-bright); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cover-action-btn { width: 26px; height: 26px; border-radius: var(--radius-sm); background: var(--bg-float); border: 1px solid var(--border); color: var(--text-muted); display: flex; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0; padding: 0; transition: all 0.15s; }
+.cover-action-btn:hover { background: var(--bg-hover); border-color: var(--border-mid); color: var(--text-bright); }
+.cover-action-btn.publish { color: var(--green); border-color: rgba(34,197,94,0.3); }
+.cover-action-btn.publish:hover { background: rgba(34,197,94,0.15); border-color: var(--green); }
+.cover-action-btn.unpublish { color: var(--amber); border-color: rgba(245,158,11,0.3); }
+.cover-action-btn.unpublish:hover { background: rgba(245,158,11,0.15); border-color: var(--amber); }
+.cover-action-btn.pause { color: var(--blue); border-color: rgba(59,130,246,0.3); }
+.cover-action-btn.pause:hover { background: rgba(59,130,246,0.15); border-color: var(--blue); }
+.cover-action-btn.resume { color: var(--amber); border-color: rgba(245,158,11,0.4); background: var(--amber-glow); }
+.cover-action-btn.resume:hover { background: rgba(245,158,11,0.22); border-color: var(--amber); }
+.cover-paused-badge { position: absolute; top: 8px; right: 8px; z-index: 10; padding: 3px 7px; border-radius: 4px; background: rgba(13,13,17,0.86); border: 1px solid var(--amber); color: var(--amber); font-family: var(--font-mono); font-size: 9px; font-weight: 700; letter-spacing: 0.1em; pointer-events: none; }
+.cover-card.is-paused .cover-image { opacity: 0.58; filter: grayscale(25%); }
+.cover-action-btn svg { width: 14px; height: 14px; stroke: currentColor; fill: none; stroke-width: 2; }
+.cover-media-wrap { position: relative; display: block; }
+.cover-drag-handle { position: absolute; top: 8px; left: 8px; z-index: 10; width: 30px; height: 30px; border-radius: 6px; background: rgba(13,13,17,0.78); border: 1px solid rgba(255,255,255,0.16); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); color: var(--text-bright); display: flex; align-items: center; justify-content: center; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; transition: color 0.15s, border-color 0.15s, background 0.15s; }
+.cover-drag-handle:hover, .cover-drag-handle:active { color: var(--amber); border-color: var(--amber); background: rgba(13,13,17,0.92); }
+.cover-drag-handle:active { cursor: grabbing; }
+.cover-drag-handle svg { width: 14px; height: 14px; fill: currentColor; pointer-events: none; }
+.cover-card.dragging-placeholder { opacity: 0.22; border-style: dashed; border-color: var(--amber); }
 @media (min-width: 600px) {
     .covers-grid { grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); }
 }
@@ -120,7 +159,7 @@ body { font-family: var(--font-body); background: var(--bg-void); color: var(--t
 .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 .form-group { display: flex; flex-direction: column; gap: 6px; }
 .form-label { font-family: var(--font-mono); font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--text-muted); }
-.form-control { background: var(--bg-float); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 14px; font-family: var(--font-body); font-size: 14px; color: var(--text-bright); outline: none; transition: 0.15s; resize: vertical; width:100%; box-sizing:border-box;}
+.form-control { background: var(--bg-float); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 14px; font-family: var(--font-body); font-size: 16px; color: var(--text-bright); outline: none; transition: 0.15s; resize: vertical; width:100%; box-sizing:border-box;}
 .form-control:focus { border-color: var(--amber); }
 select.form-control { cursor: pointer; }
 
@@ -188,6 +227,13 @@ input:checked + .toggle-slider:before { background: var(--amber); transform: tra
 .spinner { width: 20px; height: 20px; border: 2px solid var(--border); border-top-color: var(--amber); border-radius: 50%; animation: spin 0.6s linear infinite; margin: 20px auto; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
+.cli-log-box { background: #050608; border: 1px solid var(--border-mid); border-radius: var(--radius); padding: 12px 14px; font-family: var(--font-mono); font-size: 11px; line-height: 1.55; height: 46vh; min-height: 220px; overflow-y: auto; color: #9ca3af; white-space: pre-wrap; word-break: break-word; }
+.cli-line-header { color: var(--amber); font-weight: 700; margin-top: 6px; }
+.cli-line-header:first-child { margin-top: 0; }
+.cli-line-success { color: var(--green); font-weight: 700; margin-top: 6px; }
+.cli-line-error { color: var(--red); font-weight: 700; margin-top: 4px; }
+.cli-line-info { color: #9ca3af; }
+#rolloutStatusModalBackdrop { z-index: 300020; }
 #toast-container { position: fixed; bottom: 20px; right: 20px; z-index: 9999; display: flex; flex-direction: column; gap: 8px; }
 .toast { background: var(--bg-float); border: 1px solid var(--border-mid); border-radius: var(--radius); padding: 12px 20px; font-size: 13px; color: var(--text-bright); box-shadow: 0 10px 30px rgba(0,0,0,0.5); animation: slideIn 0.2s ease; }
 .toast.success { border-left: 3px solid var(--green); }
@@ -250,11 +296,28 @@ input:checked + .toggle-slider:before { background: var(--amber); transform: tra
     <div class="sidebar-overlay" id="sidebar-overlay" onclick="toggleSidebar()"></div>
 
     <nav class="sidebar" id="sidebar">
+        <div class="sidebar-top" style="border-bottom:1px solid var(--border); padding-bottom:12px;">
+            <button style="display: none;" class="btn-primary" id="btn-rollout-all-published" onclick="rolloutAllPublished()" style="width:100%; justify-content:center;" title="Rollout all published series to GitHub Pages">
+                <svg viewBox="0 0 24 24" style="width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:2;"><path d="M9 19c-5 1.5-5-2.5-7-3m14 6v-3.87a3.37 3.37 0 0 0-.94-2.61c3.14-.35 6.44-1.54 6.44-7A5.44 5.44 0 0 0 20 4.77 5.07 5.07 0 0 0 19.91 1S18.73.65 16 2.48a13.38 13.38 0 0 0-7 0C6.27.65 5.09 1 5.09 1A5.07 5.07 0 0 0 5 4.77a5.44 5.44 0 0 0-1.5 3.78c0 5.42 3.3 6.61 6.44 7A3.37 3.37 0 0 0 9 18.13V22"/></svg>
+                Rollout All Published
+            </button>
+            <label class="toggle-wrap" style="margin-top:10px; cursor:pointer;" title="After git push succeeds, sparse-purge rolled-out cinemagic_hub/{series} folders from local phone storage">
+                <span class="toggle-switch">
+                    <input type="checkbox" id="purge-after-push-cb" checked onchange="savePurgePref()">
+                    <span class="toggle-slider"></span>
+                </span>
+                <span class="toggle-label" style="font-size:10px;">Purge local files after push</span>
+            </label>
+        </div>
         <div class="sidebar-top">
             <div class="sidebar-label">Overview</div>
-            <button class="nav-item active" data-view="dashboard" onclick="switchView('dashboard', this)">
+            <button class="nav-item active" data-view="dashboard" onclick="switchDashboard('published', this)">
                 <svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg>
                 Dashboard
+            </button>
+            <button class="nav-item" data-view="drafts" onclick="switchDashboard('draft', this)">
+                <svg viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
+                Drafts
             </button>
             <button class="nav-item" data-view="sitemaps" onclick="switchView('sitemaps', this)">
                 <svg viewBox="0 0 24 24"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/></svg>
@@ -277,7 +340,22 @@ input:checked + .toggle-slider:before { background: var(--amber); transform: tra
                 </button>
             </div>
         </div>
-        <div id="sidebar-series-list" style="display:flex; flex-direction:column; overflow-y:auto; flex:1;"></div>
+        <div class="sidebar-series-areas">
+            <div class="sidebar-series-pane">
+                <div class="sidebar-pane-hdr">
+                    <span>Published</span>
+                    <span id="sidebar-pub-count" style="color:var(--green);">0</span>
+                </div>
+                <div id="sidebar-series-published" class="sidebar-pane-list"></div>
+            </div>
+            <div class="sidebar-series-pane">
+                <div class="sidebar-pane-hdr">
+                    <span>Drafts</span>
+                    <span id="sidebar-draft-count" style="color:var(--amber);">0</span>
+                </div>
+                <div id="sidebar-series-drafts" class="sidebar-pane-list"></div>
+            </div>
+        </div>
     </nav>
 
     <main class="main-content" id="main-content">
@@ -326,7 +404,7 @@ input:checked + .toggle-slider:before { background: var(--amber); transform: tra
             <div class="card">
                 <div class="card-hdr">
                     <div class="card-title">Magazine PDFs</div>
-                    <button class="btn-icon" onclick="loadGalleryPdfs()" title="Refresh">
+                    <button class="btn-icon" onclick="syncPendingPdfJobsBackground(true)" title="Sync & Refresh">
                         <svg viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
                     </button>
                 </div>
@@ -365,6 +443,10 @@ input:checked + .toggle-slider:before { background: var(--amber); transform: tra
                         <button class="btn-secondary" id="btn-pdf-export" onclick="openPdfExportView()" style="display:none;" title="Export PDF Issues">
                             <svg viewBox="0 0 24 24" style="width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:1.5;"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
                             PDF
+                        </button>
+                        <button class="btn-secondary" id="btn-mp4-export" onclick="openMp4ExportView()" style="display:none;" title="Export MP4 Scroll">
+                            <svg viewBox="0 0 24 24" style="width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:1.5;"><rect x="2" y="2" width="20" height="20" rx="2.18" ry="2.18"></rect><line x1="7" y1="2" x2="7" y2="22"></line><line x1="17" y1="2" x2="17" y2="22"></line><line x1="2" y1="12" x2="22" y2="12"></line><line x1="2" y1="7" x2="7" y2="7"></line><line x1="2" y1="17" x2="7" y2="17"></line><line x1="17" y1="17" x2="22" y2="17"></line><line x1="17" y1="7" x2="22" y2="7"></line></svg>
+                            MP4
                         </button>
                         <button class="btn-primary" onclick="saveSeries()">Save</button>
                         <button class="btn-icon" style="color:var(--red);" onclick="deleteSeries()" id="btn-delete" style="display:none;" title="Delete Series">
@@ -414,20 +496,20 @@ input:checked + .toggle-slider:before { background: var(--amber); transform: tra
                                 <option value="sgtac">SGTAC (Dark Base, Gold Accents)</option>
                                 <option value="light_minimal">Light Minimal (White Base, Clean)</option>
                                 <option value="manga_classic">Manga Classic (Cream Base, Bold Black)</option>
-                                <option value="anime_bleed">Anime Full Bleed (Black, No Margins)</option>
+                                <option value="anime_bleed" selected>Anime Full Bleed (Black, No Margins)</option>
                             </select>
 
                             <label class="form-label" style="margin-top:12px;">PDF Page Size</label>
                             <select class="form-control" id="series-pdf-page-size">
                                 <option value="A4">Standard A4 (Upright)</option>
                                 <option value="A4_landscape">Standard A4 (Landscape)</option>
-                                <option value="A4_auto">A4 Auto (Mixed Orientation)</option>
+                                <option value="A4_auto" selected>A4 Auto (Mixed Orientation)</option>
                                 <option value="square">A4 Width Square (210x210mm)</option>
                             </select>
                             
                             <label class="toggle-wrap" style="margin-top:12px;" title="Render upright images full height in PDF exports">
                                 <span class="toggle-switch">
-                                    <input type="checkbox" id="series-pdf-upright">
+                                    <input type="checkbox" id="series-pdf-upright" checked>
                                     <span class="toggle-slider"></span>
                                 </span>
                                 <span class="toggle-label">PDF: Full-Page Upright Images</span>
@@ -435,7 +517,7 @@ input:checked + .toggle-slider:before { background: var(--amber); transform: tra
                             
                             <label class="toggle-wrap" style="margin-top:6px;" title="Render landscape images full height/width in PDF exports">
                                 <span class="toggle-switch">
-                                    <input type="checkbox" id="series-pdf-landscape">
+                                    <input type="checkbox" id="series-pdf-landscape" checked>
                                     <span class="toggle-slider"></span>
                                 </span>
                                 <span class="toggle-label">PDF: Full-Page Landscape Images</span>
@@ -443,7 +525,7 @@ input:checked + .toggle-slider:before { background: var(--amber); transform: tra
                             
                             <label class="toggle-wrap" style="margin-top:6px;" title="Do not render standard text blocks below images">
                                 <span class="toggle-switch">
-                                    <input type="checkbox" id="series-pdf-disable-texts">
+                                    <input type="checkbox" id="series-pdf-disable-texts" checked>
                                     <span class="toggle-slider"></span>
                                 </span>
                                 <span class="toggle-label">PDF: Disable Text Blocks</span>
@@ -451,7 +533,7 @@ input:checked + .toggle-slider:before { background: var(--amber); transform: tra
 
                             <label class="toggle-wrap" style="margin-top:6px;" title="Do not render Fuki/Speech bubbles on images">
                                 <span class="toggle-switch">
-                                    <input type="checkbox" id="series-pdf-disable-fuki">
+                                    <input type="checkbox" id="series-pdf-disable-fuki" checked>
                                     <span class="toggle-slider"></span>
                                 </span>
                                 <span class="toggle-label">PDF: Disable Fuki Texts</span>
@@ -460,7 +542,7 @@ input:checked + .toggle-slider:before { background: var(--amber); transform: tra
                             <!-- WEB SWITCHES -->
                             <label class="toggle-wrap" style="margin-top:16px; border-top: 1px solid var(--border); padding-top: 12px;" title="Do not render standard text blocks in the web reader">
                                 <span class="toggle-switch">
-                                    <input type="checkbox" id="series-web-disable-texts">
+                                    <input type="checkbox" id="series-web-disable-texts" checked>
                                     <span class="toggle-slider"></span>
                                 </span>
                                 <span class="toggle-label">Web: Disable Text Blocks</span>
@@ -468,7 +550,7 @@ input:checked + .toggle-slider:before { background: var(--amber); transform: tra
 
                             <label class="toggle-wrap" style="margin-top:6px;" title="Do not render Fuki/Speech bubbles in the web reader">
                                 <span class="toggle-switch">
-                                    <input type="checkbox" id="series-web-disable-fuki">
+                                    <input type="checkbox" id="series-web-disable-fuki" checked>
                                     <span class="toggle-slider"></span>
                                 </span>
                                 <span class="toggle-label">Web: Disable Fuki Texts</span>
@@ -568,7 +650,7 @@ input:checked + .toggle-slider:before { background: var(--amber); transform: tra
                     <p style="font-size:13px;color:var(--text-muted);line-height:1.6;">
                         Select an episode (Sequence) and export it as a styled PDF per language.
                         Images are packaged directly on the server and sent to PyAPI.
-                        You receive a ZIP with one PDF per language.
+                        Each selected language is stored directly as an individual PDF.
                     </p>
 
                     <div class="form-group">
@@ -604,7 +686,7 @@ input:checked + .toggle-slider:before { background: var(--amber); transform: tra
             <div class="card">
                 <div class="card-hdr">
                     <div class="card-title">Export Jobs</div>
-                    <button class="btn-icon" onclick="refreshPdfJobs()" title="Refresh jobs">
+                    <button class="btn-icon" onclick="syncPendingPdfJobsBackground(true)" title="Sync & Refresh jobs">
                         <svg viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
                     </button>
                 </div>
@@ -613,6 +695,64 @@ input:checked + .toggle-slider:before { background: var(--amber); transform: tra
                 </div>
             </div>
         </div>
+        
+        
+        <!-- MP4 Export View -->
+        <div class="view" id="view-mp4-export">
+            <div class="card">
+                <div class="card-hdr">
+                    <div class="card-title">
+                        MP4 Export &mdash; <span id="mp4-series-label" style="color:var(--amber);">…</span>
+                    </div>
+                    <div class="card-actions">
+                        <button class="btn-secondary" id="btn-mp4-back" onclick="backFromMp4Export()">
+                            ← Back to Series
+                        </button>
+                    </div>
+                </div>
+                <div class="card-body">
+                    <p style="font-size:13px;color:var(--text-muted);line-height:1.6;">
+                        Select an episode to export as a vertical scrolling MP4. Images are stitched together dynamically. To save disk space, only the newest MP4 is kept per episode.
+                    </p>
+
+                    <div class="form-group">
+                        <label class="form-label">PyAPI Base URL</label>
+                        <input type="text" class="form-control" id="mp4-pyapi-url"
+                               value="http://localhost:8009"
+                               placeholder="http://localhost:8009">
+                    </div>
+
+                    <div class="form-group">
+                        <label class="form-label">Episode / Issue (Sequence)</label>
+                        <select class="form-control" id="mp4-sequence-select">
+                            <option value="">— Loading… —</option>
+                        </select>
+                    </div>
+
+                    <button class="btn-primary" onclick="submitMp4ExportJob()" id="mp4-submit-btn"
+                            style="width:100%;justify-content:center;margin-top:4px;">
+                        <svg viewBox="0 0 24 24" style="width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:2;"><rect x="2" y="2" width="20" height="20" rx="2.18" ry="2.18"></rect><line x1="7" y1="2" x2="7" y2="22"></line><line x1="17" y1="2" x2="17" y2="22"></line><line x1="2" y1="12" x2="22" y2="12"></line><line x1="2" y1="7" x2="7" y2="7"></line><line x1="2" y1="17" x2="7" y2="17"></line><line x1="17" y1="17" x2="22" y2="17"></line><line x1="17" y1="7" x2="22" y2="7"></line></svg>
+                        Generate MP4 Export
+                    </button>
+                </div>
+            </div>
+
+            <div class="card">
+                <div class="card-hdr">
+                    <div class="card-title">Export Jobs</div>
+                    <button class="btn-icon" onclick="refreshMp4Jobs()" title="Refresh jobs">
+                        <svg viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+                    </button>
+                </div>
+                <div class="card-body" id="mp4-jobs-list">
+                    <div style="color:var(--text-muted);font-size:13px;">No jobs yet.</div>
+                </div>
+            </div>
+        </div>
+        
+        
+        
+        
 
     </main>
 </div>
@@ -654,10 +794,10 @@ input:checked + .toggle-slider:before { background: var(--amber); transform: tra
             </div>
             <div>
                 <div style="display:flex;gap:6px;margin-bottom:6px;">
-                    <input type="text" id="picker-container-search" class="form-control" placeholder="Search…" oninput="debounceContainerSearch()" style="flex:1;padding:4px 8px;font-size:13px;">
+                    <input type="text" id="picker-container-search" class="form-control" placeholder="Search…" oninput="debounceContainerSearch()" style="flex:1;padding:6px 10px;font-size:16px;">
                     <div style="display:flex;align-items:center;gap:4px;flex-shrink:0;">
                         <button class="btn-icon" style="width:28px;height:28px;" onclick="changeContainerPage(-1)">←</button>
-                        <input type="number" id="picker-container-page" value="1" style="width:36px;text-align:center;background:var(--bg-raised);border:1px solid var(--border);color:var(--amber);border-radius:4px;font-size:12px;height:28px;" onchange="containerCurPage=parseInt(this.value)||1;loadContainers(currentPickerTab)">
+                        <input type="number" id="picker-container-page" value="1" style="width:46px;text-align:center;background:var(--bg-raised);border:1px solid var(--border);color:var(--amber);border-radius:4px;font-size:16px;height:32px;" onchange="containerCurPage=parseInt(this.value)||1;loadContainers(currentPickerTab)">
                         <span style="font-size:10px;color:var(--text-muted);" id="picker-container-total">/ 1</span>
                         <button class="btn-icon" style="width:28px;height:28px;" onclick="changeContainerPage(1)">→</button>
                     </div>
@@ -739,6 +879,32 @@ input:checked + .toggle-slider:before { background: var(--amber); transform: tra
     </div>
 </div>
 
+<!-- Rollout Status CLI Modal -->
+<div class="sb-picker-backdrop" id="rolloutStatusModalBackdrop" onmousedown="if(event.target===this && !_rolloutModalRunning) closeRolloutStatusModal()">
+    <div class="sb-picker-sheet" style="max-width:700px; margin:auto; border-radius:14px; border-bottom:1px solid var(--border); padding-bottom:16px;">
+        <div class="sb-picker-header" style="padding:14px 16px;">
+            <div class="sb-picker-title" style="min-width:0; flex:1;">
+                <span id="rollout-modal-spinner" class="spinner" style="width:14px;height:14px;margin:0;flex-shrink:0;"></span>
+                <span id="rollout-modal-title" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">GitHub Rollout</span>
+            </div>
+            <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
+                <span id="rollout-modal-badge" class="pdf-status-badge processing">RUNNING</span>
+                <button class="sb-picker-close" id="rollout-modal-x" onclick="closeRolloutStatusModal()" disabled>✕</button>
+            </div>
+        </div>
+        <div style="padding:14px 16px 0;">
+            <div id="rollout-status-log" class="cli-log-box"></div>
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-top:12px;gap:12px;">
+                <div style="font-family:var(--font-mono);font-size:11px;color:var(--text-muted);display:flex;gap:12px;">
+                    <span id="rollout-modal-steps">0 steps</span>
+                    <span id="rollout-modal-elapsed">00:00</span>
+                </div>
+                <button class="btn-primary" id="rollout-modal-close-btn" onclick="closeRolloutStatusModal()" disabled>Running…</button>
+            </div>
+        </div>
+    </div>
+</div>
+
 <div id="toast-container"></div>
 
 <script>
@@ -765,6 +931,11 @@ const pdfExport = {
 document.addEventListener('DOMContentLoaded', () => {
     refreshCurrent();
     initLangs();
+    syncPendingPdfJobsBackground(false);
+    initSidebarSeriesDrag('sidebar-series-published');
+    initSidebarSeriesDrag('sidebar-series-drafts');
+    initDashboardGridDrag();
+    initPurgePref();
     
     let savedPy = localStorage.getItem('sage_pyapi_url');
     if (!savedPy) {
@@ -793,11 +964,24 @@ function toggleSidebar() {
     ov.classList.toggle('active');
 }
 
+let dashboardStatus = 'published';
+
+function switchDashboard(status, btn = null) {
+    dashboardStatus = status === 'draft' ? 'draft' : 'published';
+    switchView('dashboard', btn);
+    loadDashboard();
+}
+
 function switchView(view, btn = null) {
     document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
     document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
+    document.querySelectorAll('.sidebar-series-row').forEach(r => r.classList.remove('is-active'));
     document.getElementById('view-' + view).classList.add('active');
-    if (btn) btn.classList.add('active');
+    if (btn) {
+        btn.classList.add('active');
+        const row = btn.closest('.sidebar-series-row');
+        if (row) row.classList.add('is-active');
+    }
     if (window.innerWidth <= 960) {
         document.getElementById('sidebar').classList.remove('open');
         document.getElementById('sidebar-overlay').classList.remove('active');
@@ -811,33 +995,349 @@ function refreshCurrent() {
 }
 
 async function loadDashboard() {
-    const data = await api({ action: 'get_published_magazines_for_local' });
+    const action = dashboardStatus === 'draft'
+        ? 'get_draft_magazines_for_local'
+        : 'get_published_magazines_for_local';
+    const data = await api({ action });
     if (data.success) {
         const grid = document.getElementById('dashboard-covers');
         if (!data.magazines || data.magazines.length === 0) {
-            grid.innerHTML = '<div style="grid-column:1/-1; padding:40px; text-align:center; color:var(--text-muted); font-size:13px;">No published magazines found.</div>';
+            const label = dashboardStatus === 'draft' ? 'draft' : 'published';
+            grid.innerHTML = `<div style="grid-column:1/-1; padding:40px; text-align:center; color:var(--text-muted); font-size:13px;">No ${label} magazines found.</div>`;
             return;
         }
-        grid.innerHTML = data.magazines.map(m => `
-            <a href="api.php?action=preview_series&id=${m.id}" target="_blank" class="cover-card" title="Preview ${escHtml(m.title)}">
-                <img src="${m.resolved_cover ? escHtml(m.resolved_cover) : ''}" class="cover-image" alt="${escHtml(m.title)} Cover" loading="lazy">
-                <div class="cover-title">${escHtml(m.title)}</div>
-            </a>
-        `).join('');
+        const isDraft = dashboardStatus === 'draft';
+        grid.innerHTML = data.magazines.map(m => {
+            const coverMedia = m.resolved_cover
+                ? `<img src="${escHtml(m.resolved_cover)}" class="cover-image" alt="${escHtml(m.title)} Cover" loading="lazy">`
+                : `<div class="cover-image" style="display:flex;align-items:center;justify-content:center;color:var(--text-dim);font-family:var(--font-mono);font-size:11px;">NO COVER</div>`;
+
+            const isPaused = !isDraft && Number(m.is_paused || 0) === 1;
+            const pauseBtn = !isDraft
+                ? (isPaused
+                    ? `<button type="button" class="cover-action-btn resume" title="Resume (Include in Rollout & Content Hub)" onclick="quickTogglePauseSeries(${m.id}, 0, this)">
+                            <svg viewBox="0 0 24 24"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+                       </button>`
+                    : `<button type="button" class="cover-action-btn pause" title="Pause (Keep in Dashboard, exclude from Rollout & Content Hub)" onclick="quickTogglePauseSeries(${m.id}, 1, this)">
+                            <svg viewBox="0 0 24 24"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>
+                       </button>`)
+                : '';
+
+            const statusBtn = isDraft
+                ? `<button type="button" class="cover-action-btn publish" title="Publish Immediately" onclick="quickSetSeriesStatus(${m.id}, 'published', this)">
+                        <svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>
+                   </button>`
+                : `<button type="button" class="cover-action-btn unpublish" title="Unpublish (Move to Drafts)" onclick="quickSetSeriesStatus(${m.id}, 'draft', this)">
+                        <svg viewBox="0 0 24 24"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
+                   </button>`;
+
+            const pausedBadge = isPaused ? '<span class="cover-paused-badge">PAUSED</span>' : '';
+
+            return `<div class="cover-card${isPaused ? ' is-paused' : ''}" data-id="${m.id}">
+                <div class="cover-media-wrap">
+                    <span class="cover-drag-handle" title="Drag to reorder" aria-label="Drag to reorder">
+                        <svg viewBox="0 0 16 16"><circle cx="5.5" cy="3.5" r="1.25"/><circle cx="10.5" cy="3.5" r="1.25"/><circle cx="5.5" cy="8" r="1.25"/><circle cx="10.5" cy="8" r="1.25"/><circle cx="5.5" cy="12.5" r="1.25"/><circle cx="10.5" cy="12.5" r="1.25"/></svg>
+                    </span>
+                    ${pausedBadge}
+                    <a href="api.php?action=preview_series&id=${m.id}" target="_blank" title="Preview ${escHtml(m.title)}" style="display:block;text-decoration:none;">
+                        ${coverMedia}
+                    </a>
+                </div>
+                <div class="cover-footer">
+                    <span class="cover-footer-title" title="${escHtml(m.title)}">${escHtml(m.title)}</span>
+                    <button type="button" class="cover-action-btn" title="Edit Series" onclick="openSeriesEditor(${m.id})">
+                        <svg viewBox="0 0 24 24"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+                    </button>
+                    ${pauseBtn}
+                    ${statusBtn}
+                </div>
+            </div>`;
+        }).join('');
+    }
+}
+
+async function quickTogglePauseSeries(id, nextPaused, btn) {
+    if (btn) btn.disabled = true;
+    const title = btn?.closest('.cover-footer')?.querySelector('.cover-footer-title')?.textContent?.trim() || `#${id}`;
+    const res = await api({ action: 'set_series_paused', id, is_paused: nextPaused });
+    if (res.success) {
+        toast(nextPaused ? `Paused "${title}"` : `Resumed "${title}"`, 'success');
+        refreshCurrent();
+    } else {
+        if (btn) btn.disabled = false;
+        toast(res.error || 'Pause update failed', 'error');
+    }
+}
+
+async function quickSetSeriesStatus(id, status, btn) {
+    if (btn) btn.disabled = true;
+    const title = btn?.closest('.cover-footer')?.querySelector('.cover-footer-title')?.textContent?.trim() || `#${id}`;
+    const res = await api({ action: 'set_series_status', id, status });
+    if (res.success) {
+        toast(status === 'published' ? `Published "${title}"` : `Moved "${title}" to Drafts`, 'success');
+        refreshCurrent();
+    } else {
+        if (btn) btn.disabled = false;
+        toast(res.error || 'Status update failed', 'error');
     }
 }
 
 async function loadSidebar() {
     const data = await api({ action: 'get_series_list' });
-    if (data.success) {
-        document.getElementById('sidebar-series-list').innerHTML = data.series.map(s => `
-            <button class="nav-item" data-id="${s.id}" onclick="openSeriesEditor(${s.id}, this)">
-                <svg viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
-                <span style="flex:1;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escHtml(s.title)}</span>
-                <span class="nav-badge">${s.status === 'published' ? 'PUB' : 'DRF'}</span>
-            </button>
-        `).join('');
-    }
+    if (!data.success) return;
+
+    const editingSeries = document.getElementById('view-series-editor')?.classList.contains('active');
+    const activeId = editingSeries ? document.getElementById('series-id')?.value : null;
+
+    const renderSeriesItems = (items) => {
+        if (!items.length) {
+            return '<div style="padding:10px 16px;font-size:11px;color:var(--text-dim);font-style:italic;">None</div>';
+        }
+        return items.map(s => {
+            const isActive = activeId && String(s.id) === String(activeId);
+            return `<div class="sidebar-series-row${isActive ? ' is-active' : ''}" data-id="${s.id}">
+                <span class="series-drag-handle" title="Drag to reorder" aria-label="Drag to reorder">
+                    <svg viewBox="0 0 16 16"><circle cx="5.5" cy="3.5" r="1.25"/><circle cx="10.5" cy="3.5" r="1.25"/><circle cx="5.5" cy="8" r="1.25"/><circle cx="10.5" cy="8" r="1.25"/><circle cx="5.5" cy="12.5" r="1.25"/><circle cx="10.5" cy="12.5" r="1.25"/></svg>
+                </span>
+                <button type="button" class="nav-item${isActive ? ' active' : ''}" data-id="${s.id}" onclick="openSeriesEditor(${s.id}, this)">
+                    <svg viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+                    <span style="flex:1;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escHtml(s.title)}</span>
+                    <span class="nav-badge" style="${s.status === 'published' && Number(s.is_paused || 0) === 1 ? 'color:var(--amber);border-color:var(--amber-dim);' : ''}">${s.status === 'published' ? (Number(s.is_paused || 0) === 1 ? 'PAU' : 'PUB') : 'DRF'}</span>
+                </button>
+            </div>`;
+        }).join('');
+    };
+
+    const published = data.series.filter(s => s.status === 'published');
+    const drafts    = data.series.filter(s => s.status === 'draft');
+
+    document.getElementById('sidebar-pub-count').textContent   = published.length;
+    document.getElementById('sidebar-draft-count').textContent = drafts.length;
+    document.getElementById('sidebar-series-published').innerHTML = renderSeriesItems(published);
+    document.getElementById('sidebar-series-drafts').innerHTML    = renderSeriesItems(drafts);
+}
+
+function initDashboardGridDrag() {
+    const grid = document.getElementById('dashboard-covers');
+    if (!grid || grid.dataset.dragInit === '1') return;
+    grid.dataset.dragInit = '1';
+
+    const getOrderIds = () => Array.from(grid.querySelectorAll('.cover-card')).map(c => Number(c.dataset.id));
+
+    grid.addEventListener('pointerdown', (e) => {
+        const handle = e.target.closest('.cover-drag-handle');
+        if (!handle) return;
+        if (e.pointerType === 'mouse' && e.button !== 0) return;
+
+        const card = handle.closest('.cover-card');
+        if (!card) return;
+
+        e.preventDefault();
+        e.stopPropagation();
+
+        const rect = card.getBoundingClientRect();
+        const offsetX = e.clientX - rect.left;
+        const offsetY = e.clientY - rect.top;
+        const origOrder = getOrderIds();
+
+        const clone = card.cloneNode(true);
+        clone.classList.remove('dragging-placeholder');
+        clone.style.cssText = `position:fixed;left:${rect.left}px;top:${rect.top}px;width:${rect.width}px;height:${rect.height}px;z-index:99999;pointer-events:none;border:1px solid var(--amber);box-shadow:0 16px 40px rgba(0,0,0,0.7);opacity:0.94;transform:scale(1.03);transition:none;`;
+        document.body.appendChild(clone);
+        card.classList.add('dragging-placeholder');
+
+        const scroller = document.getElementById('main-content');
+
+        const onMove = (ev) => {
+            ev.preventDefault();
+            clone.style.left = (ev.clientX - offsetX) + 'px';
+            clone.style.top  = (ev.clientY - offsetY) + 'px';
+
+            if (scroller) {
+                const sRect = scroller.getBoundingClientRect();
+                const edge = 52;
+                if (ev.clientY < sRect.top + edge) {
+                    scroller.scrollTop -= Math.max(4, (sRect.top + edge - ev.clientY) * 0.45);
+                } else if (ev.clientY > sRect.bottom - edge) {
+                    scroller.scrollTop += Math.max(4, (ev.clientY - (sRect.bottom - edge)) * 0.45);
+                }
+            }
+
+            const siblings = Array.from(grid.querySelectorAll('.cover-card')).filter(c => c !== card);
+            let targetCard = null;
+            for (const sib of siblings) {
+                const r = sib.getBoundingClientRect();
+                if (ev.clientX >= r.left && ev.clientX <= r.right && ev.clientY >= r.top && ev.clientY <= r.bottom) {
+                    targetCard = sib;
+                    break;
+                }
+            }
+
+            if (!targetCard) return;
+
+            const isAfter = Boolean(card.compareDocumentPosition(targetCard) & Node.DOCUMENT_POSITION_FOLLOWING);
+            const insertRef = isAfter ? targetCard.nextSibling : targetCard;
+            if (card.nextSibling === insertRef) return;
+
+            // FLIP First: measure visual positions of siblings before DOM swap
+            const oldRects = new Map();
+            siblings.forEach(s => oldRects.set(s, s.getBoundingClientRect()));
+
+            grid.insertBefore(card, insertRef);
+
+            // Reset any running transforms to measure true final grid slots
+            siblings.forEach(s => {
+                s.style.transition = 'none';
+                s.style.transform = 'none';
+            });
+            void grid.offsetHeight;
+
+            const moved = [];
+            siblings.forEach(s => {
+                const oldR = oldRects.get(s);
+                const newR = s.getBoundingClientRect();
+                const dx = oldR.left - newR.left;
+                const dy = oldR.top - newR.top;
+                if (Math.abs(dx) > 1 || Math.abs(dy) > 1) {
+                    s.style.transform = `translate(${dx}px, ${dy}px)`;
+                    moved.push(s);
+                } else {
+                    s.style.transform = '';
+                    s.style.transition = '';
+                }
+            });
+
+            if (moved.length) {
+                void grid.offsetHeight;
+                moved.forEach(s => {
+                    s.style.transition = 'transform 180ms cubic-bezier(0.2, 0, 0, 1)';
+                    s.style.transform = '';
+                });
+            }
+        };
+
+        const onUp = async () => {
+            window.removeEventListener('pointermove', onMove);
+            window.removeEventListener('pointerup', onUp);
+            window.removeEventListener('pointercancel', onUp);
+
+            clone.remove();
+            card.classList.remove('dragging-placeholder');
+            setTimeout(() => {
+                grid.querySelectorAll('.cover-card').forEach(c => {
+                    c.style.transition = '';
+                    c.style.transform = '';
+                });
+            }, 200);
+
+            const newOrder = getOrderIds();
+            if (newOrder.join(',') !== origOrder.join(',')) {
+                const res = await api({ action: 'reorder_series', ids: JSON.stringify(newOrder) });
+                if (res.success) {
+                    const editingId = Number(document.getElementById('series-id')?.value || 0);
+                    if (editingId && res.orders && res.orders[editingId] !== undefined) {
+                        document.getElementById('series-sort').value = res.orders[editingId];
+                    }
+                    loadSidebar();
+                    toast('Order saved', 'success');
+                } else {
+                    toast(res.error || 'Reorder failed', 'error');
+                    loadDashboard();
+                }
+            }
+        };
+
+        window.addEventListener('pointermove', onMove, { passive: false });
+        window.addEventListener('pointerup', onUp);
+        window.addEventListener('pointercancel', onUp);
+    });
+}
+
+function initSidebarSeriesDrag(containerId) {
+    const container = document.getElementById(containerId);
+    if (!container || container.dataset.dragInit === '1') return;
+    container.dataset.dragInit = '1';
+
+    const getOrderIds = () => Array.from(container.querySelectorAll('.sidebar-series-row')).map(r => Number(r.dataset.id));
+
+    container.addEventListener('pointerdown', (e) => {
+        const handle = e.target.closest('.series-drag-handle');
+        if (!handle) return;
+        if (e.pointerType === 'mouse' && e.button !== 0) return;
+
+        const row = handle.closest('.sidebar-series-row');
+        if (!row) return;
+
+        e.preventDefault();
+        e.stopPropagation();
+
+        const rect = row.getBoundingClientRect();
+        const offsetY = e.clientY - rect.top;
+        const origOrder = getOrderIds();
+
+        const clone = row.cloneNode(true);
+        clone.classList.remove('dragging-placeholder');
+        clone.style.cssText = `position:fixed;left:${rect.left}px;top:${rect.top}px;width:${rect.width}px;height:${rect.height}px;z-index:99999;pointer-events:none;background:var(--bg-float);border:1px solid var(--amber);border-radius:var(--radius-sm);box-shadow:0 10px 28px rgba(0,0,0,0.65);opacity:0.95;transform:scale(1.02);`;
+        document.body.appendChild(clone);
+        row.classList.add('dragging-placeholder');
+
+        const onMove = (ev) => {
+            ev.preventDefault();
+            clone.style.top = (ev.clientY - offsetY) + 'px';
+
+            const cRect = container.getBoundingClientRect();
+            const edge = 28;
+            if (ev.clientY < cRect.top + edge) {
+                container.scrollTop -= Math.max(2, (cRect.top + edge - ev.clientY) * 0.35);
+            } else if (ev.clientY > cRect.bottom - edge) {
+                container.scrollTop += Math.max(2, (ev.clientY - (cRect.bottom - edge)) * 0.35);
+            }
+
+            const siblings = Array.from(container.querySelectorAll('.sidebar-series-row')).filter(r => r !== row);
+            let afterEl = null;
+            for (const sib of siblings) {
+                const sRect = sib.getBoundingClientRect();
+                if (ev.clientY < sRect.top + sRect.height / 2) {
+                    afterEl = sib;
+                    break;
+                }
+            }
+            if (row.nextElementSibling !== afterEl) {
+                container.insertBefore(row, afterEl);
+            }
+        };
+
+        const onUp = async () => {
+            window.removeEventListener('pointermove', onMove);
+            window.removeEventListener('pointerup', onUp);
+            window.removeEventListener('pointercancel', onUp);
+
+            clone.remove();
+            row.classList.remove('dragging-placeholder');
+
+            const newOrder = getOrderIds();
+            if (newOrder.join(',') !== origOrder.join(',')) {
+                const res = await api({ action: 'reorder_series', ids: JSON.stringify(newOrder) });
+                if (res.success) {
+                    const editingId = Number(document.getElementById('series-id')?.value || 0);
+                    if (editingId && res.orders && res.orders[editingId] !== undefined) {
+                        document.getElementById('series-sort').value = res.orders[editingId];
+                    }
+                    if (document.getElementById('view-dashboard')?.classList.contains('active')) {
+                        loadDashboard();
+                    }
+                    toast('Order saved', 'success');
+                } else {
+                    toast(res.error || 'Reorder failed', 'error');
+                    loadSidebar();
+                }
+            }
+        };
+
+        window.addEventListener('pointermove', onMove, { passive: false });
+        window.addEventListener('pointerup', onUp);
+        window.addEventListener('pointercancel', onUp);
+    });
 }
 
 // ── Sitemaps ────────────────────────────────────────────────────────
@@ -991,7 +1491,7 @@ async function openSeriesEditor(id = null, btn = null) {
     if (!btn && id) btn = document.querySelector(`.nav-item[data-id="${id}"]`);
     switchView('series-editor', btn);
 
-    const actionEls = ['btn-preview', 'btn-export', 'btn-rollout', 'btn-delete', 'seasons-card', 'btn-pdf-export', 'btn-ep-meta'];
+    const actionEls = ['btn-preview', 'btn-export', 'btn-rollout', 'btn-delete', 'seasons-card', 'btn-pdf-export', 'btn-mp4-export', 'btn-ep-meta'];
 
     if (!id) {
         document.getElementById('editor-title').textContent = 'New Magazine Series';
@@ -1007,16 +1507,16 @@ async function openSeriesEditor(id = null, btn = null) {
         document.getElementById('series-seo-kw').value     = '';
         document.getElementById('series-seo-desc').value   = '';
         
-        document.getElementById('series-pdf-layout').value = 'sgtac';
-        document.getElementById('series-pdf-page-size').value = 'A4';
+        document.getElementById('series-pdf-layout').value = 'anime_bleed';
+        document.getElementById('series-pdf-page-size').value = 'A4_auto';
         document.getElementById('has-seasons-toggle').checked = false;
 
-        document.getElementById('series-pdf-upright').checked = false;
-        document.getElementById('series-pdf-landscape').checked = false;
-        document.getElementById('series-pdf-disable-texts').checked = false;
-        document.getElementById('series-pdf-disable-fuki').checked = false;
-        document.getElementById('series-web-disable-texts').checked = false;
-        document.getElementById('series-web-disable-fuki').checked = false;
+        document.getElementById('series-pdf-upright').checked = true;
+        document.getElementById('series-pdf-landscape').checked = true;
+        document.getElementById('series-pdf-disable-texts').checked = true;
+        document.getElementById('series-pdf-disable-fuki').checked = true;
+        document.getElementById('series-web-disable-texts').checked = true;
+        document.getElementById('series-web-disable-fuki').checked = true;
         document.getElementById('series-is-adult').checked = false;
 
         renderLangCheckboxes('en');
@@ -1039,8 +1539,8 @@ async function openSeriesEditor(id = null, btn = null) {
         document.getElementById('series-seo-kw').value   = s.seo_keywords || '';
         
         document.getElementById('series-seo-desc').value = s.seo_description || '';
-        document.getElementById('series-pdf-layout').value = s.pdf_layout || 'sgtac';
-        document.getElementById('series-pdf-page-size').value = s.pdf_page_size || 'A4';
+        document.getElementById('series-pdf-layout').value = s.pdf_layout || 'anime_bleed';
+        document.getElementById('series-pdf-page-size').value = s.pdf_page_size || 'A4_auto';
 
         const hasSeasonsLayer = parseInt(s.has_seasons || 0) === 1;
 
@@ -1224,7 +1724,47 @@ async function removeCinemagicFromSeason(seriesId, cmId) {
 
 // ── PDF Browser Logic ─────────────────────────────────────────────────────────
 
+let _bgPdfSyncTimer = null;
+let _bgPdfSyncRunning = false;
+
+async function syncPendingPdfJobsBackground(manual = false) {
+    if (_bgPdfSyncRunning) return;
+    _bgPdfSyncRunning = true;
+    clearTimeout(_bgPdfSyncTimer);
+    try {
+        const res = await api({ action: 'sync_pending_pdf_jobs' });
+        if (!res || !res.success) return;
+
+        const collectedCount = (res.collected || []).length;
+        if (collectedCount > 0) {
+            toast(`Collected ${collectedCount} finished PDF export${collectedCount === 1 ? '' : 's'}!`, 'success');
+        } else if (manual && res.active === 0 && res.errors === 0) {
+            toast('PDF jobs are up to date.', 'success');
+        }
+
+        if (collectedCount > 0 || res.errors > 0 || manual) {
+            if (document.getElementById('view-pdf-export')?.classList.contains('active')) {
+                await refreshPdfJobs();
+            }
+            if (document.getElementById('view-pdf-browser')?.classList.contains('active')) {
+                await loadGalleryPdfs();
+            }
+        }
+
+        if ((res.active || 0) > 0) {
+            _bgPdfSyncTimer = setTimeout(() => syncPendingPdfJobsBackground(false), 5000);
+        }
+    } finally {
+        _bgPdfSyncRunning = false;
+    }
+}
+
 async function loadGallerySeriesSelect() {
+    syncPendingPdfJobsBackground(false);
+    initSidebarSeriesDrag('sidebar-series-published');
+    initSidebarSeriesDrag('sidebar-series-drafts');
+    initDashboardGridDrag();
+    initPurgePref();
     const data = await api({ action: 'get_series_list' });
     const sel = document.getElementById('gallery-series-select');
     if (!sel) return;
@@ -1372,12 +1912,205 @@ function triggerSeriesExport(excludeAssets) {
     closeExportModal();
 }
 
+let _rolloutModalRunning = false;
+let _rolloutTimerHandle  = null;
+let _rolloutStartMs      = 0;
+let _rolloutStepCount    = 0;
+
+function formatElapsed(ms) {
+    const sec = Math.floor(ms / 1000);
+    const m = String(Math.floor(sec / 60)).padStart(2, '0');
+    const s = String(sec % 60).padStart(2, '0');
+    return `${m}:${s}`;
+}
+
+function openRolloutStatusModal(title) {
+    _rolloutModalRunning = true;
+    _rolloutStepCount = 0;
+    _rolloutStartMs = Date.now();
+
+    document.getElementById('rollout-modal-title').textContent = title;
+    const badge = document.getElementById('rollout-modal-badge');
+    badge.className = 'pdf-status-badge processing';
+    badge.textContent = 'RUNNING';
+
+    document.getElementById('rollout-modal-spinner').style.display = 'inline-block';
+    document.getElementById('rollout-modal-x').disabled = true;
+    const closeBtn = document.getElementById('rollout-modal-close-btn');
+    closeBtn.disabled = true;
+    closeBtn.textContent = 'Running…';
+
+    document.getElementById('rollout-modal-steps').textContent = '0 steps';
+    document.getElementById('rollout-modal-elapsed').textContent = '00:00';
+    document.getElementById('rollout-status-log').innerHTML = '';
+
+    clearInterval(_rolloutTimerHandle);
+    _rolloutTimerHandle = setInterval(() => {
+        document.getElementById('rollout-modal-elapsed').textContent = formatElapsed(Date.now() - _rolloutStartMs);
+    }, 500);
+
+    document.getElementById('rolloutStatusModalBackdrop').classList.add('active');
+}
+
+function appendRolloutLog(msg, level = 'info') {
+    const box = document.getElementById('rollout-status-log');
+    if (!box) return;
+    const nearBottom = (box.scrollHeight - box.scrollTop - box.clientHeight) < 48;
+
+    const line = document.createElement('div');
+    line.className = `cli-line-${level}`;
+    line.textContent = msg;
+    box.appendChild(line);
+
+    _rolloutStepCount++;
+    document.getElementById('rollout-modal-steps').textContent = `${_rolloutStepCount} step${_rolloutStepCount === 1 ? '' : 's'}`;
+
+    if (nearBottom) {
+        box.scrollTop = box.scrollHeight;
+    }
+}
+
+function finishRolloutStatusModal(ok) {
+    _rolloutModalRunning = false;
+    clearInterval(_rolloutTimerHandle);
+    document.getElementById('rollout-modal-elapsed').textContent = formatElapsed(Date.now() - _rolloutStartMs);
+    document.getElementById('rollout-modal-spinner').style.display = 'none';
+
+    const badge = document.getElementById('rollout-modal-badge');
+    badge.className = `pdf-status-badge ${ok ? 'done' : 'error'}`;
+    badge.textContent = ok ? 'QUEUED' : 'ERROR';
+
+    document.getElementById('rollout-modal-x').disabled = false;
+    const closeBtn = document.getElementById('rollout-modal-close-btn');
+    closeBtn.disabled = false;
+    closeBtn.textContent = 'Done';
+}
+
+function closeRolloutStatusModal() {
+    if (_rolloutModalRunning) return;
+    document.getElementById('rolloutStatusModalBackdrop').classList.remove('active');
+}
+
+function handleRolloutStreamLine(line) {
+    const trimmed = line.trim();
+    if (!trimmed) return;
+    let pkt;
+    try {
+        pkt = JSON.parse(trimmed);
+    } catch (e) {
+        appendRolloutLog(trimmed, 'info');
+        return;
+    }
+    if (pkt.type === 'log') {
+        appendRolloutLog(pkt.msg, pkt.level || 'info');
+    } else if (pkt.type === 'done') {
+        const res = pkt.result || {};
+        if (res.success) {
+            const msg = res.count !== undefined
+                ? `Rolled out ${res.count} published series to GitHub sync queue!`
+                : 'Rollout queued to Forge Jobs!';
+            appendRolloutLog(`✓ ${msg}`, 'success');
+            finishRolloutStatusModal(true);
+            toast(msg, 'success');
+        } else {
+            const err = res.error || 'Rollout failed';
+            appendRolloutLog(`✗ ${err}`, 'error');
+            finishRolloutStatusModal(false);
+            toast(err, 'error');
+        }
+    }
+}
+
+async function runStreamingRollout(modalTitle, formParams) {
+    openRolloutStatusModal(modalTitle);
+    const body = new FormData();
+    Object.entries(formParams).forEach(([k, v]) => body.append(k, v));
+
+    try {
+        const resp = await fetch('api.php', { method: 'POST', body });
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+
+        if (!resp.body || !resp.body.getReader) {
+            const txt = await resp.text();
+            txt.split('\n').forEach(handleRolloutStreamLine);
+            if (_rolloutModalRunning) finishRolloutStatusModal(true);
+            return;
+        }
+
+        const reader = resp.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+
+        while (true) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            buffer += decoder.decode(value, { stream: true });
+            const lines = buffer.split('\n');
+            buffer = lines.pop();
+            for (const l of lines) handleRolloutStreamLine(l);
+        }
+        if (buffer.trim()) handleRolloutStreamLine(buffer);
+        if (_rolloutModalRunning) finishRolloutStatusModal(true);
+    } catch (err) {
+        appendRolloutLog(`✗ ${err.message}`, 'error');
+        finishRolloutStatusModal(false);
+        toast(err.message || 'Rollout failed', 'error');
+    }
+}
+
+function initPurgePref() {
+    const cb = document.getElementById('purge-after-push-cb');
+    if (!cb) return;
+    try {
+        const saved = localStorage.getItem('sage_cm_purge_after_push');
+        cb.checked = saved === null ? true : saved === '1';
+    } catch (e) {}
+}
+
+function savePurgePref() {
+    const cb = document.getElementById('purge-after-push-cb');
+    if (!cb) return;
+    try { localStorage.setItem('sage_cm_purge_after_push', cb.checked ? '1' : '0'); } catch (e) {}
+}
+
+function isPurgeAfterPush() {
+    const cb = document.getElementById('purge-after-push-cb');
+    return cb ? cb.checked : true;
+}
+
 async function rolloutSeries() {
     const id = document.getElementById('series-id').value;
+    const title = document.getElementById('series-title').value.trim() || `Series #${id}`;
     if (!confirm('Rollout this Magazine Series to GitHub Pages repository?')) return;
-    const data = await api({ action: 'rollout_series', id });
-    if (data.success) toast('Rollout queued to Forge Jobs!', 'success');
-    else toast(data.error || 'Rollout failed', 'error');
+    await runStreamingRollout(`Rollout — ${title}`, {
+        action: 'rollout_series_stream',
+        id,
+        purge_after_push: isPurgeAfterPush() ? '1' : '0',
+    });
+}
+
+async function rolloutAllPublished() {
+    const purge = isPurgeAfterPush();
+    const promptMsg = purge
+        ? 'Auto-purge is ON: rolling out ALL active published series at once will temporarily fetch their remote Git folders before pushing and purging.\n\nContinue? (Usually rolling out individual series is faster.)'
+        : 'Rollout ALL active (non-paused) published Magazine Series to GitHub Pages?';
+    if (!confirm(promptMsg)) return;
+    if (window.innerWidth <= 960 && document.getElementById('sidebar')?.classList.contains('open')) {
+        toggleSidebar();
+    }
+    const btn = document.getElementById('btn-rollout-all-published');
+    const origHtml = btn.innerHTML;
+    btn.disabled = true;
+    btn.textContent = 'Rolling out…';
+    try {
+        await runStreamingRollout('Rollout All Published Series', {
+            action: 'rollout_all_published_stream',
+            purge_after_push: purge ? '1' : '0',
+        });
+    } finally {
+        btn.disabled = false;
+        btn.innerHTML = origHtml;
+    }
 }
 
 // ── Episode Meta Modal ────────────────────────────────────────────────────────
@@ -1532,16 +2265,22 @@ function backFromPdfExport() {
 async function loadPdfEpisodeList(seriesId) {
     const sel = document.getElementById('pdf-sequence-select');
     sel.innerHTML = '<option value="">— Loading… —</option>';
+    const selMp4 = document.getElementById('mp4-sequence-select');
+    if (selMp4) selMp4.innerHTML = '<option value="">— Loading… —</option>';
 
     const res = await api({ action: 'get_series_episodes', series_id: seriesId });
     
     if (!res.success || !res.episodes || !res.episodes.length) {
         sel.innerHTML = '<option value="">— No episodes attached to this series —</option>';
+        if (selMp4) selMp4.innerHTML = '<option value="">— No episodes attached to this series —</option>';
         return;
     }
 
-    sel.innerHTML = '<option value="">— Select Episode / Issue —</option>' +
+    const optionsHtml = '<option value="">— Select Episode / Issue —</option>' +
         res.episodes.map(ep => `<option value="${ep.id}">${escHtml(ep.season_name)}: ${escHtml(ep.name)} (#${ep.id})</option>`).join('');
+    
+    sel.innerHTML = optionsHtml;
+    if (selMp4) selMp4.innerHTML = optionsHtml;
 }
 
 async function submitPdfExportJob() {
@@ -1631,7 +2370,6 @@ async function refreshPdfJobs() {
     container.innerHTML = data.jobs.map(job => {
         const pyJobId = job.pyapi_job_id || Object.entries(pdfExport.activeJobs).find(([, v]) => v.job_db_id == job.id)?.[0];
         
-        // Auto-resume polling if page was refreshed or left while job was pending/processing
         if ((job.status === 'pending' || job.status === 'processing') && job.pyapi_job_id) {
             const pyapiUrl = job.pyapi_url || document.getElementById('pdf-pyapi-url').value.trim() || 'http://localhost:8009';
             if (!pdfExport.activeJobs[job.pyapi_job_id]) {
@@ -1646,7 +2384,6 @@ async function refreshPdfJobs() {
 
         const isActive = !!pyJobId && (job.status === 'pending' || job.status === 'processing');
 
-        // Render download buttons when job is done
         let downloadButtons = '';
         if (job.status === 'done') {
             const langs = (job.languages || 'en').split(',').map(l => l.trim()).filter(Boolean);
@@ -1657,13 +2394,8 @@ async function refreshPdfJobs() {
                            download>PDF (${escHtml(l.toUpperCase())})</a>`;
             }).join(' ');
 
-            const zipRel = job.result_zip ? `media/magazines/series_${job.series_id}/magazine_seq${job.sequence_id}_bundle.zip` : '';
-            const zipBtn = zipRel ? `<a class="btn-secondary" style="padding:4px 10px;font-size:10px;text-decoration:none;" 
-                                        href="api.php?action=download_pdf&path=${encodeURIComponent(zipRel)}" 
-                                        download>ZIP</a>` : '';
-
             downloadButtons = `<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:6px;">
-                ${buttons} ${zipBtn}
+                ${buttons}
             </div>`;
         }
 
@@ -1689,6 +2421,183 @@ async function refreshPdfJobs() {
             ${downloadButtons}
         </div>`;
     }).join('');
+}
+
+// ── MP4 Export ────────────────────────────────────────────────────────────────
+const mp4Export = {
+    seriesId:    0,
+    seriesTitle: '',
+    activeJobs:  {},
+};
+
+async function openMp4ExportView() {
+    const id    = parseInt(document.getElementById('series-id').value);
+    const title = document.getElementById('series-title').value.trim();
+
+    mp4Export.seriesId    = id;
+    mp4Export.seriesTitle = title;
+
+    document.getElementById('mp4-series-label').textContent = title;
+    
+    let savedPy = localStorage.getItem('sage_pyapi_url') || 'http://localhost:8009';
+    document.getElementById('mp4-pyapi-url').value = savedPy;
+
+    await loadPdfEpisodeList(id); 
+    await refreshMp4Jobs();
+    switchView('mp4-export');
+}
+
+function backFromMp4Export() {
+    const btn = document.querySelector(`.nav-item[data-id="${mp4Export.seriesId}"]`);
+    openSeriesEditor(mp4Export.seriesId, btn);
+}
+
+async function submitMp4ExportJob() {
+    const pyapiUrl = document.getElementById('mp4-pyapi-url').value.trim().replace(/\/$/, '') || 'http://localhost:8009';
+    localStorage.setItem('sage_pyapi_url', pyapiUrl); // keep in sync
+
+    const seqId = parseInt(document.getElementById('mp4-sequence-select').value);
+    if (!seqId) return toast('Select an episode first', 'error');
+
+    const btn = document.getElementById('mp4-submit-btn');
+    btn.disabled = true;
+    btn.textContent = 'Submitting to PyAPI...';
+
+    try {
+        const res = await api({
+            action:      'submit_mp4_export_job',
+            series_id:   mp4Export.seriesId,
+            sequence_id: seqId,
+            pyapi_url:   pyapiUrl
+        });
+
+        if (!res.success) throw new Error(res.error || 'Submission failed on server');
+
+        const pyJobId = res.pyapi_job_id;
+        const jobDbId = res.job_db_id;
+
+        toast(`Job submitted — ID: ${pyJobId.slice(0, 8)}…`, 'success');
+
+        mp4Export.activeJobs[pyJobId] = { job_db_id: jobDbId, pyapi_url: pyapiUrl, ready: false };
+        scheduleMp4Poll(pyJobId);
+        await refreshMp4Jobs();
+
+    } catch (err) {
+        toast('Export failed: ' + err.message, 'error');
+    } finally {
+        btn.disabled = false;
+        btn.textContent = 'Generate MP4 Export';
+    }
+}
+
+function scheduleMp4Poll(pyJobId) {
+    setTimeout(() => pollMp4Job(pyJobId), 4000);
+}
+
+async function pollMp4Job(pyJobId) {
+    const info = mp4Export.activeJobs[pyJobId];
+    if (!info) return;
+    try {
+        const res = await api({
+            action:       'poll_pyapi_mp4_job',
+            job_db_id:    info.job_db_id,
+            pyapi_job_id: pyJobId,
+            pyapi_url:    info.pyapi_url
+        });
+
+        if (!res.success) throw new Error(res.error || 'Server proxy poll failed');
+
+        await refreshMp4Jobs();
+
+        if (res.status === 'done') {
+            info.ready = true;
+            toast('MP4 export ready! Download below.', 'success');
+        } else if (res.status === 'error') {
+            toast('MP4 job error: ' + (res.error_message || 'unknown'), 'error');
+            delete mp4Export.activeJobs[pyJobId];
+        } else {
+            scheduleMp4Poll(pyJobId);
+        }
+    } catch (e) {
+        console.warn('Poll error', pyJobId, e);
+        scheduleMp4Poll(pyJobId);
+    }
+}
+
+async function refreshMp4Jobs() {
+    if (!mp4Export.seriesId) return;
+    const data = await api({ action: 'get_mp4_jobs', series_id: mp4Export.seriesId });
+    const container = document.getElementById('mp4-jobs-list');
+    if (!data.success || !data.jobs || !data.jobs.length) {
+        container.innerHTML = '<div style="color:var(--text-muted);font-size:13px;">No jobs yet.</div>';
+        return;
+    }
+
+    container.innerHTML = data.jobs.map(job => {
+        const pyJobId = job.pyapi_job_id || Object.entries(mp4Export.activeJobs).find(([, v]) => v.job_db_id == job.id)?.[0];
+        
+        if ((job.status === 'pending' || job.status === 'processing') && job.pyapi_job_id) {
+            const pyapiUrl = job.pyapi_url || document.getElementById('mp4-pyapi-url').value.trim() || 'http://localhost:8009';
+            if (!mp4Export.activeJobs[job.pyapi_job_id]) {
+                mp4Export.activeJobs[job.pyapi_job_id] = {
+                    job_db_id: job.id,
+                    pyapi_url: pyapiUrl,
+                    ready: false
+                };
+                scheduleMp4Poll(job.pyapi_job_id);
+            }
+        }
+
+        const isActive = !!pyJobId && (job.status === 'pending' || job.status === 'processing');
+
+        let downloadButtons = '';
+        if (job.status === 'done' && job.result_mp4) {
+            const mp4Rel = job.result_mp4;
+            downloadButtons = `<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:6px;">
+                <a class="btn-primary" style="padding:4px 10px;font-size:10px;text-decoration:none;" 
+                   href="api.php?action=download_pdf&path=${encodeURIComponent(mp4Rel)}" 
+                   download>Download MP4</a>
+                <button class="btn-icon" style="color:var(--red); width:26px; height:26px; padding:0; border:1px solid var(--red); background:rgba(239,68,68,0.1);" 
+                        onclick="deleteMp4File(${job.id})" title="Delete MP4 to save disk space">
+                    <svg viewBox="0 0 24 24" style="width:12px;height:12px;"><path d="M3 6h18M19 6v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6m3 0V4a2 2 0 012-2h4a2 2 0 012 2v2"/></svg>
+                </button>
+            </div>`;
+        }
+
+        return `<div class="pdf-job-row" style="flex-direction:column;align-items:stretch;gap:8px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+                <div style="flex:1;min-width:0;">
+                    <div style="font-size:12px;font-weight:600;color:var(--text-bright);
+                                white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
+                        Seq #${job.sequence_id}
+                    </div>
+                    <div style="font-size:10px;color:var(--text-muted);margin-top:2px;">${escHtml(job.created_at)}</div>
+                    ${job.error_message
+                        ? `<div style="font-size:10px;color:var(--red);margin-top:2px;">${escHtml(job.error_message)}</div>`
+                        : ''}
+                </div>
+                <div style="display:flex;align-items:center;gap:8px;">
+                    <span class="pdf-status-badge ${job.status}">${job.status.toUpperCase()}</span>
+                    ${isActive
+                        ? `<div class="spinner" style="width:16px;height:16px;margin:0;"></div>`
+                        : ''}
+                </div>
+            </div>
+            ${downloadButtons}
+        </div>`;
+    }).join('');
+}
+
+
+async function deleteMp4File(jobDbId) {
+    if (!confirm('Delete this MP4 file from the server to save disk space?')) return;
+    const res = await api({ action: 'delete_mp4_file', job_db_id: jobDbId });
+    if (res.success) {
+        toast('MP4 file deleted.', 'success');
+        refreshMp4Jobs();
+    } else {
+        toast(res.error || 'Failed to delete MP4', 'error');
+    }
 }
 
 // ── Asset Picker ──────────────────────────────────────────────────────────────
