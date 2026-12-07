@@ -56,10 +56,22 @@ function is_update_lock_active(string $lockFile): bool {
     return (time() - @filemtime($lockFile)) < 600;
 }
 
+function run_git_cmd(string $dir, string $args): array {
+    $out = [];
+    $ret = 0;
+    exec("cd " . escapeshellarg($dir) . " && git " . $args . " 2>&1", $out, $ret);
+    return ['ok' => ($ret === 0), 'code' => $ret, 'output' => trim(implode("\n", $out))];
+}
+
 function check_update_safety(string $dir): array {
     $flag = $_ENV['SAGE_ALLOW_SELF_UPDATE'] ?? getenv('SAGE_ALLOW_SELF_UPDATE') ?: '0';
     $configuredBranch = trim((string)($_ENV['SAGE_UPDATE_BRANCH'] ?? getenv('SAGE_UPDATE_BRANCH') ?: ''));
-    $branch = trim((string)shell_exec("cd " . escapeshellarg($dir) . " && git rev-parse --abbrev-ref HEAD 2>/dev/null"));
+    $procUser = function_exists('posix_geteuid') && function_exists('posix_getpwuid')
+        ? ((posix_getpwuid(posix_geteuid())['name'] ?? '') ?: 'php')
+        : 'php';
+
+    $branchRes = run_git_cmd($dir, 'rev-parse --abbrev-ref HEAD');
+    $branch = $branchRes['ok'] ? $branchRes['output'] : '';
 
     if ($flag !== '1' && strtolower((string)$flag) !== 'true') {
         return [
@@ -68,8 +80,25 @@ function check_update_safety(string $dir): array {
             'branch'  => $configuredBranch !== '' ? $configuredBranch : ($branch ?: 'main'),
         ];
     }
-    $dirty = trim((string)shell_exec("cd " . escapeshellarg($dir) . " && git status --porcelain 2>/dev/null"));
-    if ($dirty !== '') {
+
+    if (!$branchRes['ok']) {
+        return [
+            'allowed' => false,
+            'reason'  => "🔒 Git Error (running as {$procUser}): " . ($branchRes['output'] ?: 'git rev-parse failed'),
+            'branch'  => $configuredBranch !== '' ? $configuredBranch : 'main',
+        ];
+    }
+
+    $statusRes = run_git_cmd($dir, 'status --porcelain');
+    if (!$statusRes['ok']) {
+        return [
+            'allowed' => false,
+            'reason'  => "🔒 Git Error (running as {$procUser}): " . ($statusRes['output'] ?: 'git status failed'),
+            'branch'  => $configuredBranch !== '' ? $configuredBranch : ($branch ?: 'main'),
+        ];
+    }
+
+    if ($statusRes['output'] !== '') {
         return [
             'allowed' => false,
             'reason'  => '🔒 Dev Protection: Local uncommitted code changes detected.',
