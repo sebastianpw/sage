@@ -1,17 +1,5 @@
-#!/usr/bin/env bash
+#!/bin/sh
 # db_name.sh – outputs DB names, MySQL CLI args, or datadir from ../.env.local
-# Usage:
-#   ./db_name.sh               -> project DB name (DATABASE_URL)
-#   ./db_name.sh sys           -> system DB name (DATABASE_SYS_URL)
-#   ./db_name.sh root          -> root DB name (DATABASE_ROOT_URL)
-#   ./db_name.sh both          -> project + sys DB names
-#   ./db_name.sh conn          -> mysql CLI args for project DB
-#   ./db_name.sh conn-nodb     -> mysql CLI args for project server (no DB arg)
-#   ./db_name.sh sys-conn      -> mysql CLI args for system DB
-#   ./db_name.sh sys-conn-nodb -> mysql CLI args for system server (no DB arg)
-#   ./db_name.sh root-conn     -> mysql CLI args for root URL
-#   ./db_name.sh root-conn-nodb-> mysql CLI args for root URL (no DB arg)
-#   ./db_name.sh datadir       -> DATABASE_DATADIR
 
 ENV_FILE="$(dirname "$0")/../.env.local"
 
@@ -21,74 +9,93 @@ if [ ! -f "$ENV_FILE" ]; then
 fi
 
 get_dbname_from_url() {
-  local key="$1"
-  local line
+  key="$1"
   line=$(grep -E "^${key}=" "$ENV_FILE" | head -n 1 || true)
-  if [ -z "$line" ]; then
-    return 1
-  fi
+  [ -z "$line" ] && return 1
   line=${line#*=}
   line=${line#\"}
   line=${line%\"}
   line=${line#mysql://}
-  local hostport_and_rest=${line#*@}
-  if [[ "$hostport_and_rest" != *"/"* ]]; then
-    return 1
-  fi
-  local db_and_more=${hostport_and_rest#*/}
-  local db="${db_and_more%%\?*}"
-  [ -z "$db" ] && return 1
-  echo "$db"
+  case "$line" in
+    *@*) hostport_and_rest=${line#*@} ;;
+    *) hostport_and_rest="$line" ;;
+  esac
+  case "$hostport_and_rest" in
+    */*)
+      db_and_more=${hostport_and_rest#*/}
+      db=${db_and_more%%\?*}
+      [ -z "$db" ] && return 1
+      echo "$db"
+      ;;
+    *) return 1 ;;
+  esac
 }
 
 get_mysql_args_from_url() {
-  local key="$1"
-  local include_db="${2:-1}"
-  local line
+  key="$1"
+  include_db="${2:-1}"
   line=$(grep -E "^${key}=" "$ENV_FILE" | head -n 1 || true)
-  if [ -z "$line" ]; then
-    return 1
-  fi
+  [ -z "$line" ] && return 1
   line=${line#*=}
   line=${line#\"}
   line=${line%\"}
   line=${line#mysql://}
 
-  local userpass="" hostport_and_rest="" hostport="" db_and_more="" user="" pass="" host="" port="" db=""
+  userpass=""
+  hostport_and_rest=""
+  hostport=""
+  db_and_more=""
+  user=""
+  pass=""
+  host=""
+  port=""
+  db=""
 
-  if [[ "$line" == *"@"* ]]; then
-    userpass=${line%@*}
-    hostport_and_rest=${line#*@}
-  else
-    hostport_and_rest="$line"
-  fi
+  case "$line" in
+    *@*)
+      userpass=${line%@*}
+      hostport_and_rest=${line#*@}
+      ;;
+    *)
+      hostport_and_rest="$line"
+      ;;
+  esac
 
-  if [[ "$hostport_and_rest" == *"/"* ]]; then
-    hostport=${hostport_and_rest%%/*}
-    db_and_more=${hostport_and_rest#*/}
-    db="${db_and_more%%\?*}"
-  else
-    hostport="${hostport_and_rest%%\?*}"
-    db=""
-  fi
+  case "$hostport_and_rest" in
+    */*)
+      hostport=${hostport_and_rest%%/*}
+      db_and_more=${hostport_and_rest#*/}
+      db=${db_and_more%%\?*}
+      ;;
+    *)
+      hostport=${hostport_and_rest%%\?*}
+      db=""
+      ;;
+  esac
 
   if [ -n "$userpass" ]; then
-    if [[ "$userpass" == *":"* ]]; then
-      user="${userpass%%:*}"
-      pass="${userpass#*:}"
-    else
-      user="$userpass"
-    fi
+    case "$userpass" in
+      *:*)
+        user=${userpass%%:*}
+        pass=${userpass#*:}
+        ;;
+      *)
+        user="$userpass"
+        ;;
+    esac
   fi
 
-  if [[ "$hostport" == *":"* ]]; then
-    host="${hostport%%:*}"
-    port="${hostport#*:}"
-  else
-    host="$hostport"
-  fi
+  case "$hostport" in
+    *:*)
+      host=${hostport%%:*}
+      port=${hostport#*:}
+      ;;
+    *)
+      host="$hostport"
+      ;;
+  esac
 
-  local args=""
+  args=""
   [ -n "$user" ] && args="$args -u $user"
   [ -n "$pass" ] && args="$args -p$pass"
   [ -n "$host" ] && args="$args -h $host"
@@ -101,7 +108,6 @@ get_mysql_args_from_url() {
 }
 
 get_datadir() {
-  local line
   line=$(grep -E "^DATABASE_DATADIR=" "$ENV_FILE" | head -n 1 || true)
   if [ -z "$line" ]; then
     echo "Error: DATABASE_DATADIR not defined in $ENV_FILE" >&2

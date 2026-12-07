@@ -32,7 +32,24 @@
         "anivoc_shot_pacing",
         "anivoc_symbolic_objects",
         "anivoc_text_graphics",
-        "anivoc_transitions"
+        "anivoc_transitions",
+        "sketch_templates",
+        "camera_angles",
+        "camera_perspectives",
+        "chatty_kickstarters",
+        "chatty_settings",
+        "chroma_collections",
+        "color_grade_profiles",
+        "color_grade_presets",
+        "design_axes",
+        "interactions",
+        "lightings",
+        "meta_entities",
+        "perspectives",
+        "poses",
+        "prompt_globals",
+        "prompt_negative_globals",
+        "shot_types"
     ],
     "checked": [
         "sage_settings",
@@ -67,7 +84,24 @@
         "anivoc_shot_pacing",
         "anivoc_symbolic_objects",
         "anivoc_text_graphics",
-        "anivoc_transitions"
+        "anivoc_transitions",
+        "sketch_templates",
+        "camera_angles",
+        "camera_perspectives",
+        "chatty_kickstarters",
+        "chatty_settings",
+        "chroma_collections",
+        "color_grade_profiles",
+        "color_grade_presets",
+        "design_axes",
+        "interactions",
+        "lightings",
+        "meta_entities",
+        "perspectives",
+        "poses",
+        "prompt_globals",
+        "prompt_negative_globals",
+        "shot_types"
     ],
-    "updated_at": "2026-12-07T13:02:00Z"
+    "updated_at": "2026-12-07T13:23:21Z"
 }

@@ -745,37 +745,17 @@ class DatabaseMigrationManager
     {
         $result = ['tables' => [], 'views' => [], 'foreign_keys' => []];
 
-        preg_match_all(
-            '/CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?`([^`]+)`\s*\(.*?\)\s*(?:ENGINE[^;]*)?;/is',
-            $sql,
-            $tableMatches,
-            PREG_SET_ORDER
-        );
-        foreach ($tableMatches as $m) {
-            $result['tables'][$m[1]] = $m[0];
-        }
-
-        preg_match_all(
-            '/ALTER\s+TABLE\s+`([^`]+)`\s+ADD\s+(CONSTRAINT\s+`([^`]+)`\s+FOREIGN\s+KEY[^;]+);/is',
-            $sql,
-            $fkMatches,
-            PREG_SET_ORDER
-        );
-        foreach ($fkMatches as $m) {
-            $result['foreign_keys'][$m[1]][] = [
-                'name' => $m[3],
-                'sql'  => $m[0],
-            ];
-        }
-
-        preg_match_all(
-            '/CREATE\s+(?:OR\s+REPLACE\s+)?(?:ALGORITHM\s*=\s*\w+\s+)?(?:DEFINER\s*=\s*[^\s]+\s+)?(?:SQL\s+SECURITY\s+\w+\s+)?VIEW\s+`([^`]+)`\s+AS\s+SELECT[^;]+;/is',
-            $sql,
-            $viewMatches,
-            PREG_SET_ORDER
-        );
-        foreach ($viewMatches as $m) {
-            $result['views'][$m[1]] = $m[0];
+        foreach (self::splitSqlStatements($sql) as $stmt) {
+            if (preg_match('/^CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?`([^`]+)`/is', $stmt, $m)) {
+                $result['tables'][$m[1]] = $stmt . ';';
+            } elseif (preg_match('/^ALTER\s+TABLE\s+`([^`]+)`\s+ADD\s+(CONSTRAINT\s+`([^`]+)`\s+FOREIGN\s+KEY.+)$/is', $stmt, $m)) {
+                $result['foreign_keys'][$m[1]][] = [
+                    'name' => $m[3],
+                    'sql'  => $stmt . ';',
+                ];
+            } elseif (preg_match('/^CREATE\s+(?:OR\s+REPLACE\s+)?(?:ALGORITHM\s*=\s*\w+\s+)?(?:DEFINER\s*=\s*[^\s]+\s+)?(?:SQL\s+SECURITY\s+\w+\s+)?VIEW\s+`([^`]+)`\s+AS\s+SELECT/is', $stmt, $m)) {
+                $result['views'][$m[1]] = $stmt . ';';
+            }
         }
 
         return $result;

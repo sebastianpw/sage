@@ -5,6 +5,7 @@
 # $3: Path to canonical schema SQL file (required for create_and_source)
 
 set -eu
+export PATH="$PATH:/data/data/com.termux/files/usr/bin:/usr/local/bin:/usr/bin:/bin"
 
 ACTION="${1:-}"
 SHADOW_DB="${2:-}"
