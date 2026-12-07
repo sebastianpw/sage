@@ -22,7 +22,11 @@ _ensureChargridTables($pdo);
 $raw = file_get_contents('php://input');
 $input = ($raw ? json_decode($raw, true) : null) ?: $_POST;
 $action = $input['action'] ?? $_GET['action'] ?? '';
-$pyapiUrl = rtrim((string)($input['pyapi_url'] ?? $_GET['pyapi_url'] ?? ($GLOBALS['WORDNET_PYAPI_URL'] ?? 'http://127.0.0.1:8009')), '/');
+// Resolve PyAPI URL using the project's echo script (same as PyApiVectorService::getApiUrl)
+$script = $spw->getProjectPath() . '/bash/pyapi_echo.sh';
+$detectedPyapiUrl = trim((string)shell_exec('sh ' . escapeshellarg($script)));
+
+$pyapiUrl = rtrim((string)($input['pyapi_url'] ?? $_GET['pyapi_url'] ?? ($detectedPyapiUrl ?: 'http://127.0.0.1:8009')), '/');
 
 try {
     switch ($action) {

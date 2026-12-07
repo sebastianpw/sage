@@ -59,6 +59,20 @@
   "prefix": "/bang",
   "tags": ["bang"]
 },
+"chargrid": {
+      "active": true,
+      "module": "services.chargrid_service",
+      "router_var": "router",
+      "prefix": "/chargrid",
+      "tags": ["chargrid"]
+    },
+    "magazine_mp4": {
+      "active": true,
+      "module": "services.magazine_mp4_service",
+      "router_var": "router",
+      "prefix": "/magazine-mp4",
+      "tags": ["magazine-mp4"]
+    },
     "magazine_pdf": {
       "active": true,
       "module": "services.magazine_pdf_service",
