@@ -1,9 +1,10 @@
 -- ============================================================
 -- Full Structure Rollout SQL
 -- Database : starlight_guardians_nu
--- Generated: 2026-12-07 11:34:15 UTC
+-- Generated: 2026-12-07 11:58:17 UTC
 -- ============================================================
 
+SET NAMES utf8mb4;
 SET FOREIGN_KEY_CHECKS = 0;
 
 -- Table: agentish_runs

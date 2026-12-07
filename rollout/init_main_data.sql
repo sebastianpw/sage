@@ -1,7 +1,7 @@
 -- ============================================================
 -- SAGE Idempotent Seed Update SQL
 -- Source DB : starlight_guardians_nu
--- Generated : 2026-12-07 11:34:16 UTC
+-- Generated : 2026-12-07 11:58:17 UTC
 -- ============================================================
 
 SET FOREIGN_KEY_CHECKS = 0;

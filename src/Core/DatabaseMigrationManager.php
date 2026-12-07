@@ -643,6 +643,7 @@ class DatabaseMigrationManager
         $lines[] = "-- Generated: " . gmdate('Y-m-d H:i:s') . " UTC";
         $lines[] = "-- ============================================================";
         $lines[] = "";
+        $lines[] = "SET NAMES utf8mb4;";
         $lines[] = "SET FOREIGN_KEY_CHECKS = 0;";
         $lines[] = "";
 
@@ -724,6 +725,7 @@ class DatabaseMigrationManager
         $lines[] = "-- Generated: " . gmdate('Y-m-d H:i:s') . " UTC";
         $lines[] = "-- ============================================================";
         $lines[] = "";
+        $lines[] = "SET NAMES utf8mb4;";
         $lines[] = "SET FOREIGN_KEY_CHECKS = 0;";
         $lines[] = "";
         if (trim($body) !== '') {
@@ -1441,6 +1443,7 @@ class DatabaseMigrationManager
         $lines[] = "-- Generated : " . gmdate('Y-m-d H:i:s') . " UTC";
         $lines[] = "-- ============================================================";
         $lines[] = "";
+        $lines[] = "SET NAMES utf8mb4;";
         $lines[] = "SET FOREIGN_KEY_CHECKS = 0;";
         $lines[] = "";
 

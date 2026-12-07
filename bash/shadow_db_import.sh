@@ -58,6 +58,7 @@ if [ "$ACTION" = "create_and_source" ]; then
 
     echo "[*] Sourcing canonical schema into $SHADOW_DB..."
     {
+        echo "SET NAMES utf8mb4;"
         echo "SET FOREIGN_KEY_CHECKS = 0;"
         echo "USE \`$SHADOW_DB\`;"
         cat "$CANONICAL_SQL"
