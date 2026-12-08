@@ -19,7 +19,7 @@ RUN composer install --no-interaction --optimize-autoloader --no-scripts
 #RUN cp .env.example .env.local || true
 
 # 3. Run the massive init script! (Using echo "YES" to bypass the safety prompt)
-RUN echo "YES" | /bin/bash /var/www/sage/rollout/init_docker.sh
+RUN echo "YES" | SAGE_IMAGE_BUILD=1 /bin/bash /var/www/sage/rollout/init_docker.sh
 
 # 4. Stop MariaDB cleanly so the populated data is safely committed into the image layer
 RUN pkill -f mariadbd || true && sleep 3
