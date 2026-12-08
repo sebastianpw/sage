@@ -575,6 +575,12 @@ html, body {
     <section class="st-pane create-pane active" id="pane-create">
       <div class="st-create-scroll">
       <div class="st-container">
+        <div id="stCreditBar" style="display:none;padding:9px 12px;border-radius:var(--radius);border:1px solid var(--border);background:var(--card);font-family:var(--mono);font-size:0.7rem;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+          <span id="stCreditBarText"></span>
+          <button type="button" class="btn-sec" style="padding:3px 9px;font-size:0.65rem;" onclick="ST.openCreditModal()">
+            <i class="bi bi-wallet2"></i> <span data-i18n="cred_details_btn">Credits</span>
+          </button>
+        </div>
         <div>
           <div class="st-section-title" data-i18n="sec_choose">1. Choose What You Want To Create</div>
           <div class="ks-cards-grid" id="ksCardsGrid">
@@ -758,6 +764,36 @@ html, body {
   </div>
 </div>
 
+<div class="st-modal-overlay" id="stCreditModal" onclick="if(event.target===this) ST.resolveCreditModal(false)">
+  <div class="st-modal" style="max-width:540px;">
+    <div class="st-modal-header">
+      <div class="st-modal-title" style="color:var(--amber);"><i class="bi bi-exclamation-triangle-fill"></i> <span id="stCredModalTitle" data-i18n="cred_modal_title">Pollinations Credits Notice</span></div>
+      <button type="button" class="st-modal-close" onclick="ST.resolveCreditModal(false)"><i class="bi bi-x-lg"></i></button>
+    </div>
+    <div class="st-modal-body" style="display:flex;flex-direction:column;gap:12px;">
+      <div id="stCredBreakdown" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;"></div>
+      <div id="stCredMessage" style="font-size:0.84rem;line-height:1.55;color:var(--text);"></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <a id="stCredTopupLink" href="https://enter.pollinations.ai" target="_blank" rel="noopener noreferrer" class="btn-info-primary" style="text-decoration:none;">
+          <i class="bi bi-box-arrow-up-right"></i> <span data-i18n="cred_btn_topup">Top Up on Pollinations</span>
+        </a>
+        <a id="stCredRefreshKeyBtn" href="/pollinations_login.php?redirect=%2Fstudio.php" class="btn-info-sec" style="display:none;text-decoration:none;">
+          <i class="bi bi-key-fill"></i> <span data-i18n="cred_btn_reauth">Reconnect Key</span>
+        </a>
+        <button type="button" class="btn-sec" onclick="ST.refreshCreditModal()">
+          <i class="bi bi-arrow-clockwise"></i> <span data-i18n="cred_btn_recheck">Re-check Balance</span>
+        </button>
+      </div>
+    </div>
+    <div class="st-modal-footer" style="justify-content:space-between;">
+      <button type="button" class="btn-sec" onclick="ST.resolveCreditModal(false)" data-i18n="btn_cancel">Cancel</button>
+      <button type="button" id="stCredProceedBtn" class="btn-info-sec" onclick="ST.resolveCreditModal(true)">
+        <i class="bi bi-play-fill"></i> <span id="stCredProceedLabel" data-i18n="cred_btn_continue">Continue Anyway</span>
+      </button>
+    </div>
+  </div>
+</div>
+
 <div class="toast-box" id="toastBox"></div>
 
 <script>
@@ -895,6 +931,30 @@ const STUDIO_I18N = {
     btn_validating: 'Checking JSON...',
     btn_ai_repairing: 'AI repairing JSON...',
     json_repaired_msg: 'Auto-repaired JSON formatting',
+    cred_details_btn: 'Credits',
+    cred_modal_title: 'Pollinations Credits Notice',
+    cred_paid_lbl: 'Paid Credits',
+    cred_quest_lbl: 'Quest Credits',
+    cred_key_lbl: 'Key Budget',
+    cred_btn_topup: 'Top Up on Pollinations',
+    cred_btn_reauth: 'Reconnect Key',
+    cred_btn_recheck: 'Re-check Balance',
+    cred_btn_continue: 'Continue Anyway',
+    cred_btn_launch: 'Launch Creation',
+    cred_bar_no_paid: 'Paid Credits: $0.00 (Quest: {tier}) — Image generation requires paid credits.',
+    cred_bar_key_empty: 'Pollinations key budget is empty or expired — reconnect to continue.',
+    cred_bar_ok: 'Paid: {paid} · Quest: {tier}',
+    cred_msg_no_paid: 'Your account currently has $0.00 in Paid Credits. Text and story planning can use Quest credits, but comic illustrations require Paid Pollinations credits—so this workflow may not finish unless you add paid credits.',
+    cred_msg_key_empty: 'Your Pollinations app key budget is exhausted or expired. Reconnect with Pollinations to refresh your key or top up your account.',
+    cred_msg_ok: 'Paid Pollinations credits are available. Your workflow can generate text and illustrations.',
+    cred_run_err_title: 'Workflow paused or failed due to missing Paid Credits / Balance',
+    cred_run_err_desc: 'Top up Paid Credits on Pollinations (or refresh your key), then tap Retry on the failed stage.',
+    cred_bar_low_key: 'Key Budget limit: {key} remaining (Account Paid: {paid}) — Workflow may stop at key limit.',
+    cred_bar_low_paid: 'Low Paid Credits: {paid} (Quest: {tier}) — Multi-page comic workflows may need more.',
+    cred_bar_ok_capped: 'Key: {key} · Paid: {paid} · Quest: {tier}',
+    cred_msg_low_key: 'Your active Pollinations API key only has {key} remaining in its key budget (even though your account has {paid} in Paid Credits). Generating comic pages usually costs more than {key}, so the workflow may stop early unless you raise the key budget or reconnect a higher-budget key.',
+    cred_msg_low_paid: 'Your account only has {paid} in Paid Credits remaining. Multi-page comic illustrations may exceed this before finishing unless you top up.',
+    cred_btn_keys: 'Manage Keys on Pollinations',
     sketches_label: 'sketches',
     lang_names: { en: 'English (EN)', de: 'Deutsch (DE)', pt: 'Português (PT)' }
   },
@@ -1001,6 +1061,30 @@ const STUDIO_I18N = {
     btn_validating: 'JSON wird geprüft...',
     btn_ai_repairing: 'KI repariert JSON...',
     json_repaired_msg: 'JSON-Formatierung automatisch repariert',
+    cred_details_btn: 'Guthaben',
+    cred_modal_title: 'Hinweis zu Pollinations-Credits',
+    cred_paid_lbl: 'Paid-Credits',
+    cred_quest_lbl: 'Quest-Credits',
+    cred_key_lbl: 'Key-Budget',
+    cred_btn_topup: 'Bei Pollinations aufladen',
+    cred_btn_reauth: 'Key neu verbinden',
+    cred_btn_recheck: 'Guthaben neu prüfen',
+    cred_btn_continue: 'Trotzdem fortfahren',
+    cred_btn_launch: 'Produktion starten',
+    cred_bar_no_paid: 'Paid-Credits: $0.00 (Quest: {tier}) — Bilderzeugung erfordert bezahlte Credits.',
+    cred_bar_key_empty: 'Dein Pollinations-Key-Budget ist aufgebraucht oder abgelaufen — bitte neu verbinden.',
+    cred_bar_ok: 'Paid: {paid} · Quest: {tier}',
+    cred_msg_no_paid: 'Dein Konto hat aktuell $0.00 Paid-Credits. Story-Planung nutzt zwar Quest-Credits, aber Comic-Illustrationen erfordern bezahlte Pollinations-Credits — der Workflow kann ohne Paid-Credits möglicherweise nicht abgeschlossen werden.',
+    cred_msg_key_empty: 'Dein Pollinations-Key-Budget ist erschöpft oder abgelaufen. Verbinde dich neu mit Pollinations oder lade dein Konto auf.',
+    cred_msg_ok: 'Bezahlte Pollinations-Credits sind verfügbar. Text- und Bilderzeugung sind einsatzbereit.',
+    cred_run_err_title: 'Workflow wegen fehlender Paid-Credits / Guthaben gestoppt',
+    cred_run_err_desc: 'Lade Paid-Credits bei Pollinations auf (oder erneuere den Key) und klicke danach beim fehlgeschlagenen Schritt auf Wiederholen.',
+    cred_bar_low_key: 'Key-Limit: nur {key} verfügbar (Konto-Paid: {paid}) — Workflow könnte vorzeitig stoppen.',
+    cred_bar_low_paid: 'Wenig Paid-Credits: {paid} (Quest: {tier}) — Für einen ganzen Comic evtl. nicht ausreichend.',
+    cred_bar_ok_capped: 'Key: {key} · Paid: {paid} · Quest: {tier}',
+    cred_msg_low_key: 'Dein aktiver Pollinations-API-Key ist auf {key} Restbudget begrenzt (obwohl dein Konto {paid} Paid-Credits hat). Ein Comic benötigt meist mehr als {key}, daher könnte der Workflow abbrechen, wenn du das Key-Limit nicht erhöhst oder neu verbindest.',
+    cred_msg_low_paid: 'Dein Konto hat nur noch {paid} Paid-Credits. Für mehrseitige Comic-Illustrationen reicht das evtl. nicht bis zum Ende.',
+    cred_btn_keys: 'Keys bei Pollinations verwalten',
     sketches_label: 'Seiten',
     lang_names: { en: 'English (EN)', de: 'Deutsch (DE)', pt: 'Português (PT)' }
   },
@@ -1107,6 +1191,30 @@ const STUDIO_I18N = {
     btn_validating: 'Verificando JSON...',
     btn_ai_repairing: 'IA reparando JSON...',
     json_repaired_msg: 'Formatação JSON reparada automaticamente',
+    cred_details_btn: 'Créditos',
+    cred_modal_title: 'Aviso de Créditos Pollinations',
+    cred_paid_lbl: 'Créditos Pagos',
+    cred_quest_lbl: 'Créditos Quest',
+    cred_key_lbl: 'Limite da Chave',
+    cred_btn_topup: 'Recarregar na Pollinations',
+    cred_btn_reauth: 'Reconectar Chave',
+    cred_btn_recheck: 'Verificar Saldo',
+    cred_btn_continue: 'Continuar Mesmo Assim',
+    cred_btn_launch: 'Iniciar Criação',
+    cred_bar_no_paid: 'Créditos Pagos: $0.00 (Quest: {tier}) — A geração de imagens requer créditos pagos.',
+    cred_bar_key_empty: 'O limite da sua chave Pollinations acabou ou expirou — reconecte para continuar.',
+    cred_bar_ok: 'Pagos: {paid} · Quest: {tier}',
+    cred_msg_no_paid: 'Sua conta está com $0.00 em Créditos Pagos. O roteiro pode usar créditos Quest, mas as ilustrações do quadrinho exigem Créditos Pagos da Pollinations — portanto o fluxo pode não concluir sem recarga.',
+    cred_msg_key_empty: 'O limite da sua chave Pollinations acabou ou expirou. Reconecte com a Pollinations ou recarregue sua conta.',
+    cred_msg_ok: 'Créditos Pagos disponíveis. Seu fluxo está pronto para gerar textos e ilustrações.',
+    cred_run_err_title: 'Fluxo interrompido por falta de Créditos Pagos / Saldo',
+    cred_run_err_desc: 'Adicione Créditos Pagos na Pollinations (ou reconecte sua chave) e toque em Tentar novamente na etapa com falha.',
+    cred_bar_low_key: 'Limite da Chave: {key} restante (Pago na Conta: {paid}) — O fluxo pode parar no limite.',
+    cred_bar_low_paid: 'Créditos Pagos baixos: {paid} (Quest: {tier}) — Pode não bastar para o quadrinho inteiro.',
+    cred_bar_ok_capped: 'Chave: {key} · Pagos: {paid} · Quest: {tier}',
+    cred_msg_low_key: 'Sua chave Pollinations ativa tem apenas {key} restantes no limite dela (mesmo sua conta tendo {paid} em Créditos Pagos). Gerar páginas de quadrinho geralmente custa mais que {key}, então o fluxo pode parar antes do fim a menos que você aumente o limite ou reconecte.',
+    cred_msg_low_paid: 'Sua conta tem apenas {paid} em Créditos Pagos restantes. Ilustrações de várias páginas podem precisar de recarga para concluir.',
+    cred_btn_keys: 'Gerenciar Chaves na Pollinations',
     sketches_label: 'cenas',
     lang_names: { en: 'English (EN)', de: 'Deutsch (DE)', pt: 'Português (PT)' }
   }
@@ -1166,6 +1274,8 @@ const ST = {
   audienceLevel: 'creator',
   isGenerating: false,
   pollTimer: null,
+  creditModalResolve: null,
+  lastBalanceInfo: null,
   updaterPollTimer: null,
   conversation: [],
   pendingNewRun: false,
@@ -1253,6 +1363,239 @@ const ST = {
     const pAi = document.getElementById('contTabPaneAi');
     if (pEx) pEx.style.display = isEx ? 'block' : 'none';
     if (pAi) pAi.style.display = isEx ? 'none' : 'block';
+  },
+
+  fmtUsd(v) {
+    if (v === null || v === undefined || !Number.isFinite(Number(v))) return '—';
+    return '$' + Number(v).toFixed(2);
+  },
+
+  async fetchPolliBalance() {
+    try {
+      const res = await this.api('chatty_api.php', { action: 'polli_balance' }, 'GET');
+      if (res && res.success) {
+        this.lastBalanceInfo = res;
+      }
+      return res;
+    } catch (e) {
+      return { success: false, transient_error: true };
+    }
+  },
+
+  analyzeCreditState(info) {
+    const MIN_WARN = 3.00;
+    const ab = info?.account_balance || {};
+    const hasAb = !!info?.has_account_breakdown;
+    const paid = hasAb && ab.paid !== null ? Number(ab.paid) : null;
+    const tier = hasAb && ab.tier !== null ? Number(ab.tier) : null;
+    const total = hasAb && ab.total !== null ? Number(ab.total) : null;
+    const keyBal = info?.key_balance !== null && info?.key_balance !== undefined ? Number(info.key_balance) : null;
+    const isCapped = !!info?.is_key_capped || (keyBal !== null && total !== null && keyBal < (total - 0.0001));
+
+    const keyEmpty = (!info?.connected || (keyBal !== null && keyBal <= 0));
+    const paidEmpty = (paid !== null && paid <= 0);
+    const lowKey = !keyEmpty && (keyBal !== null && keyBal < MIN_WARN);
+    const lowPaid = !paidEmpty && (paid !== null && paid < MIN_WARN);
+
+    return { hasAb, paid, tier, total, keyBal, isCapped, keyEmpty, paidEmpty, lowKey, lowPaid };
+  },
+
+  renderCreditBar(info) {
+    const bar = document.getElementById('stCreditBar');
+    const txt = document.getElementById('stCreditBarText');
+    if (!bar || !txt || !info || !info.success) return;
+
+    const st = this.analyzeCreditState(info);
+
+    if (st.keyEmpty) {
+      bar.style.display = 'flex';
+      bar.style.borderColor = 'var(--red)';
+      bar.style.background = 'var(--red-dim)';
+      txt.style.color = 'var(--red)';
+      txt.textContent = '⚠️ ' + this.t('cred_bar_key_empty');
+      return;
+    }
+
+    if (st.paidEmpty) {
+      bar.style.display = 'flex';
+      bar.style.borderColor = 'var(--amber)';
+      bar.style.background = 'var(--amber-dim)';
+      txt.style.color = 'var(--amber)';
+      txt.textContent = '⚠️ ' + this.t('cred_bar_no_paid').replace('{tier}', this.fmtUsd(st.tier));
+      return;
+    }
+
+    if (st.lowKey) {
+      bar.style.display = 'flex';
+      bar.style.borderColor = 'var(--amber)';
+      bar.style.background = 'var(--amber-dim)';
+      txt.style.color = 'var(--amber)';
+      txt.textContent = '⚠️ ' + this.t('cred_bar_low_key')
+        .replace('{key}', this.fmtUsd(st.keyBal))
+        .replace('{paid}', st.hasAb ? this.fmtUsd(st.paid) : '—');
+      return;
+    }
+
+    if (st.lowPaid) {
+      bar.style.display = 'flex';
+      bar.style.borderColor = 'var(--amber)';
+      bar.style.background = 'var(--amber-dim)';
+      txt.style.color = 'var(--amber)';
+      txt.textContent = '⚠️ ' + this.t('cred_bar_low_paid')
+        .replace('{paid}', this.fmtUsd(st.paid))
+        .replace('{tier}', this.fmtUsd(st.tier));
+      return;
+    }
+
+    if (st.hasAb) {
+      bar.style.display = 'flex';
+      bar.style.borderColor = 'var(--border)';
+      bar.style.background = 'var(--card)';
+      txt.style.color = 'var(--text-dim)';
+      txt.textContent = st.isCapped
+        ? '💳 ' + this.t('cred_bar_ok_capped').replace('{key}', this.fmtUsd(st.keyBal)).replace('{paid}', this.fmtUsd(st.paid)).replace('{tier}', this.fmtUsd(st.tier))
+        : '💳 ' + this.t('cred_bar_ok').replace('{paid}', this.fmtUsd(st.paid)).replace('{tier}', this.fmtUsd(st.tier));
+    } else if (st.keyBal !== null) {
+      bar.style.display = 'flex';
+      bar.style.borderColor = 'var(--border)';
+      bar.style.background = 'var(--card)';
+      txt.style.color = 'var(--text-dim)';
+      txt.textContent = '💳 ' + this.t('cred_key_lbl') + ': ' + this.fmtUsd(st.keyBal);
+    } else {
+      bar.style.display = 'none';
+    }
+  },
+
+  async refreshBalanceBanner() {
+    const info = await this.fetchPolliBalance();
+    if (info && info.success) {
+      this.renderCreditBar(info);
+    }
+  },
+
+  populateCreditModal(info, launchMode = false) {
+    const bdEl = document.getElementById('stCredBreakdown');
+    const msgEl = document.getElementById('stCredMessage');
+    const reauthBtn = document.getElementById('stCredRefreshKeyBtn');
+    const topupLink = document.getElementById('stCredTopupLink');
+    const procBtn = document.getElementById('stCredProceedBtn');
+    const procLbl = document.getElementById('stCredProceedLabel');
+
+    const st = this.analyzeCreditState(info);
+    const paidColor = st.paidEmpty ? 'var(--red)' : (st.lowPaid ? 'var(--amber)' : 'var(--green)');
+    const keyColor = st.keyEmpty ? 'var(--red)' : (st.lowKey ? 'var(--amber)' : 'var(--text-bright)');
+    const keyBorder = st.keyEmpty ? 'var(--red)' : (st.lowKey ? 'var(--amber)' : 'var(--border)');
+
+    if (bdEl) {
+      bdEl.innerHTML = `
+        <div class="st-card" style="padding:10px;border-color:${st.paidEmpty ? 'var(--red)' : (st.lowPaid ? 'var(--amber)' : 'var(--green)')};">
+          <div style="font-family:var(--mono);font-size:0.62rem;color:var(--text-dim);text-transform:uppercase;">${this.escapeHtml(this.t('cred_paid_lbl'))}</div>
+          <div style="font-family:var(--mono);font-size:1rem;font-weight:700;color:${paidColor};">${this.fmtUsd(st.paid)}</div>
+        </div>
+        <div class="st-card" style="padding:10px;">
+          <div style="font-family:var(--mono);font-size:0.62rem;color:var(--text-dim);text-transform:uppercase;">${this.escapeHtml(this.t('cred_quest_lbl'))}</div>
+          <div style="font-family:var(--mono);font-size:1rem;font-weight:700;color:var(--teal);">${this.fmtUsd(st.tier)}</div>
+        </div>
+        <div class="st-card" style="padding:10px;border-color:${keyBorder};">
+          <div style="font-family:var(--mono);font-size:0.62rem;color:var(--text-dim);text-transform:uppercase;">${this.escapeHtml(this.t('cred_key_lbl'))}</div>
+          <div style="font-family:var(--mono);font-size:1rem;font-weight:700;color:${keyColor};">${this.fmtUsd(st.keyBal)}</div>
+        </div>
+      `;
+    }
+
+    if (msgEl) {
+      if (st.keyEmpty) {
+        msgEl.textContent = this.t('cred_msg_key_empty');
+      } else if (st.paidEmpty) {
+        msgEl.textContent = this.t('cred_msg_no_paid');
+      } else if (st.lowKey) {
+        msgEl.textContent = this.t('cred_msg_low_key')
+          .replace(/\{key\}/g, this.fmtUsd(st.keyBal))
+          .replace(/\{paid\}/g, st.hasAb ? this.fmtUsd(st.paid) : '—');
+      } else if (st.lowPaid) {
+        msgEl.textContent = this.t('cred_msg_low_paid').replace(/\{paid\}/g, this.fmtUsd(st.paid));
+      } else {
+        msgEl.textContent = this.t('cred_msg_ok');
+      }
+    }
+
+    if (topupLink) {
+      const keyFocus = (st.keyEmpty || st.lowKey) && !st.paidEmpty;
+      topupLink.href = keyFocus ? 'https://enter.pollinations.ai/keys' : 'https://enter.pollinations.ai';
+      const lblSpan = topupLink.querySelector('span');
+      if (lblSpan) {
+        lblSpan.textContent = keyFocus ? this.t('cred_btn_keys') : this.t('cred_btn_topup');
+      }
+    }
+
+    if (reauthBtn) {
+      reauthBtn.style.display = (st.keyEmpty || st.lowKey) ? 'inline-flex' : 'none';
+    }
+    if (procBtn) {
+      procBtn.style.display = launchMode ? 'inline-flex' : 'none';
+    }
+    if (procLbl) {
+      const anyWarn = st.keyEmpty || st.paidEmpty || st.lowKey || st.lowPaid;
+      procLbl.textContent = anyWarn ? this.t('cred_btn_continue') : this.t('cred_btn_launch');
+    }
+  },
+
+  async openCreditModal(launchMode = false) {
+    const modal = document.getElementById('stCreditModal');
+    if (!modal) return true;
+    modal.dataset.launchMode = launchMode ? '1' : '0';
+    const info = this.lastBalanceInfo || await this.fetchPolliBalance();
+    this.populateCreditModal(info, launchMode);
+    modal.classList.add('open');
+  },
+
+  async refreshCreditModal() {
+    const modal = document.getElementById('stCreditModal');
+    const launchMode = modal?.dataset.launchMode === '1';
+    const info = await this.fetchPolliBalance();
+    if (info && info.success) {
+      this.renderCreditBar(info);
+      this.populateCreditModal(info, launchMode);
+      this.toast('Balance updated', 'info');
+    } else {
+      this.toast('Could not refresh balance right now', 'error');
+    }
+  },
+
+  resolveCreditModal(proceed) {
+    const modal = document.getElementById('stCreditModal');
+    if (modal) modal.classList.remove('open');
+    if (this.creditModalResolve) {
+      const fn = this.creditModalResolve;
+      this.creditModalResolve = null;
+      fn(!!proceed);
+    }
+  },
+
+  async checkCreditBeforeLaunch() {
+    const info = await this.fetchPolliBalance();
+    if (!info || !info.success) {
+      return true; // Fail open on transient network error
+    }
+    this.renderCreditBar(info);
+
+    const st = this.analyzeCreditState(info);
+    const needsWarn = st.keyEmpty || st.paidEmpty || st.lowKey || st.lowPaid;
+    if (!needsWarn) {
+      return true;
+    }
+
+    return await new Promise((resolve) => {
+      this.creditModalResolve = resolve;
+      const modal = document.getElementById('stCreditModal');
+      if (modal) {
+        modal.dataset.launchMode = '1';
+        this.populateCreditModal(info, true);
+        modal.classList.add('open');
+      } else {
+        resolve(true);
+      }
+    });
   },
 
   closeContinuityGuideModal() {
@@ -1515,6 +1858,7 @@ const ST = {
       if (hasOpt) comicLangEl.value = next;
     }
 
+    if (this.lastBalanceInfo) { this.renderCreditBar(this.lastBalanceInfo); }
     if (this.activeTab === 'progress' || this.runs.length > 0) {
       this.lastRunDetailSig = '';
       this.refreshRuns();
@@ -2122,6 +2466,9 @@ const ST = {
     }
 
     
+    const proceedWithCredits = await this.checkCreditBeforeLaunch();
+    if (!proceedWithCredits) return;
+
     // Direct launch: when a WTF workflow is selected, start the run ourselves
     // (same path as wtf.php). No LLM, no staged-file placeholder.
     if (values.workflow_id) {
@@ -2936,8 +3283,26 @@ const ST = {
       runCtrlHtml += `<button class="btn-sec" style="border-color:var(--red);color:var(--red);" onclick="ST.controlRun(${run.id}, 'cancel_run')">Cancel</button>`;
     }
 
+    const hasCreditErr = steps.some(s => {
+      if (s.status !== 'failed') return false;
+      const txt = `${s.error_text || ''} ${s.result_summary || ''}`;
+      return /(402|insufficient[_\s]?balance|quest[_\s]?pollen|paid\s+balance|key[_\s]?budget)/i.test(txt);
+    });
+    const creditRunErrHtml = hasCreditErr ? `
+      <div style="margin-bottom:14px;padding:12px 14px;border-radius:var(--radius);border:1px solid var(--amber);background:var(--amber-dim);display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+        <div>
+          <div style="font-weight:700;color:var(--amber);font-size:0.86rem;">⚠️ ${this.escapeHtml(this.t('cred_run_err_title'))}</div>
+          <div style="font-size:0.75rem;color:var(--text);margin-top:2px;">${this.escapeHtml(this.t('cred_run_err_desc'))}</div>
+        </div>
+        <button type="button" class="btn-info-primary" onclick="ST.openCreditModal(false)">
+          <i class="bi bi-wallet2"></i> ${this.escapeHtml(this.t('cred_details_btn'))}
+        </button>
+      </div>
+    ` : '';
+
     box.innerHTML = `
       ${pdfHtml}
+      ${creditRunErrHtml}
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:4px;">
         <div style="font-weight:700;font-size:1rem;color:var(--text-bright);">${this.escapeHtml(run.title || 'Project #' + run.id)}</div>
         <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
@@ -2949,8 +3314,12 @@ const ST = {
       ${(() => {
         const ps = run.polli_summary;
         if (!ps) return '';
-        const bal = ps.account_balance && ps.account_balance.total !== null
-          ? `Balance: <strong>${this.fmtPollen(ps.account_balance.total)} P</strong>`
+        const ab = ps.account_balance || {};
+        const balSplit = (ab.paid !== undefined && ab.paid !== null)
+          ? ` <span style="color:var(--text-dim);">(Paid: ${this.fmtPollen(ab.paid)} / Quest: ${this.fmtPollen(ab.tier ?? 0)})</span>`
+          : '';
+        const bal = (ab.total !== null && ab.total !== undefined)
+          ? `Balance: <strong>${this.fmtPollen(ab.total)} P</strong>${balSplit}`
           : 'Balance: —';
         const costStr = (ps.matched_calls > 0 || ps.total_cost_pollen > 0)
           ? `Cost: <strong style="color:var(--green);">${this.fmtPollen(ps.total_cost_pollen)} P</strong>`
@@ -3301,6 +3670,7 @@ const ST = {
     this.setLanguage(this.detectInitialLanguage(), false);
 
     await this.populateModelSelects();
+    this.refreshBalanceBanner();
     await this.loadKickstarters();
     await this.refreshRuns();
     await this.loadChatState();
@@ -3320,7 +3690,7 @@ document.addEventListener('click', (e) => {
   if (wrap && !wrap.contains(e.target)) ST.closeMenu();
 });
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') { ST.closeMenu(); ST.closeContinuityGuideModal(); ST.closeUpdaterModal(); }
+  if (e.key === 'Escape') { ST.closeMenu(); ST.closeContinuityGuideModal(); ST.resolveCreditModal(false); ST.closeUpdaterModal(); }
 });
 document.addEventListener('DOMContentLoaded', () => ST.init());
 </script>

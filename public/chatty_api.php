@@ -660,6 +660,120 @@ if (in_array($action, ['list_recipes', 'save_recipe', 'toggle_recipe', 'delete_r
     }
 }
 
+// ── POLLINATIONS SPLIT BALANCE (QUEST VS PAID) ─────────────────────────────
+if ($action === 'polli_balance') {
+    $token = \App\Core\PollinationsAuthManager::readSavedToken();
+    if ($token === '') {
+        echo json_encode([
+            'success' => true,
+            'connected' => false,
+            'reason' => 'missing_token',
+        ]);
+        exit;
+    }
+
+    $ch = curl_init('https://gen.pollinations.ai/account/balance');
+    curl_setopt_array($ch, [
+        CURLOPT_HTTPHEADER => [
+            'Authorization: Bearer ' . $token,
+            'Accept: application/json',
+        ],
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_TIMEOUT => 6,
+        CURLOPT_CONNECTTIMEOUT => 4,
+    ]);
+    $raw = curl_exec($ch);
+    $httpCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    $curlErr = curl_error($ch);
+    curl_close($ch);
+
+    if ($raw === false) {
+        echo json_encode([
+            'success' => false,
+            'transient_error' => true,
+            'error' => 'Balance check failed: ' . $curlErr,
+        ]);
+        exit;
+    }
+
+    if ($httpCode === 401 || $httpCode === 403) {
+        echo json_encode([
+            'success' => true,
+            'connected' => false,
+            'reason' => 'invalid_token',
+            'http_code' => $httpCode,
+        ]);
+        exit;
+    }
+
+    $json = json_decode($raw, true);
+    if ($httpCode < 200 || $httpCode >= 300 || !is_array($json)) {
+        echo json_encode([
+            'success' => false,
+            'transient_error' => true,
+            'error' => "Unexpected HTTP {$httpCode} from balance endpoint",
+        ]);
+        exit;
+    }
+
+    $keyBalance = (isset($json['balance']) && is_numeric($json['balance'])) ? (float)$json['balance'] : null;
+    $ab = (isset($json['accountBalance']) && is_array($json['accountBalance'])) ? $json['accountBalance'] : null;
+    $paid = ($ab && isset($ab['paid']) && is_numeric($ab['paid'])) ? (float)$ab['paid'] : null;
+    $tier = ($ab && isset($ab['tier']) && is_numeric($ab['tier'])) ? (float)$ab['tier'] : null;
+    $total = ($ab && isset($ab['total']) && is_numeric($ab['total'])) ? (float)$ab['total'] : null;
+
+    // Best-effort /account/key lookup for pollenBudget / expiresAt
+    $keyInfo = null;
+    $chKey = curl_init('https://gen.pollinations.ai/account/key');
+    curl_setopt_array($chKey, [
+        CURLOPT_HTTPHEADER => [
+            'Authorization: Bearer ' . $token,
+            'Accept: application/json',
+        ],
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_TIMEOUT => 4,
+        CURLOPT_CONNECTTIMEOUT => 3,
+    ]);
+    $rawKey = curl_exec($chKey);
+    $keyHttp = (int)curl_getinfo($chKey, CURLINFO_HTTP_CODE);
+    curl_close($chKey);
+    if ($rawKey !== false && $keyHttp >= 200 && $keyHttp < 300) {
+        $kj = json_decode($rawKey, true);
+        if (is_array($kj)) {
+            $rawBudget = $kj['pollenBudget'] ?? $kj['budget'] ?? $kj['remainingBudget'] ?? null;
+            $keyInfo = [
+                'pollen_budget' => is_numeric($rawBudget) ? (float)$rawBudget : null,
+                'expires_at' => $kj['expiresAt'] ?? null,
+                'type' => $kj['type'] ?? null,
+            ];
+        }
+    }
+
+    $effectivePaid = $paid;
+    if ($keyBalance !== null) {
+        $effectivePaid = ($effectivePaid !== null) ? min($effectivePaid, $keyBalance) : $keyBalance;
+    }
+    $isKeyCapped = ($keyBalance !== null && $total !== null && $keyBalance < ($total - 0.0001))
+        || (!empty($keyInfo) && $keyInfo['pollen_budget'] !== null);
+
+    echo json_encode([
+        'success' => true,
+        'connected' => true,
+        'key_balance' => $keyBalance,
+        'effective_paid' => $effectivePaid,
+        'is_key_capped' => $isKeyCapped,
+        'key_info' => $keyInfo,
+        'has_account_breakdown' => ($ab !== null),
+        'account_balance' => $ab !== null ? [
+            'total' => $total,
+            'tier'  => $tier,
+            'paid'  => $paid,
+        ] : null,
+        'paid_available' => ($effectivePaid === null || $effectivePaid > 0),
+    ]);
+    exit;
+}
+
 // ── SET LANDING MODE ───────────────────────────────────────────────────────
 if ($action === 'set_landing_mode') {
     $mode = persistLandingMode($pdo, (int)$userId, (string)($data['landing_mode'] ?? 'studio'));

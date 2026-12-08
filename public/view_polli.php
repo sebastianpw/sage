@@ -288,6 +288,7 @@ input[type="date"] { color-scheme: dark; }
       <div class="stat-box">
         <div class="stat-label">Pollen Balance</div>
         <div class="stat-value green" id="valBalance">--</div>
+        <div id="valBalanceSplit" style="font-family:var(--mono);font-size:0.68rem;color:var(--text-dim);margin-top:6px;display:none;"></div>
       </div>
       <div class="stat-box">
         <div class="stat-label">Period Requests</div>
@@ -808,6 +809,19 @@ window.App = (function() {
             }
             const balData = await balRes.json();
             document.getElementById('valBalance').textContent = balData.balance !== undefined ? parseFloat(balData.balance).toFixed(2) : '--';
+            const splitEl = document.getElementById('valBalanceSplit');
+            if (splitEl) {
+                const ab = balData.accountBalance;
+                if (ab && typeof ab === 'object') {
+                    const paid = (ab.paid !== undefined && ab.paid !== null) ? parseFloat(ab.paid).toFixed(2) : '--';
+                    const tier = (ab.tier !== undefined && ab.tier !== null) ? parseFloat(ab.tier).toFixed(2) : '--';
+                    const paidColor = Number(ab.paid) > 0 ? 'var(--green)' : 'var(--amber)';
+                    splitEl.innerHTML = `<span style="color:${paidColor};">Paid: $${paid}</span> · Quest: $${tier}`;
+                    splitEl.style.display = 'block';
+                } else {
+                    splitEl.style.display = 'none';
+                }
+            }
 
             // 2. Fetch Daily Usage (Raw)
             let rawDailyData = [];
