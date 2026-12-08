@@ -1,1 +1,6 @@
 *.pid
+__pycache__/
+*.pyc
+*.pyo
+*.swp
+*.befai.bak

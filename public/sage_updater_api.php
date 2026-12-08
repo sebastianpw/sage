@@ -147,6 +147,7 @@ function check_update_safety(string $dir): array {
                 $t = trim($line);
                 if ($t === '') return false;
                 if (preg_match('/(?:^|\s)\.env(?:\.local)?$/', $t)) return false;
+                if (preg_match('/^D\s+.*(?:__pycache__\/|\.(?:pyc|pyo|swp)$)/', $t)) return false;
                 return true;
             }
         ));
