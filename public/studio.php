@@ -1546,6 +1546,36 @@ const ST = {
     else this.renderPreview(ks);
   },
 
+  renderFieldsBlockHtml(fieldList, ks = null) {
+    const inlineKeys = new Set(['comic_language', 'episodes', 'pages_per_episode']);
+    const isInline = (f) => !!(f && (f.inline === true || inlineKeys.has(f.key)));
+    const out = [];
+    let buf = [];
+
+    const flushBuf = () => {
+      if (!buf.length) return;
+      if (buf.length >= 2) {
+        const hasLangFirst = buf.length === 3 && buf[0].key === 'comic_language';
+        const tpl = hasLangFirst ? '1.25fr 0.85fr 0.9fr' : `repeat(${buf.length}, minmax(0, 1fr))`;
+        out.push(`<div class="ks-inline-row" style="--ks-cols-tpl:${tpl};">${buf.map(f => this.renderFieldHtml(f, ks)).join('')}</div>`);
+      } else {
+        out.push(this.renderFieldHtml(buf[0], ks));
+      }
+      buf = [];
+    };
+
+    for (const f of (fieldList || [])) {
+      if (isInline(f)) {
+        buf.push(f);
+      } else {
+        flushBuf();
+        out.push(this.renderFieldHtml(f, ks));
+      }
+    }
+    flushBuf();
+    return out.join('');
+  },
+
   renderFieldHtml(f, ks = null) {
     const id = `ksField_${f.key}`;
     const req = f.required ? ' *' : '';

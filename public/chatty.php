@@ -4921,10 +4921,47 @@ if (document.readyState === 'loading') {
     renderKsI18nEditor();
   }
 
+  function updateKsFieldMoveButtons() {
+    const rows = Array.from(document.querySelectorAll('#ksEditFieldsList .ks-editor-field-row'));
+    rows.forEach((r, idx) => {
+      const up = r.querySelector('.ks-f-up');
+      const down = r.querySelector('.ks-f-down');
+      if (up) {
+        up.disabled = (idx === 0);
+        up.style.opacity = (idx === 0) ? '0.35' : '1';
+        up.style.cursor = (idx === 0) ? 'not-allowed' : 'pointer';
+      }
+      if (down) {
+        const isLast = (idx === rows.length - 1);
+        down.disabled = isLast;
+        down.style.opacity = isLast ? '0.35' : '1';
+        down.style.cursor = isLast ? 'not-allowed' : 'pointer';
+      }
+    });
+  }
+
+  function moveKsEditorField(btn, dir) {
+    const row = btn && btn.closest ? btn.closest('.ks-editor-field-row') : null;
+    const list = document.getElementById('ksEditFieldsList');
+    if (!row || !list) return;
+    if (dir < 0 && row.previousElementSibling) {
+      list.insertBefore(row, row.previousElementSibling);
+    } else if (dir > 0 && row.nextElementSibling) {
+      list.insertBefore(row.nextElementSibling, row);
+    } else {
+      return;
+    }
+    updateKsFieldMoveButtons();
+    refreshKsVarChips();
+    row.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+
   function addKsEditorField(f = {}) {
     const list = document.getElementById('ksEditFieldsList');
     const row = document.createElement('div');
     row.className = 'tool-item-card ks-editor-field-row';
+    if (f.is_advanced) row.dataset.isAdvanced = '1';
+    if (f.inline) row.dataset.inline = '1';
     const fType = f.type || 'text';
     const optsStr = Array.isArray(f.options) ? f.options.join(', ') : (f.options || '');
     const allowedCats = Array.isArray(f.allowed_categories) ? f.allowed_categories.map(c => String(c).trim()).filter(Boolean) : [];
@@ -4948,10 +4985,10 @@ if (document.readyState === 'loading') {
     `;
 
     row.innerHTML = `
-      <div style="display:grid; grid-template-columns:1fr 1fr 130px auto; gap:6px; align-items:center;">
-        <input type="text" class="ctx-input ks-f-key" placeholder="key (e.g. episodes)" value="${escAttr(f.key || '')}" oninput="Chatty.refreshKsVarChips()">
-        <input type="text" class="ctx-input ks-f-label" placeholder="Label" value="${escAttr(f.label || '')}">
-        <select class="ctx-select ks-f-type" onchange="const b=this.closest('.ks-editor-field-row').querySelector('.ks-f-wf-cats-box'); if(b) b.style.display=(this.value==='wtf_workflow_select'?'block':'none'); Chatty.refreshKsVarChips();">
+      <div style="display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(88px,118px) auto; gap:5px; align-items:center;">
+        <input type="text" class="ctx-input ks-f-key" style="min-width:0;" placeholder="key (e.g. episodes)" value="${escAttr(f.key || '')}" oninput="Chatty.refreshKsVarChips()">
+        <input type="text" class="ctx-input ks-f-label" style="min-width:0;" placeholder="Label" value="${escAttr(f.label || '')}">
+        <select class="ctx-select ks-f-type" style="min-width:0;" onchange="const b=this.closest('.ks-editor-field-row').querySelector('.ks-f-wf-cats-box'); if(b) b.style.display=(this.value==='wtf_workflow_select'?'block':'none'); Chatty.refreshKsVarChips();">
           <option value="text" ${fType==='text'?'selected':''}>Text</option>
           <option value="textarea" ${fType==='textarea'?'selected':''}>Textarea</option>
           <option value="number" ${fType==='number'?'selected':''}>Number</option>
@@ -4959,7 +4996,11 @@ if (document.readyState === 'loading') {
           <option value="checkbox" ${fType==='checkbox'?'selected':''}>Checkbox</option>
           <option value="wtf_workflow_select" ${fType==='wtf_workflow_select'?'selected':''}>WTF Workflow</option>
         </select>
-        <button type="button" class="btn-icon-sm" style="color:var(--red);" onclick="this.closest('.ks-editor-field-row').remove(); Chatty.refreshKsVarChips();" title="Remove"><i class="bi bi-x"></i></button>
+        <div style="display:flex; gap:3px; align-items:center; flex-shrink:0;">
+          <button type="button" class="btn-icon-sm ks-f-up" style="width:26px;height:28px;font-size:12px;" onclick="Chatty.moveKsEditorField(this, -1)" title="Move Up"><i class="bi bi-arrow-up"></i></button>
+          <button type="button" class="btn-icon-sm ks-f-down" style="width:26px;height:28px;font-size:12px;" onclick="Chatty.moveKsEditorField(this, 1)" title="Move Down"><i class="bi bi-arrow-down"></i></button>
+          <button type="button" class="btn-icon-sm" style="width:26px;height:28px;color:var(--red);" onclick="this.closest('.ks-editor-field-row').remove(); Chatty.updateKsFieldMoveButtons(); Chatty.refreshKsVarChips();" title="Remove"><i class="bi bi-x"></i></button>
+        </div>
       </div>
       <div style="display:grid; grid-template-columns:1fr 1fr 1fr auto; gap:6px; align-items:center; margin-top:4px;">
         <input type="text" class="ctx-input ks-f-def" placeholder="Default value" value="${escAttr(f.default || '')}">
@@ -4977,6 +5018,7 @@ if (document.readyState === 'loading') {
       </div>
     `;
     list.appendChild(row);
+    updateKsFieldMoveButtons();
     refreshKsVarChips();
   }
 
@@ -5100,6 +5142,8 @@ if (document.readyState === 'loading') {
         default: r.querySelector('.ks-f-def').value,
         placeholder: r.querySelector('.ks-f-ph').value,
       };
+      if (r.dataset.isAdvanced === '1') obj.is_advanced = true;
+      if (r.dataset.inline === '1') obj.inline = true;
       const opts = r.querySelector('.ks-f-opts').value.trim();
       if (type === 'select' && opts) obj.options = opts.split(',').map(s => s.trim()).filter(Boolean);
       if (type === 'wtf_workflow_select') {
@@ -5655,7 +5699,7 @@ if (document.readyState === 'loading') {
     saveToolForm, deleteCurrentTool,
     openRecipesModal, showRecipesListView, renderRecipesList,
     useRecipe, toggleRecipe, deleteRecipe, syncDefaultRecipes,
-    openRecipeEditor, saveRecipeForm, deleteCurrentRecipe, openWtfMonitorModal, refreshWtfMonitor, changeWtfMonRun, controlWtfRun, controlWtfStep, openKickstartModal, onSelectKickstarter, onKsWorkflowChange, attachFileToKsField, enableAgentModeFromKickstart, launchKickstart, openKickstartersAdminModal, showKsListView, renderKickstartersAdminList, openKickstarterEditor, addKsEditorField, refreshKsVarChips, insertKsVar, switchKsI18nLang, updateKsI18nValue, saveKickstarterForm, toggleKickstarter, setDefaultKickstarter, deleteKickstarter, deleteCurrentKickstarter, seedDefaultKickstarters, openSchedModal, closeSchedModal, switchSchedTab, changeSchedLogFile, toggleSchedLogRefresh, copySchedLog, scrollSchedLogBottom, loadSchedLocks, releaseSchedLock, cleanupSchedLocks, toggleSageOverlay, handleSageOverlayTap
+    openRecipeEditor, saveRecipeForm, deleteCurrentRecipe, openWtfMonitorModal, refreshWtfMonitor, changeWtfMonRun, controlWtfRun, controlWtfStep, openKickstartModal, onSelectKickstarter, onKsWorkflowChange, attachFileToKsField, enableAgentModeFromKickstart, launchKickstart, openKickstartersAdminModal, showKsListView, renderKickstartersAdminList, openKickstarterEditor, addKsEditorField, moveKsEditorField, updateKsFieldMoveButtons, refreshKsVarChips, insertKsVar, switchKsI18nLang, updateKsI18nValue, saveKickstarterForm, toggleKickstarter, setDefaultKickstarter, deleteKickstarter, deleteCurrentKickstarter, seedDefaultKickstarters, openSchedModal, closeSchedModal, switchSchedTab, changeSchedLogFile, toggleSchedLogRefresh, copySchedLog, scrollSchedLogBottom, loadSchedLocks, releaseSchedLock, cleanupSchedLocks, toggleSageOverlay, handleSageOverlayTap
   };
 })();
 

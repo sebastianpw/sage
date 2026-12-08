@@ -64,6 +64,12 @@ class PollinationsAuthManager
                     $cols[(string)$r['Field']] = true;
                 }
             }
+            if (!isset($cols['email'])) {
+                $pdo->exec("ALTER TABLE `user` ADD COLUMN `email` VARCHAR(255) NULL DEFAULT NULL");
+            }
+            if (!isset($cols['updated_at'])) {
+                $pdo->exec("ALTER TABLE `user` ADD COLUMN `updated_at` TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP");
+            }
             if (!isset($cols['pollinations_sub'])) {
                 $pdo->exec("ALTER TABLE `user` ADD COLUMN `pollinations_sub` VARCHAR(128) NULL DEFAULT NULL");
                 try {

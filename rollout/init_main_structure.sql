@@ -1,7 +1,7 @@
 -- ============================================================
 -- Full Structure Rollout SQL
 -- Database : starlight_guardians_nu
--- Generated: 2026-12-07 11:58:17 UTC
+-- Generated: 2026-12-08 15:51:19 UTC
 -- ============================================================
 
 SET NAMES utf8mb4;
@@ -6542,9 +6542,14 @@ CREATE TABLE `user` (
   `google_family_name` varchar(100) DEFAULT NULL,
   `google_picture` varchar(255) DEFAULT NULL,
   `google_picture_blob` longblob DEFAULT NULL,
+  `email` varchar(255) DEFAULT NULL,
+  `pollinations_sub` varchar(128) DEFAULT NULL,
+  `pollinations_username` varchar(128) DEFAULT NULL,
+  `pollinations_avatar` text DEFAULT NULL,
   PRIMARY KEY (`id`),
   UNIQUE KEY `username` (`username`),
-  UNIQUE KEY `google_id_unique` (`google_id`)
+  UNIQUE KEY `google_id_unique` (`google_id`),
+  UNIQUE KEY `uq_user_polli_sub` (`pollinations_sub`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
 -- Table: vector_state
