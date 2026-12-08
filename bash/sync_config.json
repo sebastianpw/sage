@@ -33,6 +33,7 @@
     "public/adminer",
     "pyapi/venv",
     "pyapi/__pycache__",
+    "pyapi/backup/__pycache__/",
     "pyapi/services/__pycache__",
     "pyapi/services/muvitriccs/__pycache__",
     "pyapi/services/muvitriccs/transitions/__pycache__",

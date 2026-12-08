@@ -523,8 +523,9 @@ html, body {
       </div>
       <button class="btn-hdr" id="btnTheme" onclick="ST.toggleTheme()" title="Toggle Theme">🌙</button>
       <div class="st-menu-wrap" id="stMenuWrap">
-        <button type="button" class="btn-hdr" id="btnStudioMenu" onclick="ST.toggleMenu(event)" title="Workspace &amp; Account Options" aria-expanded="false" aria-haspopup="true">
+        <button type="button" class="btn-hdr" id="btnStudioMenu" onclick="ST.toggleMenu(event)" title="Workspace &amp; Account Options" aria-expanded="false" aria-haspopup="true" style="position:relative;">
           <i class="bi bi-sliders"></i>
+          <span id="stMenuUpdateDot" style="display:none;position:absolute;top:4px;right:4px;width:7px;height:7px;border-radius:50%;background:var(--green);"></span>
         </button>
         <div class="st-menu-dropdown" id="stMenuDropdown">
           <div class="st-menu-head" data-i18n="menu_workspace">Workspace</div>
@@ -533,6 +534,16 @@ html, body {
             <span>
               <strong data-i18n="menu_pro_title">Pro Workbench (Chatty)</strong>
               <small class="st-menu-sub" data-i18n="menu_pro_sub">Advanced AI tools, workflows &amp; logs. You can return to Studio anytime.</small>
+            </span>
+          </a>
+          <a href="#" class="st-menu-item" onclick="event.preventDefault(); ST.closeMenu(); ST.openUpdaterModal();">
+            <span class="st-menu-icon"><i class="bi bi-cloud-arrow-down"></i></span>
+            <span style="flex:1;min-width:0;">
+              <strong style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
+                <span data-i18n="menu_update_title">System Updates</span>
+                <span id="stMenuUpdateBadge" class="chip done" style="display:none;font-size:0.55rem;padding:1px 6px;">NEW</span>
+              </strong>
+              <small class="st-menu-sub" data-i18n="menu_update_sub">Check for new SAGE features &amp; apply updates</small>
             </span>
           </a>
           <a href="/logout.php" class="st-menu-item">
@@ -704,6 +715,49 @@ html, body {
   </div>
 </div>
 
+<div class="st-modal-overlay" id="stUpdaterModal" onclick="if(event.target===this) ST.closeUpdaterModal()">
+  <div class="st-modal" style="max-width:660px;">
+    <div class="st-modal-header">
+      <div class="st-modal-title"><i class="bi bi-cloud-arrow-down-fill"></i> <span data-i18n="upd_modal_title">SAGE System Updates</span></div>
+      <button type="button" class="st-modal-close" onclick="ST.closeUpdaterModal()"><i class="bi bi-x-lg"></i></button>
+    </div>
+    <div class="st-modal-body" style="display:flex;flex-direction:column;gap:12px;">
+      <div class="st-card" style="padding:13px 14px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px;font-family:var(--mono);font-size:0.74rem;">
+          <span>
+            <span data-i18n="upd_current_ver">Current Version:</span>
+            <strong id="stUpdLocalHash" style="color:var(--teal);">...</strong>
+            <span id="stUpdLocalDate" style="color:var(--text-dim);font-size:0.68rem;"></span>
+          </span>
+          <button type="button" class="btn-sec" style="padding:4px 9px;font-size:0.66rem;" onclick="ST.checkUpdates(true)">
+            <i class="bi bi-arrow-clockwise"></i> <span data-i18n="btn_refresh">Refresh</span>
+          </button>
+        </div>
+        <div id="stUpdNotice" style="font-family:var(--mono);font-size:0.74rem;color:var(--text-dim);line-height:1.45;">...</div>
+      </div>
+
+      <div id="stUpdChangelogWrap" class="st-card" style="display:none;padding:13px 14px;">
+        <div class="st-section-title" style="margin-bottom:6px;" data-i18n="upd_whats_new">What's New</div>
+        <div id="stUpdChangelogList" style="max-height:160px;overflow-y:auto;display:flex;flex-direction:column;gap:6px;font-family:var(--mono);font-size:0.7rem;"></div>
+      </div>
+
+      <div id="stUpdLogWrap" class="st-card" style="display:none;padding:13px 14px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;">
+          <span class="st-section-title" style="margin-bottom:0;" data-i18n="upd_progress_log">Update Progress</span>
+          <span id="stUpdStatusChip" class="chip running">Running...</span>
+        </div>
+        <pre id="stUpdLogBox" style="background:#050505;color:#22d3a0;padding:10px;border-radius:var(--radius);font-family:var(--mono);font-size:0.69rem;height:190px;overflow-y:auto;white-space:pre-wrap;word-break:break-word;margin:0;border:1px solid var(--border-glow);"></pre>
+      </div>
+    </div>
+    <div class="st-modal-footer" style="justify-content:space-between;">
+      <button type="button" class="btn-sec" onclick="ST.closeUpdaterModal()" data-i18n="cont_close">Close</button>
+      <button type="button" class="btn-info-primary" id="stBtnStartUpdate" style="display:none;" onclick="ST.startUpdate()">
+        <i class="bi bi-cloud-arrow-down-fill"></i> <span data-i18n="upd_btn_apply">Apply Update Now</span>
+      </button>
+    </div>
+  </div>
+</div>
+
 <div class="toast-box" id="toastBox"></div>
 
 <script>
@@ -745,6 +799,22 @@ const STUDIO_I18N = {
     menu_pro_sub: 'Advanced AI tools, workflows & logs. You can return to Studio anytime.',
     menu_logout_title: 'Log Out',
     menu_logout_sub: 'Sign out of this device',
+    menu_update_title: 'System Updates',
+    menu_update_sub: 'Check for new SAGE features & apply updates',
+    upd_modal_title: 'SAGE System Updates',
+    upd_current_ver: 'Current Version:',
+    upd_whats_new: 'What\'s New',
+    upd_progress_log: 'Update Progress',
+    upd_btn_apply: 'Apply Update Now',
+    upd_checking: 'Checking for updates...',
+    upd_uptodate: 'Your SAGE Studio is up to date ✓',
+    upd_available: 'New update available:',
+    upd_running: 'An update is currently running in the background...',
+    upd_confirm: 'Update SAGE now?\n\nNew code and safe database updates will be applied automatically.',
+    upd_done_reload: 'Update completed successfully! Reload SAGE Studio now?',
+    upd_status_running: 'Running...',
+    upd_status_done: 'Completed ✓',
+    upd_status_failed: 'Failed ✕',
     sec_choose: '1. Choose What You Want To Create',
     sec_details: '2. Fill In Your Story Details',
     adv_options: 'Advanced Options & Files',
@@ -835,6 +905,22 @@ const STUDIO_I18N = {
     menu_pro_sub: 'Erweiterte KI-Tools, Workflows & Logs. Du kannst jederzeit zum Studio zurückkehren.',
     menu_logout_title: 'Abmelden',
     menu_logout_sub: 'Auf diesem Gerät abmelden',
+    menu_update_title: 'System-Updates',
+    menu_update_sub: 'Nach neuen SAGE-Funktionen suchen & aktualisieren',
+    upd_modal_title: 'SAGE System-Updates',
+    upd_current_ver: 'Aktuelle Version:',
+    upd_whats_new: 'Neuigkeiten',
+    upd_progress_log: 'Update-Fortschritt',
+    upd_btn_apply: 'Update jetzt installieren',
+    upd_checking: 'Suche nach Updates...',
+    upd_uptodate: 'Dein SAGE Studio ist auf dem neuesten Stand ✓',
+    upd_available: 'Neues Update verfügbar:',
+    upd_running: 'Ein Update wird bereits im Hintergrund ausgeführt...',
+    upd_confirm: 'SAGE jetzt aktualisieren?\n\nNeuer Code und sichere Datenbank-Updates werden automatisch angewendet.',
+    upd_done_reload: 'Update erfolgreich abgeschlossen! SAGE Studio jetzt neu laden?',
+    upd_status_running: 'Läuft...',
+    upd_status_done: 'Fertig ✓',
+    upd_status_failed: 'Fehlgeschlagen ✕',
     sec_choose: '1. Wähle, was du erstellen möchtest',
     sec_details: '2. Story-Details ausfüllen',
     adv_options: 'Erweiterte Optionen & Dateien',
@@ -925,6 +1011,22 @@ const STUDIO_I18N = {
     menu_pro_sub: 'Ferramentas avançadas de IA, fluxos e logs. Você pode voltar ao Studio a qualquer momento.',
     menu_logout_title: 'Sair',
     menu_logout_sub: 'Encerrar sessão neste dispositivo',
+    menu_update_title: 'Atualizações do Sistema',
+    menu_update_sub: 'Verificar novos recursos e atualizar o SAGE',
+    upd_modal_title: 'Atualizações do SAGE',
+    upd_current_ver: 'Versão Atual:',
+    upd_whats_new: 'Novidades',
+    upd_progress_log: 'Progresso da Atualização',
+    upd_btn_apply: 'Aplicar Atualização Agora',
+    upd_checking: 'Verificando atualizações...',
+    upd_uptodate: 'Seu SAGE Studio está atualizado ✓',
+    upd_available: 'Nova atualização disponível:',
+    upd_running: 'Uma atualização já está em andamento em segundo plano...',
+    upd_confirm: 'Atualizar o SAGE agora?\n\nO novo código e atualizações seguras do banco serão aplicados automaticamente.',
+    upd_done_reload: 'Atualização concluída com sucesso! Recarregar o SAGE Studio agora?',
+    upd_status_running: 'Em execução...',
+    upd_status_done: 'Concluído ✓',
+    upd_status_failed: 'Falhou ✕',
     sec_choose: '1. Escolha o que deseja criar',
     sec_details: '2. Preencha os detalhes da história',
     adv_options: 'Opções Avançadas e Arquivos',
@@ -1064,6 +1166,7 @@ const ST = {
   audienceLevel: 'creator',
   isGenerating: false,
   pollTimer: null,
+  updaterPollTimer: null,
   conversation: [],
   pendingNewRun: false,
   prevMaxRunId: 0,
@@ -1155,6 +1258,187 @@ const ST = {
   closeContinuityGuideModal() {
     const modal = document.getElementById('continuityGuideModal');
     if (modal) modal.classList.remove('open');
+  },
+
+  openUpdaterModal() {
+    const modal = document.getElementById('stUpdaterModal');
+    if (modal) modal.classList.add('open');
+    this.checkUpdates(false);
+  },
+
+  closeUpdaterModal() {
+    const modal = document.getElementById('stUpdaterModal');
+    if (modal) modal.classList.remove('open');
+    if (this.updaterPollTimer) {
+      clearInterval(this.updaterPollTimer);
+      this.updaterPollTimer = null;
+    }
+  },
+
+  async checkUpdates(showToast = false) {
+    const noticeEl = document.getElementById('stUpdNotice');
+    const hashEl = document.getElementById('stUpdLocalHash');
+    const dateEl = document.getElementById('stUpdLocalDate');
+    const menuBadge = document.getElementById('stMenuUpdateBadge');
+    const menuDot = document.getElementById('stMenuUpdateDot');
+    const clWrap = document.getElementById('stUpdChangelogWrap');
+    const clList = document.getElementById('stUpdChangelogList');
+    const btnApply = document.getElementById('stBtnStartUpdate');
+
+    try {
+      if (noticeEl) noticeEl.textContent = this.t('upd_checking');
+      const r = await fetch('/sage_updater_api.php?action=check');
+      const d = await r.json();
+      if (!d.success) throw new Error(d.error || 'Check failed');
+
+      if (hashEl) hashEl.textContent = d.local_hash || 'unknown';
+      if (dateEl) {
+        const sub = d.local_date || d.local_subject || '';
+        dateEl.textContent = sub ? `(${sub})` : '';
+      }
+
+      if (d.is_updating) {
+        if (noticeEl) noticeEl.innerHTML = `<span style="color:var(--amber);">${this.escapeHtml(this.t('upd_running'))}</span>`;
+        if (btnApply) btnApply.style.display = 'none';
+        this.startUpdaterPoll();
+        return;
+      }
+
+      const canUpdate = (d.can_update !== false);
+      if (!canUpdate) {
+        if (btnApply) {
+          btnApply.disabled = true;
+          btnApply.style.opacity = '0.45';
+          btnApply.style.cursor = 'not-allowed';
+          btnApply.title = d.lock_reason || '';
+        }
+        if (noticeEl) {
+          noticeEl.innerHTML = `<span style="color:var(--amber);font-weight:700;">${this.escapeHtml(d.lock_reason || 'Update locked')}</span>` +
+            (d.has_update ? `<br><small style="color:var(--text-dim);">${this.escapeHtml(this.t('upd_available'))} ${this.escapeHtml(d.remote_hash)}</small>` : '');
+        }
+      } else if (btnApply) {
+        btnApply.disabled = false;
+        btnApply.style.opacity = '1';
+        btnApply.style.cursor = 'pointer';
+        btnApply.title = '';
+      }
+
+      if (d.remote_error) {
+        if (menuBadge) menuBadge.style.display = 'none';
+        if (menuDot) menuDot.style.display = 'none';
+        if (btnApply) btnApply.style.display = 'none';
+        if (clWrap) clWrap.style.display = 'none';
+        if (noticeEl && canUpdate) {
+          noticeEl.innerHTML = `<span style="color:var(--red);">${this.escapeHtml(d.remote_error)}</span>`;
+        }
+        return;
+      }
+
+      if (d.has_update) {
+        if (menuBadge) menuBadge.style.display = 'inline-block';
+        if (menuDot) menuDot.style.display = 'block';
+        if (noticeEl && canUpdate) {
+          noticeEl.innerHTML = `<span style="color:var(--green);font-weight:700;">${this.escapeHtml(this.t('upd_available'))} ${this.escapeHtml(d.remote_hash)}</span>`;
+        }
+        if (btnApply) btnApply.style.display = 'inline-flex';
+        if (clWrap && clList) {
+          if (Array.isArray(d.changelog) && d.changelog.length > 0) {
+            clWrap.style.display = 'block';
+            clList.innerHTML = d.changelog.map(c => `
+              <div style="padding-bottom:5px;border-bottom:1px dashed var(--border);">
+                <strong style="color:var(--amber);">${this.escapeHtml(c.hash)}</strong>
+                <span style="color:var(--text-dim);font-size:0.62rem;">[${this.escapeHtml(c.date)}]</span>:
+                <span style="color:var(--text);">${this.escapeHtml(c.message)}</span>
+              </div>
+            `).join('');
+          } else {
+            clWrap.style.display = 'none';
+          }
+        }
+        if (showToast) this.toast(`${this.t('upd_available')} ${d.remote_hash}`, 'info');
+      } else {
+        if (menuBadge) menuBadge.style.display = 'none';
+        if (menuDot) menuDot.style.display = 'none';
+        if (noticeEl && canUpdate) {
+          noticeEl.innerHTML = `<span style="color:var(--green);">${this.escapeHtml(this.t('upd_uptodate'))}</span>`;
+        }
+        if (btnApply) btnApply.style.display = 'none';
+        if (clWrap) clWrap.style.display = 'none';
+        if (showToast) this.toast(this.t('upd_uptodate'), 'info');
+      }
+    } catch (e) {
+      if (noticeEl) noticeEl.innerHTML = `<span style="color:var(--red);">${this.escapeHtml(e.message)}</span>`;
+      if (showToast) this.toast(e.message, 'error');
+    }
+  },
+
+  async startUpdate() {
+    if (!confirm(this.t('upd_confirm'))) return;
+    const btn = document.getElementById('stBtnStartUpdate');
+    if (btn) {
+      btn.disabled = true;
+      btn.style.opacity = '0.5';
+    }
+    try {
+      const r = await fetch('/sage_updater_api.php?action=start_update', { method: 'POST' });
+      const d = await r.json();
+      if (!d.success) throw new Error(d.error || 'Failed to start update');
+      this.startUpdaterPoll();
+      this.toast('Update started', 'info');
+    } catch (e) {
+      if (btn) {
+        btn.disabled = false;
+        btn.style.opacity = '1';
+      }
+      this.toast(e.message, 'error');
+    }
+  },
+
+  startUpdaterPoll() {
+    const logWrap = document.getElementById('stUpdLogWrap');
+    const logBox = document.getElementById('stUpdLogBox');
+    const chip = document.getElementById('stUpdStatusChip');
+    const btn = document.getElementById('stBtnStartUpdate');
+    if (logWrap) logWrap.style.display = 'block';
+    if (btn) btn.style.display = 'none';
+    if (chip) {
+      chip.className = 'chip running';
+      chip.textContent = this.t('upd_status_running');
+    }
+
+    if (this.updaterPollTimer) clearInterval(this.updaterPollTimer);
+    this.updaterPollTimer = setInterval(async () => {
+      try {
+        const r = await fetch('/sage_updater_api.php?action=poll_log');
+        const d = await r.json();
+        if (d.success) {
+          if (logBox) {
+            logBox.textContent = d.log || '';
+            logBox.scrollTop = logBox.scrollHeight;
+          }
+          if (!d.is_running) {
+            clearInterval(this.updaterPollTimer);
+            this.updaterPollTimer = null;
+            const logTxt = String(d.log || '');
+            const failed = (d.status && d.status.ok === false) || logTxt.includes('[-] ABORT:');
+            if (chip) {
+              chip.className = failed ? 'chip failed' : 'chip done';
+              chip.textContent = failed ? this.t('upd_status_failed') : this.t('upd_status_done');
+            }
+            this.checkUpdates(false);
+            if (failed) {
+              this.toast('Update aborted — check progress log', 'error');
+            } else {
+              setTimeout(() => {
+                if (confirm(this.t('upd_done_reload'))) {
+                  window.location.reload();
+                }
+              }, 1000);
+            }
+          }
+        }
+      } catch (e) {}
+    }, 1500);
   },
 
   toggleMenu(e) {
@@ -3021,6 +3305,8 @@ const ST = {
     await this.refreshRuns();
     await this.loadChatState();
 
+    setTimeout(() => this.checkUpdates(false), 4000);
+
     setInterval(() => {
       if (this.activeTab === 'progress' || this.runs.some(r => r.status === 'running')) {
         this.refreshRuns();
@@ -3034,7 +3320,7 @@ document.addEventListener('click', (e) => {
   if (wrap && !wrap.contains(e.target)) ST.closeMenu();
 });
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') { ST.closeMenu(); ST.closeContinuityGuideModal(); }
+  if (e.key === 'Escape') { ST.closeMenu(); ST.closeContinuityGuideModal(); ST.closeUpdaterModal(); }
 });
 document.addEventListener('DOMContentLoaded', () => ST.init());
 </script>

@@ -196,6 +196,13 @@ if ($action === 'check') {
     $remoteHash = $localHash;
     if ($hasGit) {
         $lsRes = run_git_cmd($projectDir, 'ls-remote origin -h ' . escapeshellarg("refs/heads/{$branch}"));
+        if (!$lsRes['ok'] && strpos($lsRes['output'], 'terminal prompts disabled') !== false) {
+            $ehRes = run_git_cmd($projectDir, 'config --local --get-all http.https://github.com/.extraheader');
+            if ($ehRes['ok'] && $ehRes['output'] !== '') {
+                run_git_cmd($projectDir, 'config --local --unset-all http.https://github.com/.extraheader');
+                $lsRes = run_git_cmd($projectDir, 'ls-remote origin -h ' . escapeshellarg("refs/heads/{$branch}"));
+            }
+        }
         if (!$lsRes['ok']) {
             $remoteError = $lsRes['output'];
         } elseif ($lsRes['output'] !== '') {
