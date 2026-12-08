@@ -52,7 +52,16 @@ function write_update_status(bool $ok, string $message): void {
 }
 
 // ── HARD SAFETY CHECK ──
-$flag = $_ENV['SAGE_ALLOW_SELF_UPDATE'] ?? getenv('SAGE_ALLOW_SELF_UPDATE') ?: '0';
+putenv("PATH=" . (getenv('PATH') ?: '/usr/local/bin:/usr/bin:/bin') . ':/usr/local/bin:/usr/bin:/bin:/data/data/com.termux/files/usr/bin');
+if (!getenv('HOME')) {
+    putenv('HOME=' . sys_get_temp_dir());
+}
+if (!getenv('COMPOSER_HOME')) {
+    putenv('COMPOSER_HOME=' . sys_get_temp_dir() . '/.composer');
+}
+$gitSafePrefix = 'GIT_TERMINAL_PROMPT=0 git -c safe.directory=' . escapeshellarg($projectDir);
+
+$flag = $_ENV['SAGE_ALLOW_SELF_UPDATE'] ?? $_SERVER['SAGE_ALLOW_SELF_UPDATE'] ?? getenv('SAGE_ALLOW_SELF_UPDATE') ?: '0';
 if ($flag !== '1' && strtolower((string)$flag) !== 'true') {
     out("[-] ABORT: SAGE_ALLOW_SELF_UPDATE is not set to 1 in .env.local. Refusing to run on dev machine.");
     @unlink($startingFile);
@@ -70,12 +79,12 @@ if ($isPostPhase) {
     $composerDiff = '';
     if ($fromHash !== '' && preg_match('/^[a-f0-9]{7,40}$/i', $fromHash)) {
         $composerDiff = trim((string)shell_exec(
-            "git diff --name-only " . escapeshellarg($fromHash) . " HEAD -- composer.json composer.lock 2>/dev/null"
+            $gitSafePrefix . " diff --name-only " . escapeshellarg($fromHash) . " HEAD -- composer.json composer.lock 2>/dev/null"
         ));
     }
     if ($composerDiff !== '') {
         out("[2/5] composer.json/lock modified, running composer install...");
-        exec("composer install --no-dev --optimize-autoloader --no-interaction 2>&1", $compOut, $compRet);
+        if (trim((string)@shell_exec("command -v composer 2>/dev/null")) === "") { out("  [i] composer binary not found in container, skipping."); $compOut = []; $compRet = 0; } else { exec("composer install --no-dev --optimize-autoloader --no-interaction 2>&1", $compOut, $compRet); }
         foreach ($compOut as $line) out("  " . $line);
         if ($compRet !== 0) {
             out("[-] Warning: composer install exited with code {$compRet}");
@@ -178,7 +187,7 @@ if ($isPostPhase) {
 // =========================================================================
 // PHASE 1: PRE-RESET (Safety checks, lock acquisition, git fetch + reset)
 // =========================================================================
-$dirtyRaw = trim((string)shell_exec("git status --porcelain --untracked-files=no 2>/dev/null"));
+$dirtyRaw = trim((string)shell_exec($gitSafePrefix . " status --porcelain --untracked-files=no 2>/dev/null"));
 $dirtyLines = array_values(array_filter(
     $dirtyRaw !== '' ? explode("\n", $dirtyRaw) : [],
     function($line) {
@@ -195,8 +204,8 @@ if (!empty($dirtyLines)) {
     exit(1);
 }
 
-$configuredBranch = trim((string)($_ENV['SAGE_UPDATE_BRANCH'] ?? getenv('SAGE_UPDATE_BRANCH') ?: ''));
-$branch = trim((string)shell_exec("git rev-parse --abbrev-ref HEAD 2>/dev/null"));
+$configuredBranch = trim((string)($_ENV['SAGE_UPDATE_BRANCH'] ?? $_SERVER['SAGE_UPDATE_BRANCH'] ?? getenv('SAGE_UPDATE_BRANCH') ?: ''));
+$branch = trim((string)shell_exec($gitSafePrefix . " rev-parse --abbrev-ref HEAD 2>/dev/null"));
 if ($configuredBranch !== '') {
     if ($branch !== $configuredBranch) {
         out("[-] ABORT: Active branch is '{$branch}', expected SAGE_UPDATE_BRANCH='{$configuredBranch}'.");
@@ -244,7 +253,7 @@ out("==========================================");
 
 // 1. Git Fetch & Reset
 out("[1/5] Fetching newest commits from origin/{$branch}...");
-exec("git fetch origin " . escapeshellarg($branch) . " 2>&1", $fetchOutput, $fetchRet);
+exec($gitSafePrefix . " fetch origin " . escapeshellarg($branch) . " 2>&1", $fetchOutput, $fetchRet);
 foreach ($fetchOutput as $line) out("  " . $line);
 
 if ($fetchRet !== 0) {
@@ -253,8 +262,8 @@ if ($fetchRet !== 0) {
     exit(1);
 }
 
-$localHash  = trim((string)shell_exec("git rev-parse HEAD 2>/dev/null"));
-$remoteHash = trim((string)shell_exec("git rev-parse " . escapeshellarg("origin/{$branch}") . " 2>/dev/null"));
+$localHash  = trim((string)shell_exec($gitSafePrefix . " rev-parse HEAD 2>/dev/null"));
+$remoteHash = trim((string)shell_exec($gitSafePrefix . " rev-parse " . escapeshellarg("origin/{$branch}") . " 2>/dev/null"));
 
 if ($localHash === '' || $remoteHash === '') {
     out("[-] ABORT: Could not resolve local or remote commit hash.");
@@ -268,7 +277,7 @@ if ($localHash === $remoteHash) {
     out("[+] Updating codebase from " . substr($localHash, 0, 7) . " to " . substr($remoteHash, 0, 7) . "...");
     $envPath = $projectDir . '/.env.local';
     $envBackup = is_file($envPath) ? @file_get_contents($envPath) : null;
-    exec("git reset --hard " . escapeshellarg("origin/{$branch}") . " 2>&1", $resetOut, $resetRet);
+    exec($gitSafePrefix . " reset --hard " . escapeshellarg("origin/{$branch}") . " 2>&1", $resetOut, $resetRet);
     foreach ($resetOut as $line) out("  " . $line);
     if ($envBackup !== null && $envBackup !== false) {
         @file_put_contents($envPath, $envBackup);

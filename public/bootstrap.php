@@ -45,10 +45,16 @@ $accessOptions['allowedWithoutLogin'] = [
     '/login.php',
     '/google_login.php',
     '/google_callback.php',
+    '/pollinations_login.php',
+    '/pollinations_callback.php',
+    '/pollinations_handoff.php',
     '/logout.php',
     '/register.php',
     '/import_entity_from_entity.php'
 ];
+if (defined('POLLI_ALLOW_PUBLIC_HANDOFF') && POLLI_ALLOW_PUBLIC_HANDOFF === true) {
+    $accessOptions['allowedWithoutLogin'][] = '/index.php';
+}
 
 AccessManager::authenticate($accessOptions);
 

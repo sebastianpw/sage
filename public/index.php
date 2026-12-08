@@ -2,30 +2,45 @@
 // public/index.php
 // ─────────────────────────────────────────────────────────────────────────────
 // SAGE NT Landing & Router
-// Defaults to SAGE Studio (Guided Front Door) on fresh installs, while
-// honoring user/profile landing preferences (Studio, Chatty, SAGE Dashboard,
-// or Legacy Dashboard) via query param, DB setting (authoritative), or cookie.
+// Handles POST (and legacy GET) Pollinations token handoff cleanly, defaults to
+// SAGE Studio (Guided Front Door), and honors user/profile landing preferences.
 // ─────────────────────────────────────────────────────────────────────────────
 
-// 1. Intercept the Pollinations token passed from the landing page
-if (isset($_GET['polli_token'])) {
-    $tokenDir = dirname(__DIR__) . '/token';
-    if (!is_dir($tokenDir)) {
-        @mkdir($tokenDir, 0700, true);
-    }
-    $tokenFile = $tokenDir . '/.pollinationsaitoken';
-
-    if (@file_put_contents($tokenFile, trim($_GET['polli_token'])) !== false) {
-        @chmod($tokenFile, 0600);
-    }
+$handoffToken = '';
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && !empty($_POST['polli_token'])) {
+    $handoffToken = trim((string)$_POST['polli_token']);
+} elseif (!empty($_GET['polli_token'])) {
+    $handoffToken = trim((string)$_GET['polli_token']);
 }
 
-// 2. Boot the app (handles session and redirects to /setup.php if no admin exists)
+if ($handoffToken !== '') {
+    define('POLLI_ALLOW_PUBLIC_HANDOFF', true);
+}
+
+// Boot the app (handles session and redirects to /login.php or /setup.php if unauthenticated)
 require_once __DIR__ . '/bootstrap.php';
+
+if ($handoffToken !== '') {
+    $res = \App\Core\PollinationsAuthManager::authenticateOrProvision($pdo, $handoffToken);
+    if (!empty($res['ok']) && !empty($res['user'])) {
+        \App\Core\PollinationsAuthManager::establishSession($res['user'], 'pollinations');
+        header('Location: /index.php', true, 303);
+        exit;
+    }
+    // Fall back to saving token only if admin already exists and token is valid, or redirect with error
+    \App\Core\PollinationsAuthManager::saveToken($handoffToken);
+    if (!\AccessManager::isAuthenticated()) {
+        $err = $res['error'] ?? 'Pollinations verification failed.';
+        header('Location: /login.php?polli_err=' . rawurlencode($err), true, 303);
+        exit;
+    }
+    header('Location: /index.php', true, 303);
+    exit;
+}
 
 $allowedModes = ['studio', 'chatty', 'sage', 'legacy', 'dashboard'];
 
-// 3. Determine landing mode (Query param > DB > Cookie > Default 'studio')
+// Determine landing mode (Query param > DB > Cookie > Default 'studio')
 $landing = null;
 $explicitParam = false;
 
@@ -119,7 +134,7 @@ header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
 header('Pragma: no-cache');
 header('Expires: Thu, 01 Jan 1970 00:00:00 GMT');
 
-// 4. Route to preferred interface
+// Route to preferred interface
 if ($landing === 'chatty') {
     header('Location: /chatty.php');
     exit;

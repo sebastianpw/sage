@@ -59,21 +59,46 @@ function is_update_lock_active(string $lockFile): bool {
 function run_git_cmd(string $dir, string $args): array {
     $out = [];
     $ret = 0;
-    exec("cd " . escapeshellarg($dir) . " && git " . $args . " 2>&1", $out, $ret);
+    $safe = '-c safe.directory=' . escapeshellarg($dir);
+    exec("cd " . escapeshellarg($dir) . " && GIT_TERMINAL_PROMPT=0 git " . $safe . " " . $args . " 2>&1", $out, $ret);
     return ['ok' => ($ret === 0), 'code' => $ret, 'output' => trim(implode("\n", $out))];
 }
 
+function get_env_flag(string $key, string $default = ''): string {
+    $val = $_ENV[$key] ?? $_SERVER[$key] ?? getenv($key);
+    if ($val === false || $val === null || $val === '') {
+        return $default;
+    }
+    return (string)$val;
+}
+
 function check_update_safety(string $dir): array {
-    $flag = $_ENV['SAGE_ALLOW_SELF_UPDATE'] ?? getenv('SAGE_ALLOW_SELF_UPDATE') ?: '0';
-    $configuredBranch = trim((string)($_ENV['SAGE_UPDATE_BRANCH'] ?? getenv('SAGE_UPDATE_BRANCH') ?: ''));
+    $flag = get_env_flag('SAGE_ALLOW_SELF_UPDATE', '0');
+    $configuredBranch = trim(get_env_flag('SAGE_UPDATE_BRANCH', ''));
     $procUser = function_exists('posix_geteuid') && function_exists('posix_getpwuid')
         ? ((posix_getpwuid(posix_geteuid())['name'] ?? '') ?: 'php')
         : 'php';
 
+    if (trim((string)@shell_exec('command -v git 2>/dev/null')) === '') {
+        return [
+            'allowed' => false,
+            'reason'  => "🔒 Git binary not installed or not in PATH (running as {$procUser}).",
+            'branch'  => $configuredBranch !== '' ? $configuredBranch : 'main',
+        ];
+    }
+
+    if (!is_dir($dir . '/.git')) {
+        return [
+            'allowed' => false,
+            'reason'  => "🔒 Missing .git directory in {$dir}. Ensure the Docker image retains .git (not excluded in .dockerignore).",
+            'branch'  => $configuredBranch !== '' ? $configuredBranch : 'main',
+        ];
+    }
+
     $branchRes = run_git_cmd($dir, 'rev-parse --abbrev-ref HEAD');
     $branch = $branchRes['ok'] ? $branchRes['output'] : '';
 
-    if ($flag !== '1' && strtolower((string)$flag) !== 'true') {
+    if ($flag !== '1' && strtolower($flag) !== 'true') {
         return [
             'allowed' => false,
             'reason'  => '🔒 Dev Protection: SAGE_ALLOW_SELF_UPDATE is disabled in .env.local',
@@ -86,6 +111,23 @@ function check_update_safety(string $dir): array {
             'allowed' => false,
             'reason'  => "🔒 Git Error (running as {$procUser}): " . ($branchRes['output'] ?: 'git rev-parse failed'),
             'branch'  => $configuredBranch !== '' ? $configuredBranch : 'main',
+        ];
+    }
+
+    if (!is_writable($dir) || !is_writable($dir . '/.git')) {
+        return [
+            'allowed' => false,
+            'reason'  => "🔒 Permission Error: {$dir} or .git/ is not writable by PHP user '{$procUser}'. Run chown -R {$procUser} {$dir} in container template.",
+            'branch'  => $configuredBranch !== '' ? $configuredBranch : ($branch ?: 'main'),
+        ];
+    }
+
+    $remoteUrlRes = run_git_cmd($dir, 'remote get-url origin');
+    if ($remoteUrlRes['ok'] && (strpos($remoteUrlRes['output'], 'git@') === 0 || strpos($remoteUrlRes['output'], 'ssh://') === 0)) {
+        return [
+            'allowed' => false,
+            'reason'  => "🔒 Git origin uses SSH ({$remoteUrlRes['output']}). Switch origin to HTTPS for unattended sandbox updates.",
+            'branch'  => $configuredBranch !== '' ? $configuredBranch : ($branch ?: 'main'),
         ];
     }
 
@@ -144,30 +186,37 @@ if ($action === 'check') {
     $safety = check_update_safety($projectDir);
     $branch = $safety['branch'] ?: 'main';
 
-    $localHash = trim((string)shell_exec("cd " . escapeshellarg($projectDir) . " && git rev-parse HEAD 2>/dev/null")) ?: 'unknown';
-    $localDate = trim((string)shell_exec("cd " . escapeshellarg($projectDir) . " && git log -1 --format=%cd --date=relative 2>/dev/null"));
-    $localSubject = trim((string)shell_exec("cd " . escapeshellarg($projectDir) . " && git log -1 --format=%s 2>/dev/null"));
+    $hasGit = is_dir($projectDir . '/.git');
+    $localHashRes = $hasGit ? run_git_cmd($projectDir, 'rev-parse HEAD') : ['ok' => false, 'output' => ''];
+    $localHash = $localHashRes['ok'] && $localHashRes['output'] !== '' ? $localHashRes['output'] : 'unknown';
+    $localDate = $hasGit ? run_git_cmd($projectDir, 'log -1 --format=%cd --date=relative')['output'] : '';
+    $localSubject = $hasGit ? run_git_cmd($projectDir, 'log -1 --format=%s')['output'] : '';
 
     $remoteError = null;
-    exec("cd " . escapeshellarg($projectDir) . " && git ls-remote origin -h " . escapeshellarg("refs/heads/{$branch}") . " 2>&1", $lsOut, $lsRet);
     $remoteHash = $localHash;
-    if ($lsRet !== 0) {
-        $remoteError = implode("\n", $lsOut);
-    } elseif (!empty($lsOut)) {
-        $parts = preg_split('/\s+/', trim($lsOut[0]));
-        if (!empty($parts[0])) {
-            $remoteHash = $parts[0];
+    if ($hasGit) {
+        $lsRes = run_git_cmd($projectDir, 'ls-remote origin -h ' . escapeshellarg("refs/heads/{$branch}"));
+        if (!$lsRes['ok']) {
+            $remoteError = $lsRes['output'];
+        } elseif ($lsRes['output'] !== '') {
+            $firstLine = explode("\n", $lsRes['output'])[0];
+            $parts = preg_split('/\s+/', trim($firstLine));
+            if (!empty($parts[0])) {
+                $remoteHash = $parts[0];
+            }
         }
+    } else {
+        $remoteError = 'No .git repository present in ' . $projectDir;
     }
 
     $hasUpdate = ($remoteError === null && $localHash !== 'unknown' && $remoteHash !== '' && $localHash !== $remoteHash);
 
     $changelog = [];
-    if ($hasUpdate) {
-        exec("cd " . escapeshellarg($projectDir) . " && git fetch origin " . escapeshellarg($branch) . " 2>/dev/null");
-        $logOutput = shell_exec("cd " . escapeshellarg($projectDir) . " && git log --pretty=format:'%h|%an|%cr|%s' " . escapeshellarg("HEAD..origin/{$branch}") . " 2>/dev/null");
-        if ($logOutput) {
-            foreach (explode("\n", trim($logOutput)) as $line) {
+    if ($hasUpdate && $safety['allowed']) {
+        run_git_cmd($projectDir, 'fetch origin ' . escapeshellarg($branch));
+        $logRes = run_git_cmd($projectDir, "log --pretty=format:'%h|%an|%cr|%s' " . escapeshellarg("HEAD..origin/{$branch}"));
+        if ($logRes['ok'] && $logRes['output'] !== '') {
+            foreach (explode("\n", trim($logRes['output'])) as $line) {
                 if (!$line) continue;
                 $parts = explode('|', $line, 4);
                 $changelog[] = [

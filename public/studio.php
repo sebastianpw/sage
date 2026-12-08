@@ -41,7 +41,7 @@ foreach ($studioLanguages as $sl) {
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=0.7, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>SAGE Studio</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -241,6 +241,17 @@ html, body {
 }
 .f-group { margin-bottom: 14px; }
 .f-group:last-child { margin-bottom: 0; }
+.ks-inline-row {
+  display: grid;
+  grid-template-columns: var(--ks-cols-tpl, repeat(3, minmax(0, 1fr)));
+  gap: 8px;
+  align-items: end;
+  margin-bottom: 14px;
+}
+.ks-inline-row:last-child { margin-bottom: 0; }
+.ks-inline-row > .f-group { margin-bottom: 0; min-width: 0; }
+.ks-inline-row .f-label { font-size: 0.62rem; letter-spacing: 0.5px; line-height: 1.25; }
+.ks-inline-row .f-input, .ks-inline-row .f-select { padding: 9px 7px; min-width: 0; }
 .f-label-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 5px; }
 .f-label { font-family: var(--mono); font-size: 0.68rem; color: var(--text-dim); text-transform: uppercase; letter-spacing: 1px; }
 .f-input, .f-select, .f-textarea {
@@ -590,11 +601,11 @@ html, body {
           <div class="st-section-title" data-i18n="sec_assistant">3. Assistant &amp; Dispatcher</div>
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
             <div class="f-group" style="margin-bottom:0;">
-              <div class="f-label-row"><label class="f-label" for="orderModelSelect" data-i18n="lbl_order_model">Assistant Model ([🔧])</label></div>
+              <div class="f-label-row"><label class="f-label" for="orderModelSelect" data-i18n="lbl_order_model">Assistant ([🔧])</label></div>
               <select class="f-select" id="orderModelSelect" onchange="ST.onOrderModelChange()"></select>
             </div>
             <div class="f-group" style="margin-bottom:0;">
-              <div class="f-label-row"><label class="f-label" for="orderFallbackSelect" data-i18n="lbl_fallback_model">Fallback Model (Optional)</label></div>
+              <div class="f-label-row"><label class="f-label" for="orderFallbackSelect" data-i18n="lbl_fallback_model">Fallback (Opt.)</label></div>
               <select class="f-select" id="orderFallbackSelect" onchange="ST.onOrderModelChange()"></select>
             </div>
           </div>
@@ -738,8 +749,8 @@ const STUDIO_I18N = {
     sec_details: '2. Fill In Your Story Details',
     adv_options: 'Advanced Options & Files',
     sec_assistant: '3. Assistant & Dispatcher',
-    lbl_order_model: 'Assistant Model ([🔧])',
-    lbl_fallback_model: 'Fallback Model (Optional)',
+    lbl_order_model: 'Assistant ([🔧])',
+    lbl_fallback_model: 'Fallback (Opt.)',
     no_fallback: '-- No Fallback --',
     dispatcher_hint: 'Directs order setup and chat. Workflow stages use their own specialized models.',
     sec_preview: '4. Production Plan Preview',
@@ -828,8 +839,8 @@ const STUDIO_I18N = {
     sec_details: '2. Story-Details ausfüllen',
     adv_options: 'Erweiterte Optionen & Dateien',
     sec_assistant: '3. Assistent & Steuerung',
-    lbl_order_model: 'Assistenten-Modell ([🔧])',
-    lbl_fallback_model: 'Fallback-Modell (Optional)',
+    lbl_order_model: 'Assistent ([🔧])',
+    lbl_fallback_model: 'Fallback (Opt.)',
     no_fallback: '-- Kein Fallback --',
     dispatcher_hint: 'Steuert Auftragserstellung und Chat. Workflow-Schritte nutzen eigene spezialisierte Modelle.',
     sec_preview: '4. Vorschau des Produktionsplans',
@@ -918,8 +929,8 @@ const STUDIO_I18N = {
     sec_details: '2. Preencha os detalhes da história',
     adv_options: 'Opções Avançadas e Arquivos',
     sec_assistant: '3. Assistente e Despacho',
-    lbl_order_model: 'Modelo do Assistente ([🔧])',
-    lbl_fallback_model: 'Modelo Alternativo (Opcional)',
+    lbl_order_model: 'Assistente ([🔧])',
+    lbl_fallback_model: 'Alternativo (Opc.)',
     no_fallback: '-- Sem Modelo Alternativo --',
     dispatcher_hint: 'Coordena a criação do pedido e o chat. As etapas do fluxo usam seus próprios modelos especializados.',
     sec_preview: '4. Prévia do Plano de Produção',
@@ -1513,7 +1524,7 @@ const ST = {
     if (btnLaunch) btnLaunch.style.display = 'flex';
 
     if (fieldsWrap) {
-      fieldsWrap.innerHTML = regular.map(f => this.renderFieldHtml(f, ks)).join('');
+      fieldsWrap.innerHTML = this.renderFieldsBlockHtml(regular, ks);
     }
     if (advWrap && advFields) {
       if (advanced.length) {

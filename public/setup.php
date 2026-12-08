@@ -148,7 +148,7 @@ $sessionUser = SetupManager::getSessionUser($pdo);
         </p>
       <?php else: ?>
         <p class="text-muted" style="margin-top:0;">
-          Create the first admin account or sign in with Google. After signing in with Google you can promote that account to admin from here.
+          Create the first admin account manually or sign in with Pollinations to claim this instance automatically.
         </p>
       <?php endif; ?>
 
@@ -198,18 +198,22 @@ $sessionUser = SetupManager::getSessionUser($pdo);
         $googleJsonPath = PROJECT_ROOT . '/token/client_secret_google_oauth.json';
         $googleLoginEnabled = file_exists($googleJsonPath) && is_readable($googleJsonPath);
         ?>
-        <div style="margin-bottom:12px; text-align:center;">
-          <?php if ($googleLoginEnabled): ?>
-            <p class="text-muted">Sign in with Google first and return here to promote that account.</p>
-            <a href="/google_login.php?redirect=<?= urlencode($_SESSION['redirect_after_google']) ?>"
-               class="btn btn-secondary" style="display:inline-flex; align-items:center; justify-content:center; gap:8px;">
-             <i class="fab fa-google" style="margin-right:0px; font-size:18px;"></i> Sign in with Google
-                        </a>
-          <?php else: ?>
-            <button disabled class="btn btn-secondary" style="opacity:0.6; cursor:not-allowed; display:inline-flex; align-items:center; gap:8px;">
-             <i class="fab fa-google" style="margin-right:0px; font-size:18px;"></i> Google login unavailable
-            </button>
-          <?php endif; ?>
+        <div style="margin-bottom:16px; text-align:center;">
+          <a href="/pollinations_login.php?redirect=%2Findex.php"
+             class="btn btn-secondary" style="display:inline-flex; align-items:center; justify-content:center; gap:8px; width:100%; box-sizing:border-box;">
+            <span>🌸</span> Sign in with Pollinations (Claim Admin)
+          </a>
+
+          <!-- Google Sign-In kept intact for hosted releases; hidden via display:none -->
+          <div id="googleSetupContainer" style="display:none; margin-top:10px;">
+            <?php if ($googleLoginEnabled): ?>
+              <p class="text-muted">Sign in with Google first and return here to promote that account.</p>
+              <a href="/google_login.php?redirect=<?= urlencode($_SESSION['redirect_after_google']) ?>"
+                 class="btn btn-secondary" style="display:inline-flex; align-items:center; justify-content:center; gap:8px;">
+                <i class="fab fa-google" style="margin-right:0px; font-size:18px;"></i> Sign in with Google
+              </a>
+            <?php endif; ?>
+          </div>
         </div>
       <?php endif; ?>
 

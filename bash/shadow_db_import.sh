@@ -36,7 +36,10 @@ fi
 SCRIPT_DIR="$(cd "$(dirname "$SCRIPT_PATH")" && pwd)"
 . "$SCRIPT_DIR/bin_lookup.sh"
 
-MYSQL="$(require_bin mysql)"
+MYSQL="$(find_bin mysql)"
+if [ -z "$MYSQL" ]; then
+    MYSQL="$(require_bin mariadb)"
+fi
 
 # Retrieve connection flags without trailing database name
 MYSQL_CONN="$("$SCRIPT_DIR/db_name.sh" root-conn-nodb 2>/dev/null || true)"

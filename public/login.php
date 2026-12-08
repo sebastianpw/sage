@@ -10,7 +10,7 @@ if (!$alreadyAdmin) {
     exit;
 }
 
-$message = '';
+$message = isset($_GET['polli_err']) ? trim((string)$_GET['polli_err']) : '';
 
 // Default redirect shown in the form is rendered by AccessManager::renderHiddenRedirectInput()
 // The final redirect after login comes from the posted hidden input (preserves GET-only selection)
@@ -140,16 +140,20 @@ ob_start();
 
     <div style="text-align:center; margin:14px 0; color:var(--muted);">or</div>
 
-    <?php if ($googleLoginEnabled): ?>
-      <a href="<?= htmlspecialchars(\AccessManager::urlWithRedirect('/google_login.php', $defaultRedirect), ENT_QUOTES, 'UTF-8') ?>"
-         class="btn secondary" style="display:flex; align-items:center; justify-content:center; gap:10px; width:100%; box-sizing:border-box;">
-        <i class="fab fa-google" style="margin-right:0px; font-size:18px;"></i>Sign in with Google
-      </a>
-    <?php else: ?>
-      <button disabled class="btn secondary" title="Google login not available" style="display:flex; align-items:center; justify-content:center; gap:10px; width:100%; box-sizing:border-box; cursor:not-allowed;">
-        <i class="fab fa-google" style="margin-right:0px; font-size:18px;"></i>Google login unavailable
-      </button>
-    <?php endif; ?>
+    <a href="<?= htmlspecialchars(\AccessManager::urlWithRedirect('/pollinations_login.php', $defaultRedirect), ENT_QUOTES, 'UTF-8') ?>"
+       class="btn secondary" style="display:flex; align-items:center; justify-content:center; gap:10px; width:100%; box-sizing:border-box; border-color:var(--accent, #2dd4bf);">
+      <span style="font-size:16px;">🌸</span>Sign in with Pollinations
+    </a>
+
+    <!-- Google Sign-In kept intact for hosted releases; hidden via display:none -->
+    <div id="googleLoginContainer" style="display:none; margin-top:10px;">
+      <?php if ($googleLoginEnabled): ?>
+        <a href="<?= htmlspecialchars(\AccessManager::urlWithRedirect('/google_login.php', $defaultRedirect), ENT_QUOTES, 'UTF-8') ?>"
+           class="btn secondary" style="display:flex; align-items:center; justify-content:center; gap:10px; width:100%; box-sizing:border-box;">
+          <i class="fab fa-google" style="margin-right:0px; font-size:18px;"></i>Sign in with Google
+        </a>
+      <?php endif; ?>
+    </div>
 
     <?php if (!empty($message)): ?>
       <div style="margin-top:14px;">
