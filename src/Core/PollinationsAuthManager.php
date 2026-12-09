@@ -137,6 +137,67 @@ class PollinationsAuthManager
         return $proto . '://' . $host;
     }
 
+    private static function extractSandboxIdentity(string $host): ?array
+    {
+        $host = strtolower(trim($host));
+        if (preg_match('/^(\d+)-([a-z0-9-]+)\.(pollinations\.app|e2b\.app)$/i', $host, $m)) {
+            return ['port' => $m[1], 'id' => $m[2]];
+        }
+        if (preg_match('/^([a-z0-9-]+)--(\d+)\.[a-z0-9.-]+\.adcproxy\.io$/i', $host, $m)) {
+            return ['port' => $m[2], 'id' => $m[1]];
+        }
+        return null;
+    }
+
+    public static function resolveSafeOrigin(?string $candidate, bool $fallbackToBaseUrl = true): string
+    {
+        $serverBase = self::getBaseUrl();
+        $candidate = trim((string)$candidate);
+        if ($candidate === '') {
+            return $fallbackToBaseUrl ? $serverBase : '';
+        }
+
+        $parts = @parse_url($candidate);
+        if (!is_array($parts) || empty($parts['scheme']) || empty($parts['host'])) {
+            return $fallbackToBaseUrl ? $serverBase : '';
+        }
+
+        $scheme = strtolower((string)$parts['scheme']);
+        if ($scheme !== 'https' && $scheme !== 'http') {
+            return $fallbackToBaseUrl ? $serverBase : '';
+        }
+        if (isset($parts['user']) || isset($parts['pass'])) {
+            return $fallbackToBaseUrl ? $serverBase : '';
+        }
+
+        $candHost = strtolower((string)$parts['host']);
+        $candPort = isset($parts['port']) ? (int)$parts['port'] : null;
+        $candOrigin = $scheme . '://' . $candHost . ($candPort ? ':' . $candPort : '');
+
+        $srvParts = @parse_url($serverBase);
+        $srvHost = strtolower((string)($srvParts['host'] ?? ''));
+        $srvPort = isset($srvParts['port']) ? (int)$srvParts['port'] : null;
+
+        // 1. Exact host + port match
+        if ($candHost === $srvHost && $candPort === $srvPort) {
+            return $candOrigin;
+        }
+
+        // 2. Reverse-proxied sandbox host pair (e.g. *.pollinations.app <-> *.e2b.app or *.adcproxy.io)
+        $srvSb = self::extractSandboxIdentity($srvHost);
+        $candSb = self::extractSandboxIdentity($candHost);
+        if ($srvSb !== null && $candSb !== null
+            && $scheme === 'https'
+            && $candPort === null
+            && $srvSb['port'] === $candSb['port']
+            && $srvSb['id'] === $candSb['id']
+        ) {
+            return $candOrigin;
+        }
+
+        return $fallbackToBaseUrl ? $serverBase : '';
+    }
+
     public static function buildAuthorizeUrl(
         string $redirectUri,
         string $state,
