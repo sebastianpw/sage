@@ -112,6 +112,7 @@ ob_start();
         <strong>Pollinations Account:</strong>
         <?php if (!empty($user['pollinations_sub'])): ?>
           Linked<?= !empty($user['pollinations_username']) ? ' (@' . htmlspecialchars((string)$user['pollinations_username'], ENT_QUOTES, 'UTF-8') . ')' : '' ?>
+          — <a href="/pollinations_login.php?redirect=%2Fview_profile.php">Refresh Key</a>
         <?php else: ?>
           Not linked — <a href="/pollinations_login.php?redirect=%2Fview_profile.php">Link / Re-auth with Pollinations</a>
         <?php endif; ?>

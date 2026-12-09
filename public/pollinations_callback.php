@@ -35,7 +35,8 @@ if (empty($tokRes['ok']) || empty($tokRes['access_token'])) {
     exit;
 }
 
-$authRes = PollinationsAuthManager::authenticateOrProvision($pdo, $tokRes['access_token']);
+$currentSessionUserId = !empty($_SESSION['user_id']) ? (int)$_SESSION['user_id'] : null;
+$authRes = PollinationsAuthManager::authenticateOrProvision($pdo, $tokRes['access_token'], $currentSessionUserId);
 if (empty($authRes['ok']) || empty($authRes['user'])) {
     header('Location: /login.php?polli_err=' . rawurlencode($authRes['error'] ?? 'Pollinations authentication failed.'));
     exit;

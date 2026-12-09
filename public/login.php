@@ -120,6 +120,14 @@ ob_start();
 
     <h2 style="text-align:center; margin:6px 0 18px 0;">Login</h2>
 
+    <?php if (!empty($message)): ?>
+      <div style="margin-bottom:14px;">
+        <div class="notification notification-danger" role="alert">
+          <?= htmlspecialchars($message) ?>
+        </div>
+      </div>
+    <?php endif; ?>
+
     <form method="post" action="">
       <?= AccessManager::renderHiddenRedirectInput($defaultRedirect) ?>
 
@@ -155,13 +163,7 @@ ob_start();
       <?php endif; ?>
     </div>
 
-    <?php if (!empty($message)): ?>
-      <div style="margin-top:14px;">
-        <div class="notification notification-danger">
-          <?= htmlspecialchars($message) ?>
-        </div>
-      </div>
-    <?php endif; ?>
+
   </div>
 </div>
 

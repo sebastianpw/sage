@@ -1478,6 +1478,255 @@ body { background: var(--pl-bg); color: var(--pl-text); font-family: 'Syne', sys
         color: var(--pl-teal);
     }
 
+    /* ── Dual-Lane Parking Mode ─────────────────────────────────────── */
+    .pl-nav-btn.park-active {
+        background: var(--pl-amber);
+        color: #000;
+        border-color: var(--pl-amber);
+        font-weight: bold;
+    }
+    .park-count-badge {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-width: 15px;
+        height: 15px;
+        padding: 0 4px;
+        border-radius: 10px;
+        background: rgba(245, 166, 35, 0.2);
+        color: var(--pl-amber);
+        font-size: 0.6rem;
+        font-weight: bold;
+        line-height: 1;
+    }
+    .pl-nav-btn.park-active .park-count-badge {
+        background: rgba(0, 0, 0, 0.25);
+        color: #000;
+    }
+
+    .main-lane {
+        width: 100%;
+    }
+    .park-lane {
+        display: none;
+    }
+
+    body.park-lane-active {
+        overflow: hidden !important;
+    }
+    body.park-lane-active .workspace {
+        max-width: none;
+        width: 100%;
+        margin: 0;
+        padding: 0;
+        display: flex;
+        flex-direction: row;
+        align-items: stretch;
+        height: calc(100dvh - var(--narseq-nav-h, 52px));
+        overflow: hidden;
+    }
+    body.park-lane-active .main-lane {
+        flex: 2 1 0%;
+        width: 66.6667%;
+        min-width: 0;
+        height: 100%;
+        overflow-y: auto;
+        -webkit-overflow-scrolling: touch;
+        overscroll-behavior: contain;
+        padding: 10px 8px 90px;
+        box-sizing: border-box;
+    }
+    body.park-lane-active .main-lane-hint {
+        font-size: 0.65rem !important;
+        margin-bottom: 12px !important;
+    }
+    body.park-lane-active .park-lane {
+        display: flex;
+        flex-direction: column;
+        flex: 0 0 33.3333%;
+        width: 33.3333%;
+        max-width: 33.3333%;
+        min-width: 0;
+        height: 100%;
+        overflow-y: auto;
+        -webkit-overflow-scrolling: touch;
+        overscroll-behavior: contain;
+        border-left: 1px solid var(--pl-border);
+        background: var(--pl-surface);
+        padding: 8px 6px 90px;
+        box-sizing: border-box;
+        transition: background 0.15s, box-shadow 0.15s;
+    }
+    body.park-lane-active .park-lane.drag-over-lane {
+        background: rgba(58, 181, 200, 0.06);
+        box-shadow: inset 2px 0 0 var(--pl-teal);
+    }
+
+    /* Compact Main Lane cards while in dual-lane mobile mode */
+    body.park-lane-active .scene-block {
+        padding: 10px 8px 10px 30px;
+        margin-bottom: 8px;
+    }
+    body.park-lane-active .drag-handle {
+        width: 26px;
+        opacity: 0.75;
+    }
+    body.park-lane-active .sketch-flex {
+        gap: 8px;
+    }
+    body.park-lane-active .sketch-thumb {
+        width: 68px;
+        height: 68px;
+    }
+    body.park-lane-active .frame-cycle-btn {
+        width: 30px;
+        height: 22px;
+        font-size: 0.65rem;
+    }
+    body.park-lane-active .item-remove-btn,
+    body.park-lane-active .item-mass-checkbox {
+        top: 4px;
+        right: 4px;
+        width: 24px;
+        height: 24px;
+        font-size: 1rem;
+    }
+    body.park-lane-active .sketch-id {
+        font-size: 0.58rem;
+        letter-spacing: 1px;
+        margin-bottom: 2px;
+        padding-right: 22px;
+    }
+    body.park-lane-active .sketch-title {
+        font-size: 0.85rem;
+        margin-bottom: 3px;
+    }
+    body.park-lane-active .sketch-desc {
+        font-size: 0.72rem;
+        -webkit-line-clamp: 2;
+    }
+    body.park-lane-active .inline-add-row {
+        margin: 5px 0;
+    }
+    body.park-lane-active .inline-add-btn {
+        padding: 3px 8px;
+        font-size: 0.58rem;
+    }
+
+    /* Parking Lane Header & Empty State */
+    .park-lane-header {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 5px;
+        font-family: 'Space Mono', monospace;
+        font-size: 0.62rem;
+        letter-spacing: 1px;
+        text-transform: uppercase;
+        color: var(--pl-amber);
+        padding: 4px 2px 8px;
+        margin-bottom: 8px;
+        border-bottom: 1px dashed var(--pl-border);
+        flex-shrink: 0;
+    }
+    .park-lane-list {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        min-height: 80px;
+    }
+    .park-empty-zone {
+        flex: 1;
+        min-height: 150px;
+        border: 2px dashed rgba(245, 166, 35, 0.3);
+        border-radius: 6px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: var(--pl-text-dim);
+        font-size: 1.5rem;
+        opacity: 0.65;
+        transition: border-color 0.15s, background 0.15s, color 0.15s, opacity 0.15s;
+        user-select: none;
+    }
+    .park-lane.drag-over-lane .park-empty-zone {
+        border-color: var(--pl-teal);
+        border-style: solid;
+        background: rgba(58, 181, 200, 0.08);
+        color: var(--pl-teal);
+        opacity: 1;
+    }
+
+    /* Parked Item: ONLY drag handle + thumbnail (no text) */
+    .park-item {
+        display: flex;
+        align-items: stretch;
+        background: var(--pl-card);
+        border: 1px solid var(--pl-border);
+        border-radius: 6px;
+        overflow: hidden;
+        position: relative;
+        box-shadow: 0 2px 10px rgba(0,0,0,0.22);
+        transition: border-color 0.15s, opacity 0.2s, padding 0.15s;
+    }
+    .park-item.dragging {
+        opacity: 0.4;
+        z-index: 999;
+    }
+    .park-item.drag-over-top {
+        border-top: 2px solid var(--pl-teal);
+    }
+    .park-item.drag-over-bottom {
+        border-bottom: 2px solid var(--pl-teal);
+    }
+    .park-drag-handle {
+        width: 28px;
+        flex-shrink: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: var(--pl-text-dim);
+        font-size: 1rem;
+        cursor: grab;
+        border-right: 1px solid var(--pl-border);
+        touch-action: none;
+        user-select: none;
+        opacity: 0.8;
+    }
+    .park-drag-handle:active {
+        cursor: grabbing;
+        color: var(--pl-teal);
+        background: rgba(58, 181, 200, 0.08);
+    }
+    .park-thumb {
+        flex: 1;
+        min-width: 0;
+        aspect-ratio: 1;
+        background: #000;
+        position: relative;
+        overflow: hidden;
+    }
+    .park-thumb a {
+        display: block;
+        width: 100%;
+        height: 100%;
+    }
+    .park-thumb img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        display: block;
+    }
+    .park-no-img {
+        width: 100%;
+        height: 100%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: var(--pl-text-dim);
+        font-size: 1.2rem;
+    }
+
 </style>
 
 <div class="pl-nav">
@@ -1489,6 +1738,10 @@ body { background: var(--pl-bg); color: var(--pl-text); font-family: 'Syne', sys
     
     <button class="pl-nav-btn" id="massToggleBtn" onclick="toggleMassMode()" style="margin-left:auto;" title="Toggle Mass Mode">
         <i class="bi bi-list-check"></i>
+    </button>
+    <button class="pl-nav-btn" id="parkLaneToggleBtn" onclick="toggleParkLane()" title="Toggle 2nd Parking Lane">
+        <i class="bi bi-layout-split"></i>
+        <span id="parkCountBadge" class="park-count-badge" style="display:none;">0</span>
     </button>
     
     <button class="pl-nav-btn" onclick="openSortModal()" title="Sort Sequence">
@@ -1513,10 +1766,11 @@ body { background: var(--pl-bg); color: var(--pl-text); font-family: 'Syne', sys
     </button>
 </div>
 
-<div class="workspace">
-    <div style="font-family:'Space Mono',monospace; font-size:0.75rem; color:var(--pl-text-dim); text-align:center; margin-bottom:30px;">
-        Drag and drop items to reorder, use arrows to cycle frames, or click "SPLIT HERE" to divide this sequence.
-    </div>
+<div class="workspace" id="narseqWorkspace">
+    <div class="main-lane" id="mainLane">
+        <div class="main-lane-hint" style="font-family:'Space Mono',monospace; font-size:0.75rem; color:var(--pl-text-dim); text-align:center; margin-bottom:30px;">
+            Drag and drop items to reorder, use arrows to cycle frames, or click "SPLIT HERE" to divide this sequence.
+        </div>
 
     <div id="emptyDropZone" style="<?= !empty($itemIds) ? 'display:none;' : '' ?>">
         <div class="dz-icon">🎞</div>
@@ -1586,6 +1840,18 @@ body { background: var(--pl-bg); color: var(--pl-text); font-family: 'Syne', sys
             </div>
         </div>
     <?php endforeach; ?>
+        </div>
+    </div>
+
+    <div class="park-lane" id="parkLane">
+        <div class="park-lane-header">
+            <i class="bi bi-box-arrow-in-right"></i>
+            <span>Parked (<span id="parkLaneCount">0</span>)</span>
+        </div>
+        <div id="parkEmptyDropZone" class="park-empty-zone" title="Drag items here to park them">
+            <i class="bi bi-inbox"></i>
+        </div>
+        <div id="parkLaneList" class="park-lane-list park-pswp-gallery"></div>
     </div>
 </div>
 
@@ -1902,15 +2168,35 @@ body { background: var(--pl-bg); color: var(--pl-text); font-family: 'Syne', sys
     import PhotoSwipeLightbox from 'https://cdn.jsdelivr.net/npm/photoswipe@5/dist/photoswipe-lightbox.esm.js';
     
     // Main Sequence Lightbox
+    window.editorLightbox = null;
     window.initLightbox = () => {
-        const lightbox = new PhotoSwipeLightbox({
+        if (window.editorLightbox) {
+            window.editorLightbox.destroy();
+        }
+        window.editorLightbox = new PhotoSwipeLightbox({
             gallery: '.editor-pswp-gallery',
             children: '.editor-pswp-item',
             pswpModule: () => import('https://cdn.jsdelivr.net/npm/photoswipe@5/dist/photoswipe.esm.js'),
             initialZoomLevel: 'fit',
             secondaryZoomLevel: 1
         });
-        lightbox.init();
+        window.editorLightbox.init();
+    };
+
+    // Parking Lane Lightbox
+    window.parkLightbox = null;
+    window.initParkLightbox = () => {
+        if (window.parkLightbox) {
+            window.parkLightbox.destroy();
+        }
+        window.parkLightbox = new PhotoSwipeLightbox({
+            gallery: '#parkLaneList',
+            children: 'a.park-pswp-item',
+            pswpModule: () => import('https://cdn.jsdelivr.net/npm/photoswipe@5/dist/photoswipe.esm.js'),
+            initialZoomLevel: 'fit',
+            secondaryZoomLevel: 1
+        });
+        window.parkLightbox.init();
     };
 
     // Dedicated Filter Forge Grid Lightbox
@@ -2220,12 +2506,214 @@ function saveSketchTitle(el, sketchId) {
         });
 }
 
-// ── Drag & Drop Sequence Items ───────────────────────────────────────────────
+// ── Sequence Mutation Queue (prevents race conditions across rapid drag/parks) ─
+let seqApiChain = Promise.resolve();
+function enqueueSeqMutation(task) {
+    const next = seqApiChain.then(task, task);
+    seqApiChain = next.catch(() => {});
+    return next;
+}
+
+// ── 2nd Lane (Parking Lane) State & Helpers ──────────────────────────────────
+const PARK_STORAGE_KEY = 'narseq_parked_' + SEQ_ID;
+const PARK_OPEN_KEY    = 'narseq_park_open_' + SEQ_ID;
+
+function updateDualLaneHeight() {
+    const ws = document.getElementById('narseqWorkspace');
+    if (!ws) return;
+    if (!document.body.classList.contains('park-lane-active')) {
+        ws.style.height = '';
+        return;
+    }
+    const nav = document.querySelector('.pl-nav');
+    const navH = nav ? nav.offsetHeight : 50;
+    document.documentElement.style.setProperty('--narseq-nav-h', navH + 'px');
+    const vpH = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+    const top = ws.getBoundingClientRect().top;
+    ws.style.height = Math.max(220, Math.floor(vpH - top)) + 'px';
+}
+
+function toggleParkLane(forceState = null) {
+    const currentlyActive = document.body.classList.contains('park-lane-active');
+    const nextState = (forceState !== null) ? Boolean(forceState) : !currentlyActive;
+
+    document.body.classList.toggle('park-lane-active', nextState);
+    const btn = document.getElementById('parkLaneToggleBtn');
+    if (btn) btn.classList.toggle('park-active', nextState);
+
+    try {
+        localStorage.setItem(PARK_OPEN_KEY, nextState ? '1' : '0');
+    } catch (e) {}
+
+    updateDualLaneHeight();
+}
+
+function getParkedItemsFromDOM() {
+    const list = document.getElementById('parkLaneList');
+    if (!list) return [];
+    return Array.from(list.querySelectorAll('.park-item')).map(el => ({
+        sketch_id: parseInt(el.dataset.sketchId) || 0,
+        frame_id: parseInt(el.dataset.frameId) || 0,
+        thumb: el.dataset.thumb || ''
+    })).filter(it => it.sketch_id > 0);
+}
+
+function saveParkedItemsToStorage() {
+    try {
+        localStorage.setItem(PARK_STORAGE_KEY, JSON.stringify(getParkedItemsFromDOM()));
+    } catch (e) {}
+    updateParkCountBadge();
+}
+
+function updateParkCountBadge() {
+    const list = document.getElementById('parkLaneList');
+    const count = list ? list.querySelectorAll('.park-item').length : 0;
+    const badge = document.getElementById('parkCountBadge');
+    const laneCount = document.getElementById('parkLaneCount');
+    const emptyZone = document.getElementById('parkEmptyDropZone');
+
+    if (badge) {
+        badge.textContent = count;
+        badge.style.display = count > 0 ? 'inline-flex' : 'none';
+    }
+    if (laneCount) laneCount.textContent = count;
+    if (emptyZone) emptyZone.style.display = count > 0 ? 'none' : 'flex';
+}
+
+function buildParkItemElement(sketchId, frameId, thumb) {
+    const el = document.createElement('div');
+    el.className = 'park-item';
+    el.dataset.sketchId = sketchId || 0;
+    el.dataset.frameId = frameId || 0;
+    el.dataset.thumb = thumb || '';
+
+    const safeThumb = (thumb || '').replace(/"/g, '&quot;');
+    const thumbHtml = thumb
+        ? `<a href="${safeThumb}" class="park-pswp-item" data-pswp-width="1024" data-pswp-height="1024" target="_blank">
+               <img src="${safeThumb}" loading="lazy" onload="this.parentElement.dataset.pswpWidth = this.naturalWidth; this.parentElement.dataset.pswpHeight = this.naturalHeight;">
+           </a>`
+        : `<div class="park-no-img"><i class="bi bi-image"></i></div>`;
+
+    el.innerHTML = `
+        <div class="park-drag-handle" title="Drag to reorder or return to sequence"><i class="bi bi-grip-vertical"></i></div>
+        <div class="park-thumb">${thumbHtml}</div>
+    `;
+    return el;
+}
+
+function insertParkItemIntoDOM(sketchId, frameId, thumb, targetParkIndex = -1) {
+    const list = document.getElementById('parkLaneList');
+    if (!list) return null;
+    const item = buildParkItemElement(sketchId, frameId, thumb);
+    const existing = Array.from(list.querySelectorAll('.park-item'));
+    if (targetParkIndex >= 0 && targetParkIndex < existing.length && existing[targetParkIndex]) {
+        list.insertBefore(item, existing[targetParkIndex]);
+    } else {
+        list.appendChild(item);
+    }
+    saveParkedItemsToStorage();
+    if (window.initParkLightbox) window.initParkLightbox();
+    return item;
+}
+
+function restoreParkedItemsFromStorage() {
+    const list = document.getElementById('parkLaneList');
+    if (!list) return;
+    try {
+        const raw = localStorage.getItem(PARK_STORAGE_KEY);
+        if (raw) {
+            const arr = JSON.parse(raw);
+            if (Array.isArray(arr)) {
+                arr.forEach(it => {
+                    if (it && it.sketch_id) {
+                        list.appendChild(buildParkItemElement(it.sketch_id, it.frame_id || 0, it.thumb || ''));
+                    }
+                });
+            }
+        }
+    } catch (e) {}
+    updateParkCountBadge();
+    if (window.initParkLightbox) window.initParkLightbox();
+
+    try {
+        if (localStorage.getItem(PARK_OPEN_KEY) === '1') {
+            toggleParkLane(true);
+        }
+    } catch (e) {}
+}
+
+function parkMainItemToLane(wrap, targetParkIndex = -1) {
+    const sketchId = parseInt(wrap.dataset.sketchId) || 0;
+    const thumbWrap = wrap.querySelector('.sketch-thumb');
+    const frameId = parseInt(thumbWrap ? thumbWrap.dataset.activeFrame : 0) || 0;
+    const imgEl = wrap.querySelector('.sketch-thumb img');
+    const thumb = imgEl ? (imgEl.getAttribute('src') || '') : '';
+    const itemIdx = parseInt(wrap.dataset.idx);
+
+    if (!sketchId || isNaN(itemIdx)) return;
+
+    // Optimistically move from main lane to parking lane and reindex immediately
+    wrap.remove();
+    reindexSequenceVisuals();
+    refreshEmptyZone();
+    const parkedEl = insertParkItemIntoDOM(sketchId, frameId, thumb, targetParkIndex);
+
+    enqueueSeqMutation(() => {
+        const fd = new URLSearchParams();
+        fd.append('action', 'remove_sequence_item');
+        fd.append('sequence_id', SEQ_ID);
+        fd.append('item_index', itemIdx);
+
+        return fetch('narseq_api.php', { method: 'POST', body: fd })
+            .then(r => r.json())
+            .then(res => {
+                if (res.success) {
+                    if (window.Toast) Toast.show('Item parked.', 'info');
+                } else {
+                    if (parkedEl) {
+                        parkedEl.remove();
+                        saveParkedItemsToStorage();
+                    }
+                    if (window.Toast) Toast.show(res.message || 'Failed to park item', 'error');
+                    setTimeout(() => window.location.reload(), 400);
+                }
+            })
+            .catch(() => {
+                if (window.Toast) Toast.show('Network error parking item', 'error');
+            });
+    });
+}
+
+function unparkItemToMainLane(parkCard, insertIndex) {
+    const sketchId = parseInt(parkCard.dataset.sketchId) || 0;
+    const frameId = parseInt(parkCard.dataset.frameId) || 0;
+    const thumb = parkCard.dataset.thumb || '';
+    if (!sketchId) return;
+
+    parkCard.remove();
+    saveParkedItemsToStorage();
+
+    insertForgeItemToSequence(sketchId, frameId, insertIndex, () => {
+        insertParkItemIntoDOM(sketchId, frameId, thumb, -1);
+    });
+}
+
+// ── Drag & Drop Sequence Items & Parking Lane ────────────────────────────────
 document.addEventListener('DOMContentLoaded', () => {
     const container = document.getElementById('sequenceList');
+    const mainLane  = document.getElementById('mainLane');
+    const parkLane  = document.getElementById('parkLane');
+    const parkList  = document.getElementById('parkLaneList');
     if (!container) return;
 
     const emptyZone = document.getElementById('emptyDropZone');
+
+    let pointerDragSrc = null, pointerClone = null, pointerOffsetX = 0, pointerOffsetY = 0;
+    let pointerParkDragSrc = null, pointerParkClone = null, parkOffsetX = 0, parkOffsetY = 0;
+    let pointerForgeDragSrc = null, pointerForgeClone = null, forgeOffsetX = 0, forgeOffsetY = 0;
+    let justDroppedForge = false;
+    let dragClientX = 0, dragClientY = 0;
+    let autoScrollRaf = null;
 
     if (emptyZone) {
         emptyZone.addEventListener('pointerenter', () => {
@@ -2235,15 +2723,116 @@ document.addEventListener('DOMContentLoaded', () => {
             emptyZone.classList.remove('drag-over');
         });
         emptyZone.addEventListener('click', () => {
-            if (justDroppedForge || pointerForgeDragSrc || pointerDragSrc) return;
+            if (justDroppedForge || pointerForgeDragSrc || pointerDragSrc || pointerParkDragSrc) return;
             openForgeModal();
         });
     }
 
     refreshEmptyZone();
+    restoreParkedItemsFromStorage();
+    window.addEventListener('resize', updateDualLaneHeight);
+    window.addEventListener('orientationchange', updateDualLaneHeight);
+    if (window.visualViewport) {
+        window.visualViewport.addEventListener('resize', updateDualLaneHeight);
+    }
 
+    function clearDropHighlights() {
+        container.querySelectorAll('.seq-item-wrap').forEach(w => w.classList.remove('drag-over-top', 'drag-over-bottom'));
+        container.classList.remove('drag-over-container');
+        if (emptyZone) emptyZone.classList.remove('drag-over');
+        if (parkLane) parkLane.classList.remove('drag-over-lane');
+        if (parkList) parkList.querySelectorAll('.park-item').forEach(p => p.classList.remove('drag-over-top', 'drag-over-bottom'));
+    }
+
+    function isPointInEl(x, y, el) {
+        if (!el) return false;
+        const r = el.getBoundingClientRect();
+        return r.width > 0 && r.height > 0 && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+    }
+
+    function getMainLaneDropTarget(x, y, ignoreWrap = null) {
+        const wraps = Array.from(container.querySelectorAll('.seq-item-wrap'));
+        for (let i = 0; i < wraps.length; i++) {
+            const w = wraps[i];
+            const r = w.getBoundingClientRect();
+            if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) {
+                const before = y < r.top + r.height / 2;
+                return { wrap: w, index: before ? i : i + 1, before, inEmpty: false, inContainer: false };
+            }
+        }
+        if (emptyZone && emptyZone.style.display !== 'none' && isPointInEl(x, y, emptyZone)) {
+            return { wrap: null, index: -1, before: false, inEmpty: true, inContainer: false };
+        }
+        const laneTarget = document.body.classList.contains('park-lane-active') ? mainLane : container;
+        if (isPointInEl(x, y, laneTarget)) {
+            return { wrap: null, index: -1, before: false, inEmpty: false, inContainer: true };
+        }
+        return null;
+    }
+
+    function getParkLaneDropTarget(x, y) {
+        if (!document.body.classList.contains('park-lane-active') || !isPointInEl(x, y, parkLane)) {
+            return null;
+        }
+        const items = Array.from(parkList.querySelectorAll('.park-item'));
+        for (let i = 0; i < items.length; i++) {
+            const p = items[i];
+            const r = p.getBoundingClientRect();
+            if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) {
+                const before = y < r.top + r.height / 2;
+                return { item: p, index: before ? i : i + 1, before };
+            }
+        }
+        return { item: null, index: -1, before: false };
+    }
+
+    function startAutoScroll() {
+        if (autoScrollRaf) return;
+        const step = () => {
+            if (!pointerClone && !pointerParkClone && !pointerForgeClone) {
+                autoScrollRaf = null;
+                return;
+            }
+            const dual = document.body.classList.contains('park-lane-active');
+            const edge = 56;
+            const maxSpeed = 12;
+
+            if (dual) {
+                const activePane = isPointInEl(dragClientX, dragClientY, parkLane)
+                    ? parkLane
+                    : (isPointInEl(dragClientX, dragClientY, mainLane) ? mainLane : null);
+                if (activePane) {
+                    const r = activePane.getBoundingClientRect();
+                    if (dragClientY < r.top + edge) {
+                        const ratio = (r.top + edge - dragClientY) / edge;
+                        activePane.scrollTop -= Math.ceil(ratio * maxSpeed);
+                    } else if (dragClientY > r.bottom - edge) {
+                        const ratio = (dragClientY - (r.bottom - edge)) / edge;
+                        activePane.scrollTop += Math.ceil(ratio * maxSpeed);
+                    }
+                }
+            } else {
+                const vpH = window.innerHeight;
+                if (dragClientY < edge + 40) {
+                    window.scrollBy(0, -8);
+                } else if (dragClientY > vpH - edge) {
+                    window.scrollBy(0, 8);
+                }
+            }
+            autoScrollRaf = requestAnimationFrame(step);
+        };
+        autoScrollRaf = requestAnimationFrame(step);
+    }
+
+    function stopAutoScroll() {
+        if (autoScrollRaf) {
+            cancelAnimationFrame(autoScrollRaf);
+            autoScrollRaf = null;
+        }
+    }
+
+    // Legacy HTML5 drag listeners (desktop fallback)
     let dragSrc = null;
-
     container.addEventListener('dragstart', e => {
         const wrap = e.target.closest('.seq-item-wrap');
         if (!wrap) return;
@@ -2251,26 +2840,21 @@ document.addEventListener('DOMContentLoaded', () => {
         wrap.classList.add('dragging');
         e.dataTransfer.effectAllowed = 'move';
     });
-
-    container.addEventListener('dragend', e => {
+    container.addEventListener('dragend', () => {
         if (dragSrc) dragSrc.classList.remove('dragging');
-        container.querySelectorAll('.seq-item-wrap').forEach(w => w.classList.remove('drag-over-top', 'drag-over-bottom'));
+        clearDropHighlights();
         dragSrc = null;
         persistSortOrder();
     });
-
     container.addEventListener('dragover', e => {
         e.preventDefault();
         if (dragSrc) e.dataTransfer.dropEffect = 'move';
-        
         const wrap = e.target.closest('.seq-item-wrap');
         if (!wrap || (dragSrc && wrap === dragSrc)) return;
-        
         container.querySelectorAll('.seq-item-wrap').forEach(w => w.classList.remove('drag-over-top', 'drag-over-bottom'));
         const rect = wrap.getBoundingClientRect();
         wrap.classList.add(e.clientY < rect.top + rect.height / 2 ? 'drag-over-top' : 'drag-over-bottom');
     });
-
     container.addEventListener('drop', e => {
         e.preventDefault();
         if (!dragSrc) return;
@@ -2284,25 +2868,49 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     });
 
-    let pointerDragSrc = null, pointerClone = null, pointerOffsetY = 0;
-    let pointerForgeDragSrc = null, pointerForgeClone = null, forgeOffsetX = 0, forgeOffsetY = 0;
-    let justDroppedForge = false;
-
+    // Pointer DnD: Main Lane Handle
     container.addEventListener('pointerdown', e => {
         const handle = e.target.closest('.drag-handle');
         if (!handle) return;
         const wrap = handle.closest('.seq-item-wrap');
         if (!wrap) return;
         pointerDragSrc = wrap;
+        dragClientX = e.clientX;
+        dragClientY = e.clientY;
         const rect = wrap.getBoundingClientRect();
+        pointerOffsetX = e.clientX - rect.left;
         pointerOffsetY = e.clientY - rect.top;
         pointerClone = wrap.cloneNode(true);
-        pointerClone.style.cssText = `position:fixed;left:${rect.left}px;top:${rect.top}px;width:${rect.width}px;opacity:0.8;pointer-events:none;z-index:9999;background:transparent;`;
+        pointerClone.style.cssText = `position:fixed;left:${rect.left}px;top:${rect.top}px;width:${rect.width}px;opacity:0.85;pointer-events:none;z-index:99999;background:transparent;box-shadow:0 8px 24px rgba(0,0,0,0.45);`;
         document.body.appendChild(pointerClone);
         wrap.classList.add('dragging');
-        e.preventDefault(); 
+        startAutoScroll();
+        e.preventDefault();
     }, { passive: false });
 
+    // Pointer DnD: Parking Lane Handle
+    if (parkList) {
+        parkList.addEventListener('pointerdown', e => {
+            const handle = e.target.closest('.park-drag-handle');
+            if (!handle) return;
+            const card = handle.closest('.park-item');
+            if (!card) return;
+            pointerParkDragSrc = card;
+            dragClientX = e.clientX;
+            dragClientY = e.clientY;
+            const rect = card.getBoundingClientRect();
+            parkOffsetX = e.clientX - rect.left;
+            parkOffsetY = e.clientY - rect.top;
+            pointerParkClone = card.cloneNode(true);
+            pointerParkClone.style.cssText = `position:fixed;left:${rect.left}px;top:${rect.top}px;width:${rect.width}px;height:${rect.height}px;opacity:0.9;pointer-events:none;z-index:99999;border:2px solid var(--pl-amber);box-shadow:0 8px 24px rgba(0,0,0,0.5);`;
+            document.body.appendChild(pointerParkClone);
+            card.classList.add('dragging');
+            startAutoScroll();
+            e.preventDefault();
+        }, { passive: false });
+    }
+
+    // Pointer DnD: Filter Forge Handle
     document.addEventListener('pointerdown', e => {
         const handle = e.target.closest('.ff-drag-indicator');
         if (!handle) return;
@@ -2310,97 +2918,157 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!card) return;
 
         pointerForgeDragSrc = card;
+        dragClientX = e.clientX;
+        dragClientY = e.clientY;
         const rect = card.getBoundingClientRect();
         forgeOffsetX = e.clientX - rect.left;
         forgeOffsetY = e.clientY - rect.top;
 
         pointerForgeClone = card.cloneNode(true);
         pointerForgeClone.style.cssText = `
-            position: fixed; left: ${rect.left}px; top: ${rect.top}px; 
+            position: fixed; left: ${rect.left}px; top: ${rect.top}px;
             width: ${rect.width}px; height: ${rect.height}px;
-            opacity: 0.95; pointer-events: none; z-index: 999999; 
+            opacity: 0.95; pointer-events: none; z-index: 999999;
             border: 2px solid var(--pl-teal); border-radius: 4px;
             box-shadow: 0 10px 25px rgba(0,0,0,0.6);
         `;
         document.body.appendChild(pointerForgeClone);
-        
+
         closeForgeModal();
+        startAutoScroll();
 
         handle.setPointerCapture(e.pointerId);
         e.preventDefault();
     }, { passive: false });
 
     document.addEventListener('pointermove', e => {
-        if (pointerClone || pointerForgeClone) e.preventDefault();
+        if (!pointerClone && !pointerParkClone && !pointerForgeClone) return;
+        e.preventDefault();
+        dragClientX = e.clientX;
+        dragClientY = e.clientY;
 
         if (pointerClone && pointerDragSrc) {
-            pointerClone.style.top = (e.clientY - pointerOffsetY) + 'px';
-            container.querySelectorAll('.seq-item-wrap').forEach(w => w.classList.remove('drag-over-top', 'drag-over-bottom'));
-            const target = document.elementFromPoint(e.clientX, e.clientY);
-            const wrap = target ? target.closest('.seq-item-wrap') : null;
-            if (wrap && wrap !== pointerDragSrc && wrap.parentNode === container) {
-                const rect = wrap.getBoundingClientRect();
-                wrap.classList.add(e.clientY < rect.top + rect.height / 2 ? 'drag-over-top' : 'drag-over-bottom');
+            pointerClone.style.left = (e.clientX - pointerOffsetX) + 'px';
+            pointerClone.style.top  = (e.clientY - pointerOffsetY) + 'px';
+            clearDropHighlights();
+
+            const parkHit = getParkLaneDropTarget(e.clientX, e.clientY);
+            if (parkHit) {
+                parkLane.classList.add('drag-over-lane');
+                if (parkHit.item) {
+                    parkHit.item.classList.add(parkHit.before ? 'drag-over-top' : 'drag-over-bottom');
+                }
+            } else {
+                const mainHit = getMainLaneDropTarget(e.clientX, e.clientY, pointerDragSrc);
+                if (mainHit && mainHit.wrap && mainHit.wrap !== pointerDragSrc) {
+                    mainHit.wrap.classList.add(mainHit.before ? 'drag-over-top' : 'drag-over-bottom');
+                }
+            }
+        }
+
+        if (pointerParkClone && pointerParkDragSrc) {
+            pointerParkClone.style.left = (e.clientX - parkOffsetX) + 'px';
+            pointerParkClone.style.top  = (e.clientY - parkOffsetY) + 'px';
+            clearDropHighlights();
+
+            const parkHit = getParkLaneDropTarget(e.clientX, e.clientY);
+            if (parkHit) {
+                parkLane.classList.add('drag-over-lane');
+                if (parkHit.item && parkHit.item !== pointerParkDragSrc) {
+                    parkHit.item.classList.add(parkHit.before ? 'drag-over-top' : 'drag-over-bottom');
+                }
+            } else {
+                const mainHit = getMainLaneDropTarget(e.clientX, e.clientY);
+                if (mainHit) {
+                    if (mainHit.wrap) {
+                        mainHit.wrap.classList.add(mainHit.before ? 'drag-over-top' : 'drag-over-bottom');
+                    } else if (mainHit.inEmpty && emptyZone) {
+                        emptyZone.classList.add('drag-over');
+                    } else if (mainHit.inContainer && container.querySelectorAll('.seq-item-wrap').length > 0) {
+                        container.classList.add('drag-over-container');
+                    }
+                }
             }
         }
 
         if (pointerForgeClone && pointerForgeDragSrc) {
             pointerForgeClone.style.left = (e.clientX - forgeOffsetX) + 'px';
             pointerForgeClone.style.top  = (e.clientY - forgeOffsetY) + 'px';
+            clearDropHighlights();
 
-            container.querySelectorAll('.seq-item-wrap').forEach(w => w.classList.remove('drag-over-top', 'drag-over-bottom'));
-            container.classList.remove('drag-over-container');
-
-            const emptyZone = document.getElementById('emptyDropZone');
-
-            const seqRect = container.getBoundingClientRect();
-            const inSeq   = e.clientX >= seqRect.left && e.clientX <= seqRect.right &&
-                            e.clientY >= seqRect.top  && e.clientY <= seqRect.bottom;
-
-            if (emptyZone && emptyZone.style.display !== 'none') {
-                const zRect = emptyZone.getBoundingClientRect();
-                const onZone = e.clientX >= zRect.left && e.clientX <= zRect.right &&
-                               e.clientY >= zRect.top  && e.clientY <= zRect.bottom;
-                emptyZone.classList.toggle('drag-over', onZone);
-            }
-
-            const wraps = Array.from(container.querySelectorAll('.seq-item-wrap'));
-            let hitWrap = null;
-            for (const w of wraps) {
-                const r = w.getBoundingClientRect();
-                if (e.clientX >= r.left && e.clientX <= r.right &&
-                    e.clientY >= r.top  && e.clientY <= r.bottom) {
-                    hitWrap = w; break;
+            const parkHit = getParkLaneDropTarget(e.clientX, e.clientY);
+            if (parkHit) {
+                parkLane.classList.add('drag-over-lane');
+                if (parkHit.item) {
+                    parkHit.item.classList.add(parkHit.before ? 'drag-over-top' : 'drag-over-bottom');
                 }
-            }
-
-            if (hitWrap) {
-                const rect = hitWrap.getBoundingClientRect();
-                hitWrap.classList.add(e.clientY < rect.top + rect.height / 2 ? 'drag-over-top' : 'drag-over-bottom');
-            } else if (inSeq && wraps.length > 0) {
-                container.classList.add('drag-over-container');
+            } else {
+                const mainHit = getMainLaneDropTarget(e.clientX, e.clientY);
+                if (mainHit) {
+                    if (mainHit.wrap) {
+                        mainHit.wrap.classList.add(mainHit.before ? 'drag-over-top' : 'drag-over-bottom');
+                    } else if (mainHit.inEmpty && emptyZone) {
+                        emptyZone.classList.add('drag-over');
+                    } else if (mainHit.inContainer && container.querySelectorAll('.seq-item-wrap').length > 0) {
+                        container.classList.add('drag-over-container');
+                    }
+                }
             }
         }
     }, { passive: false });
 
-    document.addEventListener('pointerup', e => {
-        if (pointerDragSrc) {
-            if (pointerClone) { pointerClone.remove(); pointerClone = null; }
-            pointerDragSrc.classList.remove('dragging');
-            container.querySelectorAll('.seq-item-wrap').forEach(w => w.classList.remove('drag-over-top', 'drag-over-bottom'));
+    function finalizePointerDrag(e, cancelled = false) {
+        stopAutoScroll();
+        clearDropHighlights();
 
-            const target = document.elementFromPoint(e.clientX, e.clientY);
-            const wrap = target ? target.closest('.seq-item-wrap') : null;
-            if (wrap && wrap !== pointerDragSrc && wrap.parentNode === container) {
-                const rect = wrap.getBoundingClientRect();
-                if (e.clientY < rect.top + rect.height / 2) {
-                    container.insertBefore(pointerDragSrc, wrap);
+        if (pointerDragSrc) {
+            const wrap = pointerDragSrc;
+            pointerDragSrc = null;
+            if (pointerClone) { pointerClone.remove(); pointerClone = null; }
+            wrap.classList.remove('dragging');
+
+            if (!cancelled) {
+                const parkHit = getParkLaneDropTarget(e.clientX, e.clientY);
+                if (parkHit) {
+                    parkMainItemToLane(wrap, parkHit.index);
                 } else {
-                    container.insertBefore(pointerDragSrc, wrap.nextSibling);
+                    const mainHit = getMainLaneDropTarget(e.clientX, e.clientY, wrap);
+                    if (mainHit && mainHit.wrap && mainHit.wrap !== wrap && mainHit.wrap.parentNode === container) {
+                        if (mainHit.before) {
+                            container.insertBefore(wrap, mainHit.wrap);
+                        } else {
+                            container.insertBefore(wrap, mainHit.wrap.nextSibling);
+                        }
+                        persistSortOrder();
+                    }
                 }
             }
-            persistSortOrder();
-            pointerDragSrc = null;
+        }
+
+        if (pointerParkDragSrc) {
+            const parkCard = pointerParkDragSrc;
+            pointerParkDragSrc = null;
+            if (pointerParkClone) { pointerParkClone.remove(); pointerParkClone = null; }
+            parkCard.classList.remove('dragging');
+
+            if (!cancelled) {
+                const parkHit = getParkLaneDropTarget(e.clientX, e.clientY);
+                if (parkHit) {
+                    if (parkHit.item && parkHit.item !== parkCard && parkHit.item.parentNode === parkList) {
+                        if (parkHit.before) {
+                            parkList.insertBefore(parkCard, parkHit.item);
+                        } else {
+                            parkList.insertBefore(parkCard, parkHit.item.nextSibling);
+                        }
+                        saveParkedItemsToStorage();
+                    }
+                } else {
+                    const mainHit = getMainLaneDropTarget(e.clientX, e.clientY);
+                    if (mainHit) {
+                        unparkItemToMainLane(parkCard, mainHit.index);
+                    }
+                }
+            }
         }
 
         if (pointerForgeDragSrc) {
@@ -2408,52 +3076,29 @@ document.addEventListener('DOMContentLoaded', () => {
             pointerForgeDragSrc = null;
             if (pointerForgeClone) { pointerForgeClone.remove(); pointerForgeClone = null; }
 
-            container.querySelectorAll('.seq-item-wrap').forEach(w => w.classList.remove('drag-over-top', 'drag-over-bottom'));
-            container.classList.remove('drag-over-container');
-
-            const emptyZone = document.getElementById('emptyDropZone');
-            if (emptyZone) emptyZone.classList.remove('drag-over');
-
-            let insertIndex = -1;
-            let didLand = false;
-
-            const wraps = Array.from(container.querySelectorAll('.seq-item-wrap'));
-            for (let i = 0; i < wraps.length; i++) {
-                const r = wraps[i].getBoundingClientRect();
-                if (e.clientX >= r.left && e.clientX <= r.right &&
-                    e.clientY >= r.top  && e.clientY <= r.bottom) {
-                    const rect = wraps[i].getBoundingClientRect();
-                    insertIndex = (e.clientY < rect.top + rect.height / 2) ? i : i + 1;
-                    didLand = true;
-                    break;
+            if (!cancelled) {
+                const parkHit = getParkLaneDropTarget(e.clientX, e.clientY);
+                if (parkHit) {
+                    const img = card.querySelector('img');
+                    const thumb = img ? (img.getAttribute('src') || '') : '';
+                    justDroppedForge = true;
+                    setTimeout(() => { justDroppedForge = false; }, 350);
+                    insertParkItemIntoDOM(parseInt(card.dataset.sketchId) || 0, parseInt(card.dataset.frameId) || 0, thumb, parkHit.index);
+                    if (window.Toast) Toast.show('Item parked.', 'info');
+                } else {
+                    const mainHit = getMainLaneDropTarget(e.clientX, e.clientY);
+                    if (mainHit) {
+                        justDroppedForge = true;
+                        setTimeout(() => { justDroppedForge = false; }, 350);
+                        insertForgeItemToSequence(card.dataset.sketchId, card.dataset.frameId, mainHit.index);
+                    }
                 }
-            }
-
-            if (!didLand && emptyZone && emptyZone.style.display !== 'none') {
-                const zRect = emptyZone.getBoundingClientRect();
-                if (e.clientX >= zRect.left && e.clientX <= zRect.right &&
-                    e.clientY >= zRect.top  && e.clientY <= zRect.bottom) {
-                    insertIndex = -1;
-                    didLand = true;
-                }
-            }
-
-            if (!didLand) {
-                const seqRect = container.getBoundingClientRect();
-                if (e.clientX >= seqRect.left && e.clientX <= seqRect.right &&
-                    e.clientY >= seqRect.top  && e.clientY <= seqRect.bottom) {
-                    insertIndex = -1;
-                    didLand = true;
-                }
-            }
-
-            if (didLand) {
-                justDroppedForge = true;
-                setTimeout(() => { justDroppedForge = false; }, 350);
-                insertForgeItemToSequence(card.dataset.sketchId, card.dataset.frameId, insertIndex);
             }
         }
-    });
+    }
+
+    document.addEventListener('pointerup', e => finalizePointerDrag(e, false));
+    document.addEventListener('pointercancel', e => finalizePointerDrag(e, true));
 
 }); // End of DOMContentLoaded
 
@@ -2461,23 +3106,26 @@ document.addEventListener('DOMContentLoaded', () => {
 function persistSortOrder() {
     const wraps = Array.from(document.querySelectorAll('.seq-item-wrap'));
     const originalIndices = wraps.map(w => w.dataset.idx);
+    // Reindex DOM immediately so subsequent queued actions use post-reorder indices
+    reindexSequenceVisuals();
 
-    const fd = new URLSearchParams();
-    fd.append('action', 'reorder_sequence');
-    fd.append('sequence_id', SEQ_ID);
-    fd.append('order', originalIndices.join(','));
+    enqueueSeqMutation(() => {
+        const fd = new URLSearchParams();
+        fd.append('action', 'reorder_sequence');
+        fd.append('sequence_id', SEQ_ID);
+        fd.append('order', originalIndices.join(','));
 
-    fetch('narseq_api.php', { method: 'POST', body: fd })
-        .then(r => r.json()).then(res => {
-            if (res.success) {
-                reindexSequenceVisuals();
-                if (window.Toast) Toast.show('Sequence reordered.', 'success');
-            } else {
-                if (window.Toast) Toast.show(res.message || 'Reorder failed', 'error');
-            }
-        }).catch(err => {
-            if (window.Toast) Toast.show('Network error', 'error');
-        });
+        return fetch('narseq_api.php', { method: 'POST', body: fd })
+            .then(r => r.json()).then(res => {
+                if (res.success) {
+                    if (window.Toast) Toast.show('Sequence reordered.', 'success');
+                } else {
+                    if (window.Toast) Toast.show(res.message || 'Reorder failed', 'error');
+                }
+            }).catch(() => {
+                if (window.Toast) Toast.show('Network error', 'error');
+            });
+    });
 }
 
 // ── Sort Logic ───────────────────────────────────────────────────────────────
@@ -2516,31 +3164,35 @@ function applySort() {
     closeSortModal();
 }
 
-function insertForgeItemToSequence(sketchId, frameId, insertIndex) {
+function insertForgeItemToSequence(sketchId, frameId, insertIndex, onFail = null) {
     if (window.Toast) Toast.show('Inserting item...', 'info');
-    
-    const fd = new URLSearchParams();
-    fd.append('action', 'insert_sequence_item');
-    fd.append('sequence_id', SEQ_ID);
-    fd.append('sketch_id', sketchId);
-    fd.append('frame_id', frameId);
-    fd.append('insert_index', insertIndex);
 
-    fetch('narseq_api.php', { method: 'POST', body: fd })
-        .then(r => r.json())
-        .then(res => {
-            if (res.success) {
-                const finalIdx = (res && typeof res.insert_index === 'number') ? res.insert_index : insertIndex;
-                renderInsertedItem(res, finalIdx);
-                refreshEmptyZone();
-                if (window.Toast) Toast.show('Item added to sequence.', 'success');
-            } else {
-                if (window.Toast) Toast.show(res.message || 'Insert failed', 'error');
-            }
-        })
-        .catch(err => {
-            if (window.Toast) Toast.show('Network error inserting item', 'error');
-        });
+    enqueueSeqMutation(() => {
+        const fd = new URLSearchParams();
+        fd.append('action', 'insert_sequence_item');
+        fd.append('sequence_id', SEQ_ID);
+        fd.append('sketch_id', sketchId);
+        fd.append('frame_id', frameId || 0);
+        fd.append('insert_index', insertIndex);
+
+        return fetch('narseq_api.php', { method: 'POST', body: fd })
+            .then(r => r.json())
+            .then(res => {
+                if (res.success) {
+                    const finalIdx = (res && typeof res.insert_index === 'number') ? res.insert_index : insertIndex;
+                    renderInsertedItem(res, finalIdx);
+                    refreshEmptyZone();
+                    if (window.Toast) Toast.show('Item added to sequence.', 'success');
+                } else {
+                    if (typeof onFail === 'function') onFail();
+                    if (window.Toast) Toast.show(res.message || 'Insert failed', 'error');
+                }
+            })
+            .catch(() => {
+                if (typeof onFail === 'function') onFail();
+                if (window.Toast) Toast.show('Network error inserting item', 'error');
+            });
+    });
 }
 
 function addMapRunToSequence(mapRunId) {
@@ -2680,41 +3332,42 @@ function removeSequenceItem(btn) {
     btn.style.pointerEvents = 'none';
     btn.innerHTML = '⋯';
     
-    const idx = wrap.dataset.idx;
-    
-    const fd = new URLSearchParams();
-    fd.append('action', 'remove_sequence_item');
-    fd.append('sequence_id', SEQ_ID);
-    fd.append('item_index', idx);
-    
-    fetch('narseq_api.php', { method: 'POST', body: fd })
-        .then(r => r.json())
-        .then(res => {
-            if (res.success) {
-                wrap.style.transition = 'all 0.3s ease';
-                wrap.style.opacity = '0';
-                wrap.style.transform = 'scale(0.95)';
-                setTimeout(() => {
-                    wrap.remove();
-                    reindexSequenceVisuals();
-                    if (document.querySelectorAll('.seq-item-wrap').length === 0) {
-                        const emptyMsg = document.getElementById('emptyListMsg');
-                        if (emptyMsg) emptyMsg.style.display = 'block';
-                    }
-                    refreshEmptyZone();
-                    if (window.Toast) Toast.show('Item removed.', 'success');
-                }, 300);
-            } else {
+    enqueueSeqMutation(() => {
+        const idx = wrap.dataset.idx;
+        const fd = new URLSearchParams();
+        fd.append('action', 'remove_sequence_item');
+        fd.append('sequence_id', SEQ_ID);
+        fd.append('item_index', idx);
+
+        return fetch('narseq_api.php', { method: 'POST', body: fd })
+            .then(r => r.json())
+            .then(res => {
+                if (res.success) {
+                    wrap.style.transition = 'all 0.3s ease';
+                    wrap.style.opacity = '0';
+                    wrap.style.transform = 'scale(0.95)';
+                    setTimeout(() => {
+                        wrap.remove();
+                        reindexSequenceVisuals();
+                        if (document.querySelectorAll('.seq-item-wrap').length === 0) {
+                            const emptyMsg = document.getElementById('emptyListMsg');
+                            if (emptyMsg) emptyMsg.style.display = 'block';
+                        }
+                        refreshEmptyZone();
+                        if (window.Toast) Toast.show('Item removed.', 'success');
+                    }, 300);
+                } else {
+                    btn.style.pointerEvents = '';
+                    btn.innerHTML = '<i class="bi bi-x"></i>';
+                    if (window.Toast) Toast.show(res.message || 'Remove failed', 'error');
+                }
+            })
+            .catch(() => {
                 btn.style.pointerEvents = '';
                 btn.innerHTML = '<i class="bi bi-x"></i>';
-                if (window.Toast) Toast.show(res.message || 'Remove failed', 'error');
-            }
-        })
-        .catch(err => {
-            btn.style.pointerEvents = '';
-            btn.innerHTML = '<i class="bi bi-x"></i>';
-            if (window.Toast) Toast.show('Network error', 'error');
-        });
+                if (window.Toast) Toast.show('Network error', 'error');
+            });
+    });
 }
 
 // ── Mass Edit Logic ──────────────────────────────────────────────────────────
@@ -2863,7 +3516,7 @@ function openForgeModal() {
 
 function closeForgeModal() {
     document.getElementById('ffBackdrop').classList.remove('active');
-    document.body.style.overflow = '';
+    document.body.style.overflow = document.body.classList.contains('park-lane-active') ? 'hidden' : '';
 }
 
 function switchForgeTab(tabId) {

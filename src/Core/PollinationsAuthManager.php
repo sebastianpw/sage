@@ -9,11 +9,12 @@ use PDO;
  *
  * Handles verification of Pollinations `sk_` tokens, OAuth2 PKCE (client_id-less
  * so dynamic sandbox / Codespaces redirect URIs work out-of-the-box),
- * automatic first-admin provisioning on E2B VMs, and re-login binding.
+ * automatic first-admin provisioning on E2B VMs, and re-login binding via `sub`.
  */
 class PollinationsAuthManager
 {
     public const TOKEN_REL_PATH = '/token/.pollinationsaitoken';
+    public const DEFAULT_MODELS = 'text,image,video,audio,3d,embedding,realtime,decision';
 
     public static function getTokenFilePath(): string
     {
@@ -45,6 +46,30 @@ class PollinationsAuthManager
             return false;
         }
         @chmod($path, 0600);
+        return true;
+    }
+
+    private static function saveTokenIfCapable(string $token, array $keyData = []): bool
+    {
+        $existing = self::readSavedToken();
+        if ($existing === '') {
+            return self::saveToken($token);
+        }
+
+        // If the new key carries model permissions (or has no restriction list), refresh saved token
+        $hasModelAccess = !isset($keyData['permissions']) || !is_array($keyData['permissions'])
+            || !isset($keyData['permissions']['models']) || !empty($keyData['permissions']['models']);
+
+        if ($hasModelAccess) {
+            return self::saveToken($token);
+        }
+
+        // Otherwise only overwrite if the existing saved token is no longer valid
+        $existingCheck = self::httpGetJson('https://gen.pollinations.ai/account/key', $existing);
+        if (!$existingCheck['ok'] || (isset($existingCheck['data']['valid']) && $existingCheck['data']['valid'] === false)) {
+            return self::saveToken($token);
+        }
+
         return true;
     }
 
@@ -94,14 +119,18 @@ class PollinationsAuthManager
             $host = trim(explode(',', $host)[0]);
         }
 
+        // TLS-terminated cloud hosts must always use https even if an internal proxy hop sets X-Forwarded-Proto: http
+        if (preg_match('/\.(pollinations\.app|github\.dev|app\.github\.dev)(:\d+)?$/i', $host)) {
+            return 'https://' . $host;
+        }
+
         $proto = strtolower(trim((string)($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '')));
         if (strpos($proto, ',') !== false) {
             $proto = trim(explode(',', $proto)[0]);
         }
         if ($proto !== 'https' && $proto !== 'http') {
             $isHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
-                || ((int)($_SERVER['SERVER_PORT'] ?? 0) === 443)
-                || preg_match('/\.(pollinations\.app|github\.dev|app\.github\.dev)(:\d+)?$/i', $host);
+                || ((int)($_SERVER['SERVER_PORT'] ?? 0) === 443);
             $proto = $isHttps ? 'https' : 'http';
         }
 
@@ -112,17 +141,23 @@ class PollinationsAuthManager
         string $redirectUri,
         string $state,
         string $codeChallenge,
-        string $scope = 'profile usage'
+        string $scope = 'profile usage',
+        string $models = self::DEFAULT_MODELS,
+        int $budget = 10,
+        int $expiry = 7
     ): string {
         $params = [
             'response_type'         => 'code',
             'redirect_uri'          => $redirectUri,
             'scope'                 => $scope,
+            'models'                => $models,
+            'budget'                => (string)$budget,
+            'expiry'                => (string)$expiry,
             'state'                 => $state,
             'code_challenge'        => $codeChallenge,
             'code_challenge_method' => 'S256',
         ];
-        return 'https://enter.pollinations.ai/authorize?' . http_build_query($params);
+        return 'https://enter.pollinations.ai/authorize?' . http_build_query($params, '', '&', PHP_QUERY_RFC3986);
     }
 
     public static function exchangeCodeForToken(string $code, string $redirectUri, string $codeVerifier): array
@@ -217,19 +252,27 @@ class PollinationsAuthManager
         $uiRes = self::httpGetJson('https://enter.pollinations.ai/api/oauth/userinfo', $token);
         $ui = $uiRes['ok'] ? ($uiRes['data'] ?? []) : [];
 
+        if (empty($ui['sub'])) {
+            $devUiRes = self::httpGetJson('https://enter.pollinations.ai/api/device/userinfo', $token);
+            if ($devUiRes['ok'] && !empty($devUiRes['data'])) {
+                $ui = array_merge($ui, $devUiRes['data']);
+            }
+        }
+
         // Fetch account profile as supplement/fallback
         $profRes = self::httpGetJson('https://gen.pollinations.ai/account/profile', $token);
         $prof = $profRes['ok'] ? ($profRes['data'] ?? []) : [];
 
         $sub = trim((string)($ui['sub'] ?? ''));
         $ghUser = trim((string)($prof['githubUsername'] ?? ''));
+        $altSub = $ghUser !== '' ? ('gh:' . $ghUser) : '';
         $prefUser = trim((string)($ui['preferred_username'] ?? $ghUser));
         $name = trim((string)($ui['name'] ?? $prof['name'] ?? $prefUser));
         $email = trim((string)($ui['email'] ?? $prof['email'] ?? ''));
         $picture = trim((string)($ui['picture'] ?? $prof['image'] ?? ''));
 
-        if ($sub === '' && $ghUser !== '') {
-            $sub = 'gh:' . $ghUser;
+        if ($sub === '' && $altSub !== '') {
+            $sub = $altSub;
         }
         if ($sub === '') {
             return ['ok' => false, 'error' => 'Could not resolve Pollinations account identity for this key.'];
@@ -238,14 +281,45 @@ class PollinationsAuthManager
         return [
             'ok'       => true,
             'sub'      => $sub,
+            'alt_sub'  => $altSub,
             'username' => $prefUser,
             'name'     => $name,
             'email'    => $email,
             'picture'  => $picture,
+            'key_data' => $keyData,
         ];
     }
 
-    public static function authenticateOrProvision(PDO $pdo, string $token): array
+    private static function bindAndFetchUser(PDO $pdo, int $userId, array $id, string $token): ?array
+    {
+        $upd = $pdo->prepare("
+            UPDATE `user` SET
+                `pollinations_sub`      = :psub,
+                `pollinations_username` = :puser,
+                `pollinations_avatar`   = :pavatar,
+                `name`  = CASE WHEN (`name` IS NULL OR `name` = '') THEN :name ELSE `name` END,
+                `email` = CASE WHEN (`email` IS NULL OR `email` = '') THEN :email ELSE `email` END,
+                `updated_at` = NOW()
+            WHERE `id` = :id
+        ");
+        $upd->execute([
+            ':psub'    => $id['sub'],
+            ':puser'   => $id['username'] ?: null,
+            ':pavatar' => $id['picture'] ?: null,
+            ':name'    => $id['name'] ?: null,
+            ':email'   => $id['email'] ?: null,
+            ':id'      => $userId,
+        ]);
+
+        self::saveTokenIfCapable($token, $id['key_data'] ?? []);
+
+        $stmt = $pdo->prepare("SELECT * FROM `user` WHERE `id` = ? LIMIT 1");
+        $stmt->execute([$userId]);
+        $user = $stmt->fetch(PDO::FETCH_ASSOC);
+        return $user ?: null;
+    }
+
+    public static function authenticateOrProvision(PDO $pdo, string $token, ?int $currentSessionUserId = null): array
     {
         $id = self::verifyTokenAndIdentity($token);
         if (!$id['ok']) {
@@ -255,47 +329,46 @@ class PollinationsAuthManager
         self::ensureUserColumns($pdo);
 
         $sub = $id['sub'];
+        $altSub = (string)($id['alt_sub'] ?? '');
         $polliUser = $id['username'];
         $name = $id['name'];
         $email = $id['email'];
         $picture = $id['picture'];
 
-        // 1. Existing user bound to this Pollinations sub
+        // 1. Existing user bound to this Pollinations sub (also match legacy gh:<user> fallback if present)
         $stmt = $pdo->prepare("SELECT * FROM `user` WHERE `pollinations_sub` = ? LIMIT 1");
         $stmt->execute([$sub]);
         $user = $stmt->fetch(PDO::FETCH_ASSOC);
 
-        if ($user) {
-            $upd = $pdo->prepare("
-                UPDATE `user` SET
-                    `pollinations_username` = :puser,
-                    `pollinations_avatar`   = :pavatar,
-                    `name`  = CASE WHEN (`name` IS NULL OR `name` = '') THEN :name ELSE `name` END,
-                    `email` = CASE WHEN (`email` IS NULL OR `email` = '') THEN :email ELSE `email` END,
-                    `updated_at` = NOW()
-                WHERE `id` = :id
-            ");
-            $upd->execute([
-                ':puser'   => $polliUser ?: null,
-                ':pavatar' => $picture ?: null,
-                ':name'    => $name ?: null,
-                ':email'   => $email ?: null,
-                ':id'      => (int)$user['id'],
-            ]);
-
-            self::saveToken($token);
-
-            $stmt = $pdo->prepare("SELECT * FROM `user` WHERE `id` = ? LIMIT 1");
-            $stmt->execute([(int)$user['id']]);
+        if (!$user && $altSub !== '' && $altSub !== $sub) {
+            $stmt = $pdo->prepare("SELECT * FROM `user` WHERE `pollinations_sub` = ? LIMIT 1");
+            $stmt->execute([$altSub]);
             $user = $stmt->fetch(PDO::FETCH_ASSOC);
-            return ['ok' => true, 'user' => $user, 'is_new' => false];
         }
 
-        // 2. Check if any admin already exists
+        if ($user) {
+            $updatedUser = self::bindAndFetchUser($pdo, (int)$user['id'], $id, $token);
+            return ['ok' => true, 'user' => $updatedUser ?: $user, 'is_new' => false];
+        }
+
+        // 2. If user is already signed in (e.g., linking/re-authing from view_profile.php), bind to their active user
+        if ($currentSessionUserId !== null && $currentSessionUserId > 0) {
+            $stCur = $pdo->prepare("SELECT * FROM `user` WHERE `id` = ? LIMIT 1");
+            $stCur->execute([$currentSessionUserId]);
+            $curUser = $stCur->fetch(PDO::FETCH_ASSOC);
+            if ($curUser && (empty($curUser['pollinations_sub']) || $curUser['pollinations_sub'] === $sub)) {
+                $updatedUser = self::bindAndFetchUser($pdo, (int)$curUser['id'], $id, $token);
+                if ($updatedUser) {
+                    return ['ok' => true, 'user' => $updatedUser, 'is_new' => false];
+                }
+            }
+        }
+
+        // 3. Check if any admin already exists
         $adminExists = SetupManager::adminExists($pdo);
 
         if (!$adminExists) {
-            // Fresh VM / Setup: create first admin automatically from Pollinations Connect!
+            // Fresh VM / Setup: create first admin automatically from Pollinations Connect
             $base = 'sage_admin';
             if ($polliUser !== '') {
                 $base = preg_replace('/[^a-z0-9._-]/', '_', strtolower($polliUser));
@@ -346,34 +419,34 @@ class PollinationsAuthManager
             return ['ok' => true, 'user' => $user, 'is_new' => true];
         }
 
-        // 3. Legacy unbound admin rescue: if the exact saved server token matches and admin has no pollinations_sub yet, bind it safely
+        // 4. Unbound admin rescue: if VM has an admin without pollinations_sub and a saved Pollinations key exists,
+        // verify whether the new key belongs to the exact same Pollinations account (`sub`) or matches profile email/username.
         $savedToken = self::readSavedToken();
-        if ($savedToken !== '' && hash_equals($savedToken, $token)) {
+        if ($savedToken !== '') {
             $stUnbound = $pdo->query("SELECT * FROM `user` WHERE `role` = 'admin' AND (`pollinations_sub` IS NULL OR `pollinations_sub` = '') ORDER BY `id` ASC LIMIT 1");
             $unboundAdmin = $stUnbound ? $stUnbound->fetch(PDO::FETCH_ASSOC) : false;
+
             if ($unboundAdmin) {
-                $upd = $pdo->prepare("
-                    UPDATE `user` SET
-                        `pollinations_sub`      = :psub,
-                        `pollinations_username` = :puser,
-                        `pollinations_avatar`   = :pavatar,
-                        `name`  = CASE WHEN (`name` IS NULL OR `name` = '') THEN :name ELSE `name` END,
-                        `email` = CASE WHEN (`email` IS NULL OR `email` = '') THEN :email ELSE `email` END,
-                        `updated_at` = NOW()
-                    WHERE `id` = :id
-                ");
-                $upd->execute([
-                    ':psub'    => $sub,
-                    ':puser'   => $polliUser ?: null,
-                    ':pavatar' => $picture ?: null,
-                    ':name'    => $name ?: null,
-                    ':email'   => $email ?: null,
-                    ':id'      => (int)$unboundAdmin['id'],
-                ]);
-                $stmt = $pdo->prepare("SELECT * FROM `user` WHERE `id` = ? LIMIT 1");
-                $stmt->execute([(int)$unboundAdmin['id']]);
-                $user = $stmt->fetch(PDO::FETCH_ASSOC);
-                return ['ok' => true, 'user' => $user, 'is_new' => false];
+                $canBind = hash_equals($savedToken, $token);
+                if (!$canBind) {
+                    $savedId = self::verifyTokenAndIdentity($savedToken);
+                    if (!empty($savedId['ok']) && ($savedId['sub'] === $sub || ($altSub !== '' && $savedId['sub'] === $altSub))) {
+                        $canBind = true;
+                    }
+                }
+                if (!$canBind && $email !== '' && (strcasecmp((string)($unboundAdmin['email'] ?? ''), $email) === 0 || strcasecmp((string)($unboundAdmin['google_email'] ?? ''), $email) === 0)) {
+                    $canBind = true;
+                }
+                if (!$canBind && $polliUser !== '' && strcasecmp((string)$unboundAdmin['username'], $polliUser) === 0) {
+                    $canBind = true;
+                }
+
+                if ($canBind) {
+                    $updatedUser = self::bindAndFetchUser($pdo, (int)$unboundAdmin['id'], $id, $token);
+                    if ($updatedUser) {
+                        return ['ok' => true, 'user' => $updatedUser, 'is_new' => false];
+                    }
+                }
             }
         }
 

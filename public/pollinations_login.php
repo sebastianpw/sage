@@ -17,6 +17,17 @@ $_SESSION['polli_oauth_state'] = $state;
 $_SESSION['polli_pkce_verifier'] = $codeVerifier;
 $_SESSION['polli_redirect_uri'] = $redirectUri;
 
-$authUrl = PollinationsAuthManager::buildAuthorizeUrl($redirectUri, $state, $codeChallenge, 'profile usage');
+// Ensure session cookie uses SameSite=Lax so it survives the cross-site OAuth return redirect
+if (session_id() !== '') {
+    @setcookie(session_name(), session_id(), [
+        'expires'  => 0,
+        'path'     => '/',
+        'secure'   => (strpos($redirectUri, 'https://') === 0),
+        'httponly' => true,
+        'samesite' => 'Lax',
+    ]);
+}
+
+$authUrl = PollinationsAuthManager::buildAuthorizeUrl($redirectUri, $state, $codeChallenge);
 header('Location: ' . $authUrl);
 exit;

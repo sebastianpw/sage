@@ -60,7 +60,8 @@
         "bang_page_templates",
         "bang_fonts",
         "superfish_settings",
-        "superfish_policies"
+        "superfish_policies",
+        "spawn_types"
     ],
     "checked": [
         "sage_settings",
@@ -123,7 +124,8 @@
         "bang_page_templates",
         "bang_fonts",
         "superfish_settings",
-        "superfish_policies"
+        "superfish_policies",
+        "spawn_types"
     ],
     "doc_ids": [
         73,
@@ -220,5 +222,5 @@
         1616,
         1675
     ],
-    "updated_at": "2026-12-08T20:49:18Z"
+    "updated_at": "2026-12-09T12:56:59Z"
 }

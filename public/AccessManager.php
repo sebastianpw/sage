@@ -5,8 +5,12 @@ class AccessManager
         '/login.php',
         '/google_login.php',
         '/google_callback.php',
+        '/pollinations_login.php',
+        '/pollinations_callback.php',
+        '/pollinations_handoff.php',
         '/logout.php',
         '/register.php',
+        '/import_entity_from_entity.php',
     ];
 
     public static array $allowedPrefixes = [
@@ -16,6 +20,9 @@ class AccessManager
 public static function authenticate(array $options = []): void
 {
     $allowed  = $options['allowedWithoutLogin'] ?? self::$allowedWithoutLogin;
+    if (!empty($options['extraAllowedWithoutLogin']) && is_array($options['extraAllowedWithoutLogin'])) {
+        $allowed = array_values(array_unique(array_merge($allowed, $options['extraAllowedWithoutLogin'])));
+    }
     $prefixes = $options['allowedPrefixes'] ?? self::$allowedPrefixes;
 
     // CLI handling
