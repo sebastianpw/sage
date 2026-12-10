@@ -934,6 +934,63 @@ class PolliTelemetry
         ];
     }
 
+    public function getChatSessionBreakdown(string $sessionId, array $extraMapRunIds = []): array
+    {
+        $sessionId = trim($sessionId);
+        if ($sessionId === '') {
+            $syncRow = $this->pdo->query("SELECT * FROM polli_sync_state WHERE id = 1")->fetch(PDO::FETCH_ASSOC) ?: [];
+            return [
+                'run_summary' => $this->initSummaryEnvelope($syncRow, null, null),
+                'requests' => [],
+            ];
+        }
+
+        $sql = "
+            SELECT r.*, a.event_at_utc AS act_utc, a.model AS act_model, a.cost_pollen AS act_cost
+            FROM polli_request_log r
+            LEFT JOIN polli_usage_activity a ON a.id = r.matched_activity_id
+            WHERE (r.module_key = 'chatty' AND r.module_run_id = ?)
+               OR (r.parent_module_key = 'chatty' AND r.parent_module_run_id = ?)
+        ";
+        $params = [$sessionId, $sessionId];
+
+        $mrIds = array_values(array_unique(array_filter(array_map('intval', $extraMapRunIds), fn($x) => $x > 0)));
+        if (!empty($mrIds)) {
+            $ph = implode(',', array_fill(0, count($mrIds), '?'));
+            $sql .= " OR (r.media_type = 'image' AND r.module_run_id IN ({$ph}))";
+            foreach ($mrIds as $mrId) {
+                $params[] = (string)$mrId;
+            }
+        }
+        $sql .= " ORDER BY r.started_at_ms ASC, r.id ASC";
+
+        $st = $this->pdo->prepare($sql);
+        $st->execute($params);
+        $rows = $st->fetchAll(PDO::FETCH_ASSOC);
+
+        $syncRow = $this->pdo->query("SELECT * FROM polli_sync_state WHERE id = 1")->fetch(PDO::FETCH_ASSOC) ?: [];
+        $summary = $this->initSummaryEnvelope($syncRow, null, null);
+        $summary['audio_cost_pollen'] = 0.0;
+        $requests = [];
+        $seen = [];
+
+        foreach ($rows as $r) {
+            $rid = (int)$r['id'];
+            if (isset($seen[$rid])) continue;
+            $seen[$rid] = true;
+            $reqOut = $this->accumulateSummary($summary, $r);
+            if ($reqOut['media_type'] === 'audio' && $reqOut['cost_pollen'] !== null) {
+                $summary['audio_cost_pollen'] += (float)$reqOut['cost_pollen'];
+            }
+            $requests[] = $reqOut;
+        }
+
+        return [
+            'run_summary' => $summary,
+            'requests' => $requests,
+        ];
+    }
+
     private function initBucket(): array
     {
         return [

@@ -26,6 +26,8 @@ if (str_starts_with($sessionId, 'kg__')) {
 require dirname(__DIR__) . '/public/bootstrap.php';
 require_once dirname(__DIR__) . '/src/Service/AgentToolService.php';
 require_once dirname(__DIR__) . '/src/Service/AgentLoopEngine.php';
+require_once dirname(__DIR__) . '/src/Service/GeneratorRepository.php';
+require_once dirname(__DIR__) . '/src/Service/StudioHelperService.php';
 
 $logFile = PROJECT_ROOT . '/temp/chatty_bg.log';
 if (!is_dir(dirname($logFile))) {
@@ -95,6 +97,33 @@ try {
     $audienceLevel = in_array(strtolower((string)($settings['audience_level'] ?? $globalSettings['audience_level'] ?? 'creator')), ['creator', 'admin'], true)
         ? strtolower((string)($settings['audience_level'] ?? $globalSettings['audience_level'] ?? 'creator'))
         : 'creator';
+    $fallbackModel = trim((string)($settings['fallback_model'] ?? $globalSettings['fallback_model'] ?? ''));
+    $generatorConfigId = trim((string)($settings['generator_config_id'] ?? ''));
+    $sessionKind = 'chat';
+    try {
+        $skSt = $pdo->prepare("SELECT COALESCE(session_kind, 'chat') FROM chatty_chat_sessions WHERE session_id = ? AND user_id = ? LIMIT 1");
+        $skSt->execute([$sessionId, $userId]);
+        $sessionKind = (string)($skSt->fetchColumn() ?: 'chat');
+    } catch (\Throwable $e) {}
+
+    if ($generatorConfigId !== '') {
+        \App\Service\StudioHelperService::ensureDefaultGeneratorConfigs($pdo);
+        $genRepo = new \App\Service\GeneratorRepository($pdo);
+        $genRec = $genRepo->findActiveForUser($generatorConfigId, $userId);
+        if ($genRec) {
+            $gParts = [];
+            if (trim($genRec->systemRole) !== '') $gParts[] = trim($genRec->systemRole);
+            if (!empty($genRec->instructions)) {
+                $gParts[] = implode("\n", array_map(fn($ins) => '- ' . trim((string)$ins), $genRec->instructions));
+            }
+            $genSys = implode("\n\n", $gParts);
+            $systemPrompt = trim($genSys . ($systemPrompt !== '' ? "\n\n" . $systemPrompt : ''));
+            if (trim((string)$model) === '' && trim($genRec->model) !== '') {
+                $model = trim($genRec->model);
+            }
+            bg_log("Loaded generator_config: {$generatorConfigId} (session_kind={$sessionKind})");
+        }
+    }
 
     bg_log("Mode: " . ($agentMode ? "AGENT (protocol=$toolProtocol, profile=$toolProfile, audience=$audienceLevel, max_steps=$maxSteps, max_seconds=$maxSeconds)" : "CLASSIC") . " | Model: $model");
 
@@ -174,6 +203,21 @@ try {
         $toolService = new \App\Service\AgentToolService();
         $enabledTools = $toolService->listTools($userId, true);
         bg_log("Loaded " . count($enabledTools) . " enabled tool(s).");
+        if (in_array($sessionKind, ['studio_style', 'studio_story'], true)) {
+            $allowedStudioTools = ['studio_generate_style_previews', 'studio_propose_order_text', 'serve_map_run_gallery'];
+            $scopedTools = [];
+            foreach ($enabledTools as $et) {
+                if (in_array($et['name'] ?? '', $allowedStudioTools, true)) {
+                    $et['autoload'] = 'always';
+                    $scopedTools[] = $et;
+                }
+            }
+            $enabledTools = $scopedTools;
+            $toolLoading = 'all';
+            $toolProfile = 'production';
+            $maxSteps = min($maxSteps, 10);
+            bg_log("Scoped Studio helper tools (" . count($enabledTools) . " active)");
+        }
 
         $planStmt = $pdo->prepare("SELECT plan_json FROM chatty_chat_sessions WHERE session_id = ? AND user_id = ?");
         $planStmt->execute([$sessionId, $userId]);
@@ -263,6 +307,7 @@ try {
         $loopResult = $engine->run([
             'user_id' => $userId,
             'model' => $model,
+            'fallback_model' => $fallbackModel,
             'system_prompt' => $systemPrompt,
             'messages' => $apiMessages,
             'tools' => $enabledTools,

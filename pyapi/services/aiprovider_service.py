@@ -31,6 +31,7 @@ SWARMISH_BG_RUNNER = PROJECT_ROOT.parent / "bash" / "swarmish_bg_runner.php"
 AGENTISH_BG_RUNNER = PROJECT_ROOT.parent / "bash" / "agentish_bg_runner.php"
 SUPERFISH_BG_RUNNER = PROJECT_ROOT.parent / "bash" / "superfish_bg_runner.php"
 ASYNC_AI_BG_RUNNER = PROJECT_ROOT.parent / "bash" / "async_ai_bg_runner.php"
+STUDIO_TTS_BG_RUNNER = PROJECT_ROOT.parent / "bash" / "studio_tts_bg_runner.php"
 
 # Ensure the PHP runner exists
 if not PHP_RUNNER.exists():
@@ -467,6 +468,56 @@ def run_async_ai_bg(req: AsyncAiBgRequest, background_tasks: BackgroundTasks):
 
     background_tasks.add_task(_run_task)
     return {"status": "queued", "job_id": req.job_id}
+
+
+# =============================================================================
+# STUDIO TTS BACKGROUND TASK
+# =============================================================================
+
+class StudioTtsBgRequest(BaseModel):
+    job_key: str
+    user_id: int
+
+def _fail_tts_job(job_key: str, err: str):
+    try:
+        safe_key = "".join(c for c in job_key if c in "0123456789abcdef")
+        job_path = PROJECT_ROOT.parent / "temp" / "studio_tts" / f"job_{safe_key}.json"
+        if job_path.exists():
+            data = json.loads(job_path.read_text(encoding="utf-8"))
+            if isinstance(data, dict) and data.get("status") == "running":
+                data["status"] = "failed"
+                data["error"] = str(err)[:500]
+                job_path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    except Exception as ex:
+        logger.error(f"Failed to mark tts job {job_key} failed: {ex}")
+
+@router.post("/tts_bg")
+def run_studio_tts_bg(req: StudioTtsBgRequest, background_tasks: BackgroundTasks):
+    def _run_task():
+        try:
+            logger.info(f"Starting tts_bg for job {req.job_key} (user {req.user_id})")
+            result = subprocess.run(
+                ["php", str(STUDIO_TTS_BG_RUNNER), req.job_key, str(req.user_id)],
+                capture_output=True,
+                text=True,
+                timeout=90
+            )
+            logger.info(f"Finished tts_bg for job {req.job_key} (Exit Code: {result.returncode})")
+            if result.returncode != 0:
+                err_msg = (result.stderr or result.stdout or f"TTS worker exited with code {result.returncode}").strip()
+                logger.error(f"tts_bg failed: {err_msg}")
+                _fail_tts_job(req.job_key, err_msg)
+        except Exception as e:
+            logger.error(f"Exception in _run_task for tts_bg: {e}")
+            _fail_tts_job(req.job_key, str(e))
+
+    if not STUDIO_TTS_BG_RUNNER.exists():
+        logger.error(f"studio_tts_bg_runner.php not found at {STUDIO_TTS_BG_RUNNER}")
+        _fail_tts_job(req.job_key, "studio_tts_bg_runner.php not found")
+        raise HTTPException(status_code=500, detail="studio_tts_bg_runner.php not found")
+
+    background_tasks.add_task(_run_task)
+    return {"status": "queued", "job_key": req.job_key}
 
 
 # =============================================================================

@@ -22,6 +22,7 @@ class AIProvider
 {
     // Add this after the other model constants
     public const DEFAULT_MODEL = 'openai';
+    public const TTS_DEFAULT_MODEL = 'hexgrad/kokoro-82m';
 public const POLLINATIONS_DEFAULT_MAX_TOKENS = 65536;
     public const POLLINATIONS_CLAUDE_MAX_TOKENS = 64000;
     public const POLLINATIONS_128K_MAX_TOKENS = 128000;
@@ -1383,6 +1384,355 @@ public const POLLINATIONS_DEFAULT_MAX_TOKENS = 65536;
             'tool_calls' => $toolCalls,
             'finish_reason' => $data['candidates'][0]['finishReason'] ?? null,
             'usage' => is_array($data['usageMetadata'] ?? null) ? $data['usageMetadata'] : [],
+        ];
+    }
+
+    // ============================================================================
+    // TEXT-TO-SPEECH SUPPORT (Pollinations Audio API, default: hexgrad/kokoro-82m)
+    // ============================================================================
+
+    public function getPollinationsAudioCatalog(): array
+    {
+        $root = defined('PROJECT_ROOT') ? PROJECT_ROOT : dirname(__DIR__, 2);
+        $cacheFile = rtrim($root, '/') . '/temp/pollinations_audio_models_cache.json';
+        $catalog = null;
+
+        if (is_readable($cacheFile) && (time() - (int)@filemtime($cacheFile)) < 3600) {
+            $catalog = json_decode((string)@file_get_contents($cacheFile), true);
+        }
+
+        if (!is_array($catalog)) {
+            try {
+                $ch = curl_init('https://gen.pollinations.ai/audio/models');
+                curl_setopt_array($ch, [
+                    CURLOPT_RETURNTRANSFER => true,
+                    CURLOPT_CONNECTTIMEOUT => 4,
+                    CURLOPT_TIMEOUT => 6,
+                    CURLOPT_IPRESOLVE => CURL_IPRESOLVE_V4,
+                ]);
+                $resp = curl_exec($ch);
+                $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+                curl_close($ch);
+                if ($resp !== false && $code >= 200 && $code < 300) {
+                    $dec = json_decode($resp, true);
+                    if (is_array($dec)) {
+                        $catalog = isset($dec['data']) && is_array($dec['data']) ? $dec['data'] : $dec;
+                        if (!is_dir(dirname($cacheFile))) @mkdir(dirname($cacheFile), 0775, true);
+                        @file_put_contents($cacheFile, json_encode($catalog));
+                    }
+                }
+            } catch (\Throwable $e) {}
+        }
+
+        return is_array($catalog) ? $catalog : [];
+    }
+
+    public function hasPollinationsAudioModel(string $model): bool
+    {
+        $target = strtolower(trim($model));
+        foreach ($this->getPollinationsAudioCatalog() as $item) {
+            if (!is_array($item)) continue;
+            $names = [];
+            if (!empty($item['id'])) $names[] = strtolower((string)$item['id']);
+            if (!empty($item['name'])) $names[] = strtolower((string)$item['name']);
+            if (!empty($item['aliases']) && is_array($item['aliases'])) {
+                foreach ($item['aliases'] as $al) $names[] = strtolower((string)$al);
+            }
+            if (in_array($target, $names, true)) return true;
+        }
+        return false;
+    }
+
+    public function getPollinationsAudioVoices(string $model = self::TTS_DEFAULT_MODEL): array
+    {
+        $target = strtolower(trim($model));
+        foreach ($this->getPollinationsAudioCatalog() as $item) {
+            if (!is_array($item)) continue;
+            $names = [];
+            if (!empty($item['id'])) $names[] = strtolower((string)$item['id']);
+            if (!empty($item['name'])) $names[] = strtolower((string)$item['name']);
+            if (!empty($item['aliases']) && is_array($item['aliases'])) {
+                foreach ($item['aliases'] as $al) $names[] = strtolower((string)$al);
+            }
+            if (in_array($target, $names, true)) {
+                $voices = $item['voices'] ?? [];
+                return is_array($voices) ? array_values(array_filter(array_map('strval', $voices))) : [];
+            }
+        }
+        return [];
+    }
+
+    public function resolveTtsVoiceForModel(string $model, string $reqVoice = 'auto', string $lang = 'en'): string
+    {
+        $supportedVoices = $this->getPollinationsAudioVoices($model);
+        $voice = strtolower(trim($reqVoice));
+        $lang = strtolower(substr(trim($lang), 0, 2)) ?: 'en';
+
+        if ($voice !== '' && $voice !== 'auto') {
+            if (!empty($supportedVoices)) {
+                foreach ($supportedVoices as $sv) {
+                    if (strcasecmp($sv, $voice) === 0) return $sv;
+                }
+            } else {
+                return $voice;
+            }
+        }
+
+        if (str_contains(strtolower($model), 'kokoro')) {
+            $preferred = match ($lang) {
+                'pt' => ['pf_dora', 'pm_alex', 'pm_santa', 'af_heart'],
+                'es' => ['ef_dora', 'em_alex', 'af_heart'],
+                'fr' => ['ff_siwis', 'af_heart'],
+                'it' => ['if_sara', 'im_nicola', 'af_heart'],
+                'ja' => ['jf_alpha', 'jm_kumo', 'af_heart'],
+                default => ['af_heart', 'af_bella', 'af_nova', 'nova', 'alloy'],
+            };
+        } else {
+            $preferred = ['sarah', 'charlotte', 'nova', 'alloy', 'shimmer', 'george', 'daniel', 'kore', 'aoede'];
+        }
+
+        if (!empty($supportedVoices)) {
+            if (!str_contains(strtolower($model), 'kokoro') && $lang !== 'en') {
+                foreach ($supportedVoices as $sv) {
+                    $svL = strtolower($sv);
+                    if (str_starts_with($svL, $lang . '-') || str_starts_with($svL, $lang . '_')) {
+                        return $sv;
+                    }
+                }
+            }
+            foreach ($preferred as $cand) {
+                foreach ($supportedVoices as $sv) {
+                    if (strcasecmp($sv, $cand) === 0) return $sv;
+                }
+            }
+            return $supportedVoices[0];
+        }
+
+        return $preferred[0];
+    }
+
+    /**
+     * Generate MP3 speech bytes via Pollinations /v1/audio/speech.
+     * Supports language-aware model/voice selection (Kokoro for EN/PT, native multilingual for DE).
+     *
+     * @return array{audio_bytes:string,content_type:string,model:string,voice:string,endpoint:string,http_code:int,headers:array,req_bytes:int,started_at_ms:int,finished_at_ms:int}
+     */
+    public function generateSpeech(string $text, array $options = []): array
+    {
+        $lang = strtolower(substr(trim((string)($options['lang'] ?? 'en')), 0, 2)) ?: 'en';
+        $reqModel = trim((string)($options['model'] ?? 'auto'));
+        $reqVoice = strtolower(trim((string)($options['voice'] ?? 'auto')));
+        $format = strtolower(trim((string)($options['response_format'] ?? 'mp3'))) ?: 'mp3';
+        $timeout = max(10, min(90, (int)($options['timeout'] ?? 40)));
+
+        $apiKey = $this->getPollinationsApiKey();
+        if (empty($apiKey)) {
+            throw new \RuntimeException('No Pollinations API key found.');
+        }
+
+        // Build candidate model list: Kokoro handles EN & PT natively; German uses native multilingual models
+        $candidates = [];
+        if ($reqModel !== '' && $reqModel !== 'auto' && !($lang === 'de' && str_contains(strtolower($reqModel), 'kokoro'))) {
+            $candidates[] = $reqModel;
+        }
+        if ($lang === 'de') {
+            $deOrder = ['microsoft/mai-voice-2.1-flash', 'google/gemini-3.8-flash-lite-tts', 'qwen/qwen3-tts-flash', 'openai/tts-1'];
+            $catalog = $this->getPollinationsAudioCatalog();
+            foreach ($deOrder as $dm) {
+                if (empty($catalog) || $this->hasPollinationsAudioModel($dm)) {
+                    $candidates[] = $dm;
+                }
+            }
+            if (empty($candidates)) $candidates = ['microsoft/mai-voice-2.1-flash', 'google/gemini-3.8-flash-lite-tts', 'openai/tts-1'];
+        } else {
+            if (empty($candidates)) $candidates[] = self::TTS_DEFAULT_MODEL;
+            $candidates[] = 'microsoft/mai-voice-2.1-flash';
+            $candidates[] = 'openai/tts-1';
+        }
+        $candidates = array_values(array_unique($candidates));
+
+        $endpoint = 'https://gen.pollinations.ai/v1/audio/speech';
+        $lastRes = null;
+        $usedModel = $candidates[0];
+        $usedVoice = 'nova';
+
+        foreach ($candidates as $candModel) {
+            $voice = $this->resolveTtsVoiceForModel($candModel, $reqVoice, $lang);
+            $this->log('info', 'Pollinations TTS request', [
+                'model' => $candModel,
+                'voice' => $voice,
+                'lang' => $lang,
+                'chars' => mb_strlen($text, 'UTF-8'),
+            ]);
+
+            $res = $this->performPollinationsTtsPost($endpoint, $apiKey, $candModel, $text, $voice, $format, $timeout);
+            if (!$res['ok'] && in_array($res['http_code'], [400, 422], true)) {
+                $altVoice = ($voice !== 'alloy') ? 'alloy' : 'nova';
+                $resAlt = $this->performPollinationsTtsPost($endpoint, $apiKey, $candModel, $text, $altVoice, $format, $timeout);
+                if ($resAlt['ok']) {
+                    $voice = $altVoice;
+                    $res = $resAlt;
+                }
+            }
+
+            $lastRes = $res;
+            $usedModel = $candModel;
+            $usedVoice = $voice;
+            if ($res['ok']) {
+                break;
+            }
+        }
+
+        if (!$lastRes || !$lastRes['ok']) {
+            if ($lastRes && $lastRes['http_code'] === 404) {
+                $getUrl = 'https://gen.pollinations.ai/audio/' . rawurlencode($text)
+                    . '?' . http_build_query(['model' => $usedModel, 'voice' => $usedVoice]);
+                $lastRes = $this->performPollinationsTtsGet($getUrl, $apiKey, $timeout);
+                $endpoint = 'https://gen.pollinations.ai/audio/{text}';
+            }
+        }
+
+        if (!$lastRes || !$lastRes['ok']) {
+            throw new \RuntimeException(($lastRes['error'] ?? '') ?: ('Pollinations TTS error (HTTP ' . ($lastRes['http_code'] ?? 0) . ')'));
+        }
+
+        return [
+            'audio_bytes' => $lastRes['body'],
+            'content_type' => $lastRes['content_type'],
+            'model' => $usedModel,
+            'voice' => $usedVoice,
+            'endpoint' => $endpoint,
+            'http_code' => $lastRes['http_code'],
+            'headers' => $lastRes['headers'],
+            'req_bytes' => $lastRes['req_bytes'],
+            'started_at_ms' => $lastRes['started_at_ms'],
+            'finished_at_ms' => $lastRes['finished_at_ms'],
+        ];
+    }
+
+    private function performPollinationsTtsPost(
+        string $endpoint,
+        string $apiKey,
+        string $model,
+        string $input,
+        string $voice,
+        string $format,
+        int $timeout
+    ): array {
+        $payload = json_encode([
+            'model' => $model,
+            'input' => $input,
+            'voice' => $voice,
+            'response_format' => $format,
+        ], JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+
+        $startMs = (int)round(microtime(true) * 1000);
+        $respHeaders = [];
+        $ch = curl_init($endpoint);
+        curl_setopt_array($ch, [
+            CURLOPT_POST => true,
+            CURLOPT_POSTFIELDS => $payload,
+            CURLOPT_HTTPHEADER => [
+                'Authorization: Bearer ' . $apiKey,
+                'Content-Type: application/json',
+            ],
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_FOLLOWLOCATION => true,
+            CURLOPT_CONNECTTIMEOUT => 10,
+            CURLOPT_TIMEOUT => $timeout,
+            CURLOPT_NOSIGNAL => true,
+            CURLOPT_IPRESOLVE => CURL_IPRESOLVE_V4,
+            CURLOPT_HEADERFUNCTION => static function ($c, $line) use (&$respHeaders): int {
+                $parts = explode(':', $line, 2);
+                if (count($parts) === 2) {
+                    $k = strtolower(trim($parts[0]));
+                    if ($k !== '') $respHeaders[$k] = trim($parts[1]);
+                }
+                return strlen($line);
+            },
+        ]);
+        $body = curl_exec($ch);
+        $httpCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $ct = strtolower((string)curl_getinfo($ch, CURLINFO_CONTENT_TYPE));
+        $curlErr = curl_error($ch);
+        curl_close($ch);
+        $endMs = (int)round(microtime(true) * 1000);
+
+        return $this->parseTtsCurlOutcome($body, $httpCode, $ct, $curlErr, $respHeaders, strlen((string)$payload), $startMs, $endMs);
+    }
+
+    private function performPollinationsTtsGet(string $url, string $apiKey, int $timeout): array
+    {
+        $startMs = (int)round(microtime(true) * 1000);
+        $respHeaders = [];
+        $ch = curl_init($url);
+        curl_setopt_array($ch, [
+            CURLOPT_HTTPHEADER => ['Authorization: Bearer ' . $apiKey],
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_FOLLOWLOCATION => true,
+            CURLOPT_CONNECTTIMEOUT => 10,
+            CURLOPT_TIMEOUT => $timeout,
+            CURLOPT_NOSIGNAL => true,
+            CURLOPT_IPRESOLVE => CURL_IPRESOLVE_V4,
+            CURLOPT_HEADERFUNCTION => static function ($c, $line) use (&$respHeaders): int {
+                $parts = explode(':', $line, 2);
+                if (count($parts) === 2) {
+                    $k = strtolower(trim($parts[0]));
+                    if ($k !== '') $respHeaders[$k] = trim($parts[1]);
+                }
+                return strlen($line);
+            },
+        ]);
+        $body = curl_exec($ch);
+        $httpCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $ct = strtolower((string)curl_getinfo($ch, CURLINFO_CONTENT_TYPE));
+        $curlErr = curl_error($ch);
+        curl_close($ch);
+        $endMs = (int)round(microtime(true) * 1000);
+
+        return $this->parseTtsCurlOutcome($body, $httpCode, $ct, $curlErr, $respHeaders, strlen($url), $startMs, $endMs);
+    }
+
+    private function parseTtsCurlOutcome($body, int $httpCode, string $ct, string $curlErr, array $respHeaders, int $reqBytes, int $startMs, int $endMs): array
+    {
+        if ($body === false) {
+            return [
+                'ok' => false,
+                'http_code' => $httpCode,
+                'error' => 'Curl error calling Pollinations TTS: ' . $curlErr,
+                'headers' => $respHeaders,
+                'req_bytes' => $reqBytes,
+                'started_at_ms' => $startMs,
+                'finished_at_ms' => $endMs,
+            ];
+        }
+        $isJson = str_contains($ct, 'json') || str_starts_with(ltrim((string)$body), '{');
+        if ($httpCode < 200 || $httpCode >= 300 || $isJson || strlen((string)$body) < 256) {
+            $msg = "HTTP {$httpCode}";
+            if ($isJson) {
+                $j = json_decode((string)$body, true);
+                $errDetail = $j['error']['message'] ?? $j['error'] ?? $j['message'] ?? null;
+                if (is_string($errDetail) && $errDetail !== '') $msg = $errDetail;
+            }
+            return [
+                'ok' => false,
+                'http_code' => $httpCode,
+                'error' => 'Pollinations TTS failed: ' . $msg,
+                'headers' => $respHeaders,
+                'req_bytes' => $reqBytes,
+                'started_at_ms' => $startMs,
+                'finished_at_ms' => $endMs,
+            ];
+        }
+        return [
+            'ok' => true,
+            'http_code' => $httpCode,
+            'content_type' => $ct ?: 'audio/mpeg',
+            'body' => (string)$body,
+            'headers' => $respHeaders,
+            'req_bytes' => $reqBytes,
+            'started_at_ms' => $startMs,
+            'finished_at_ms' => $endMs,
         ];
     }
 }

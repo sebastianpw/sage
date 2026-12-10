@@ -1,7 +1,7 @@
 -- ============================================================
 -- Full Structure Rollout SQL
 -- Database : starlight_guardians_nu
--- Generated: 2026-12-08 15:51:19 UTC
+-- Generated: 2026-12-10 21:13:06 UTC
 -- ============================================================
 
 SET NAMES utf8mb4;
@@ -1485,6 +1485,7 @@ CREATE TABLE `chatty_chat_sessions` (
   `updated_at` timestamp NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
   `is_generating` tinyint(1) DEFAULT 0,
   `plan_json` mediumtext DEFAULT NULL,
+  `session_kind` varchar(32) NOT NULL DEFAULT 'chat',
   PRIMARY KEY (`session_id`),
   KEY `idx_chatty_chats_user` (`user_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
@@ -1543,6 +1544,7 @@ CREATE TABLE `chatty_session_settings` (
   `tool_loading` varchar(20) DEFAULT 'manifest',
   `audience_level` varchar(20) DEFAULT 'creator',
   `fallback_model` varchar(100) DEFAULT NULL,
+  `generator_config_id` varchar(255) DEFAULT NULL,
   PRIMARY KEY (`session_id`),
   KEY `idx_chatty_session_settings_user` (`user_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;

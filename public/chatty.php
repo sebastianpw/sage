@@ -4988,7 +4988,7 @@ if (document.readyState === 'loading') {
       <div style="display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(88px,118px) auto; gap:5px; align-items:center;">
         <input type="text" class="ctx-input ks-f-key" style="min-width:0;" placeholder="key (e.g. episodes)" value="${escAttr(f.key || '')}" oninput="Chatty.refreshKsVarChips()">
         <input type="text" class="ctx-input ks-f-label" style="min-width:0;" placeholder="Label" value="${escAttr(f.label || '')}">
-        <select class="ctx-select ks-f-type" style="min-width:0;" onchange="const b=this.closest('.ks-editor-field-row').querySelector('.ks-f-wf-cats-box'); if(b) b.style.display=(this.value==='wtf_workflow_select'?'block':'none'); Chatty.refreshKsVarChips();">
+        <select class="ctx-select ks-f-type" style="min-width:0;" onchange="const row=this.closest('.ks-editor-field-row'); const b=row.querySelector('.ks-f-wf-cats-box'); if(b) b.style.display=(this.value==='wtf_workflow_select'?'block':'none'); const h=row.querySelector('.ks-f-helper-box'); if(h) h.style.display=(this.value==='textarea'?'flex':'none'); Chatty.refreshKsVarChips();">
           <option value="text" ${fType==='text'?'selected':''}>Text</option>
           <option value="textarea" ${fType==='textarea'?'selected':''}>Textarea</option>
           <option value="number" ${fType==='number'?'selected':''}>Number</option>
@@ -5009,6 +5009,15 @@ if (document.readyState === 'loading') {
         <label style="display:flex;align-items:center;gap:4px;font-family:var(--mono);font-size:0.66rem;cursor:pointer;">
           <input type="checkbox" class="ks-f-req" ${f.required ? 'checked' : ''}> Req
         </label>
+      </div>
+      <div class="ks-f-helper-box" style="display:${fType==='textarea'?'flex':'none'}; align-items:center; gap:8px; margin-top:6px;">
+        <span style="font-family:var(--mono);font-size:0.62rem;color:var(--teal);white-space:nowrap;">Studio Helper:</span>
+        <select class="ctx-select ks-f-helper" style="max-width:260px;">
+          <option value="" ${!f.helper_preset?'selected':''}>Auto / None</option>
+          <option value="style_mastermind" ${f.helper_preset==='style_mastermind'?'selected':''}>🪄 Anime Style Mastermind</option>
+          <option value="franchise_oracle" ${f.helper_preset==='franchise_oracle'?'selected':''}>🔮 Story &amp; Franchise Oracle</option>
+          <option value="none" ${f.helper_preset==='none'?'selected':''}>Disabled (No Helper Button)</option>
+        </select>
       </div>
       <div class="ks-f-wf-cats-box" style="display:${fType==='wtf_workflow_select'?'block':'none'}; margin-top:8px; padding:8px; border:1px dashed var(--border-glow); border-radius:var(--radius); background:var(--bg);">
         <div style="font-family:var(--mono);font-size:0.62rem;color:var(--teal);margin-bottom:6px;">
@@ -5146,6 +5155,10 @@ if (document.readyState === 'loading') {
       if (r.dataset.inline === '1') obj.inline = true;
       const opts = r.querySelector('.ks-f-opts').value.trim();
       if (type === 'select' && opts) obj.options = opts.split(',').map(s => s.trim()).filter(Boolean);
+      if (type === 'textarea') {
+        const hp = r.querySelector('.ks-f-helper')?.value || '';
+        if (hp) obj.helper_preset = hp;
+      }
       if (type === 'wtf_workflow_select') {
         const cats = Array.from(r.querySelectorAll('.ks-f-wf-cat:checked')).map(cb => cb.value).filter(Boolean);
         if (cats.length > 0) obj.allowed_categories = cats;

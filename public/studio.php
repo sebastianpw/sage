@@ -41,7 +41,7 @@ foreach ($studioLanguages as $sl) {
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=0.8, viewport-fit=cover">
 <title>SAGE Studio</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -419,6 +419,143 @@ html, body {
 }
 .btn-send.stop { background: var(--red); color: #fff; }
 
+/* Helper Trigger Buttons & Rich Chat Plugins (Galleries, KG, Downloads, Code, TTS) */
+.f-field-actions { display: flex; align-items: center; justify-content: flex-end; gap: 6px; margin-bottom: 5px; flex-wrap: wrap; }
+.f-helper-btn {
+  padding: 4px 10px; border-radius: 6px; border: 1px solid var(--violet); background: var(--violet-dim);
+  color: var(--violet); font-family: var(--mono); font-size: 0.68rem; font-weight: 700; cursor: pointer;
+  display: inline-flex; align-items: center; gap: 5px; transition: all 0.15s;
+}
+.f-helper-btn:hover { background: var(--violet); color: #000; }
+.f-helper-btn.style { border-color: var(--amber); background: var(--amber-dim); color: var(--amber); }
+.f-helper-btn.style:hover { background: var(--amber); color: #000; }
+
+.c-msg-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 5px; }
+.c-tts-btn {
+  padding: 2px 8px; border-radius: 12px; border: 1px solid var(--border-glow); background: var(--surface);
+  color: var(--text-dim); font-family: var(--mono); font-size: 0.66rem; cursor: pointer;
+  display: inline-flex; align-items: center; gap: 4px; transition: all 0.15s;
+}
+.c-tts-btn:hover { border-color: var(--teal); color: var(--teal); }
+.c-tts-btn.playing { border-color: var(--green); color: var(--green); background: var(--green-dim); }
+.c-tts-btn.loading { border-color: var(--amber); color: var(--amber); }
+.c-use-btn {
+  padding: 2px 8px; border-radius: 12px; border: 1px solid var(--teal); background: var(--teal-dim);
+  color: var(--teal); font-family: var(--mono); font-size: 0.64rem; font-weight: 700; cursor: pointer;
+  display: inline-flex; align-items: center; gap: 4px;
+}
+.c-use-btn:hover { background: var(--teal); color: #000; }
+
+.code-block-wrapper { position: relative; margin: 10px 0; }
+.code-copy-btn {
+  position: absolute; top: 6px; right: 6px; background: var(--surface); border: 1px solid var(--border);
+  color: var(--text-dim); border-radius: 4px; padding: 3px 8px; font-family: var(--mono); font-size: 0.64rem; cursor: pointer;
+}
+.code-copy-btn:hover { color: var(--teal); border-color: var(--teal); }
+.code-block-wrapper pre {
+  background: var(--bg); padding: 12px; padding-top: 34px; border-radius: var(--radius);
+  overflow-x: auto; border: 1px solid var(--border); margin: 0;
+}
+.code-block-wrapper code { font-family: var(--mono); font-size: 0.76rem; }
+
+.dl-card {
+  margin-top: 8px; background: var(--card); border: 1px solid var(--green); border-radius: var(--radius);
+  padding: 10px 12px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+}
+.dl-card-icon {
+  width: 34px; height: 34px; border-radius: var(--radius); background: var(--green-dim); color: var(--green);
+  display: flex; align-items: center; justify-content: center; font-size: 16px; flex-shrink: 0;
+}
+.dl-card-info { flex: 1; min-width: 140px; }
+.dl-card-title { font-family: var(--mono); font-size: 0.78rem; font-weight: 700; color: var(--text-bright); word-break: break-word; }
+.dl-card-meta { font-family: var(--mono); font-size: 0.65rem; color: var(--text-dim); margin-top: 2px; }
+.dl-card-btn {
+  padding: 7px 14px; border-radius: var(--radius); background: var(--green); color: #000; border: none;
+  font-family: var(--mono); font-size: 0.72rem; font-weight: 700; cursor: pointer;
+  display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0;
+}
+.dl-card.graph-card { border-color: var(--violet); }
+.dl-card.graph-card .dl-card-icon { background: var(--violet-dim); color: var(--violet); }
+.dl-card.graph-card .dl-card-btn { background: var(--violet); color: #000; }
+
+.inline-gallery-card {
+  margin-top: 8px; background: var(--card); border: 1px solid var(--border-glow);
+  border-radius: var(--radius); overflow: hidden;
+}
+.inline-gallery-head {
+  padding: 8px 12px; background: var(--surface); border-bottom: 1px solid var(--border);
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+}
+.inline-gallery-title { font-family: var(--mono); font-size: 0.74rem; font-weight: 700; color: var(--text-bright); flex: 1; min-width: 120px; }
+.inline-gallery-meta { font-family: var(--mono); font-size: 0.64rem; color: var(--text-dim); }
+.inline-gallery-frame-wrap { position: relative; width: 100%; aspect-ratio: 18 / 22; max-height: 68dvh; background: var(--bg); }
+.inline-gallery-frame-wrap > iframe,
+.inline-gallery-frame-wrap > .inline-gallery-placeholder { position: absolute; inset: 0; width: 100%; height: 100%; }
+.inline-gallery-placeholder {
+  background: var(--surface); opacity: 0.84; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; gap: 8px; padding: 16px; text-align: center; cursor: pointer;
+}
+.inline-gallery-placeholder:hover { opacity: 1; background: var(--card-hover); }
+
+.st-inject-card {
+  margin-top: 8px; background: var(--teal-dim); border: 1px solid var(--teal);
+  border-radius: var(--radius-lg); padding: 12px 14px; display: flex; flex-direction: column; gap: 8px;
+}
+.st-inject-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.st-inject-title { font-family: var(--mono); font-size: 0.74rem; font-weight: 700; color: var(--teal); }
+.st-inject-preview {
+  background: var(--card); border: 1px solid var(--border); border-radius: var(--radius);
+  padding: 9px 11px; font-size: 0.8rem; color: var(--text-bright); line-height: 1.5; white-space: pre-wrap; max-height: 180px; overflow-y: auto;
+}
+.btn-inject-apply {
+  padding: 8px 14px; border-radius: var(--radius); border: none; background: var(--green); color: #000;
+  font-family: var(--mono); font-size: 0.72rem; font-weight: 700; cursor: pointer;
+  display: inline-flex; align-items: center; gap: 6px; align-self: flex-start;
+}
+.btn-inject-apply:hover { filter: brightness(1.1); }
+
+/* Guided Helper Modal */
+.st-helper-modal { max-width: 860px; height: 90dvh; max-height: 90dvh; }
+.st-helper-subbar {
+  padding: 8px 14px; background: var(--card); border-bottom: 1px solid var(--border);
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap; flex-shrink: 0;
+}
+.st-helper-polli-wrap {
+  padding: 6px 14px; background: var(--surface); border-bottom: 1px solid var(--border); flex-shrink: 0;
+}
+.st-helper-polli-wrap .st-subcard { margin-top: 0; padding: 6px 10px; }
+.st-helper-polli-wrap .st-subcard summary { color: var(--violet); font-size: 0.68rem; flex-wrap: wrap; }
+.st-helper-polli-scroll {
+  margin-top: 7px; max-height: 185px; overflow-y: auto; overflow-x: auto;
+  border-top: 1px dashed var(--border); padding-top: 4px;
+}
+.st-helper-polli-scroll .st-polli-tbl th {
+  position: sticky; top: 0; background: var(--card); z-index: 2;
+}
+.st-helper-feed {
+  flex: 1; min-height: 180px; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 12px; background: var(--bg);
+}
+.st-quick-chips { display: flex; flex-wrap: wrap; gap: 7px; justify-content: center; margin-top: 12px; }
+.st-quick-chip {
+  padding: 7px 12px; border-radius: 16px; border: 1px solid var(--border-glow); background: var(--surface);
+  color: var(--text-bright); font-size: 0.76rem; cursor: pointer; transition: all 0.15s; text-align: left;
+}
+.st-quick-chip:hover { border-color: var(--teal); background: var(--teal-dim); color: var(--teal); }
+.st-quick-chip.highlight {
+  border-color: var(--amber); background: var(--amber-dim); color: var(--amber);
+  font-weight: 700; width: 100%; max-width: 520px; text-align: center;
+  box-shadow: 0 0 16px rgba(245,166,35,0.22);
+}
+.st-quick-chip.highlight:hover { background: var(--amber); color: #000; border-color: var(--amber); }
+.st-tts-bar {
+  position: fixed; bottom: 74px; left: 50%; transform: translateX(-50%); z-index: 10010;
+  width: min(460px, 94vw); border-radius: var(--radius-lg); border: 1px solid var(--teal);
+  box-shadow: 0 10px 30px rgba(0,0,0,0.55);
+  display: none; align-items: center; gap: 8px; padding: 8px 12px; background: var(--card);
+}
+.st-tts-bar.open { display: flex; }
+.st-tts-bar audio { flex: 1; height: 32px; }
+
 .toast-box { position: fixed; bottom: 18px; right: 18px; z-index: 9999; display: flex; flex-direction: column; gap: 6px; pointer-events: none; }
 .toast { padding: 8px 14px; border-radius: var(--radius); background: var(--card); border: 1px solid var(--teal); font-family: var(--mono); font-size: 0.74rem; color: var(--text); box-shadow: 0 4px 20px rgba(0,0,0,0.45); pointer-events: all; }
 .toast.error { border-color: var(--red); color: var(--red); }
@@ -794,6 +931,68 @@ html, body {
   </div>
 </div>
 
+<!-- MINI GRAPH / FULLSCREEN GALLERY MODAL -->
+<div class="st-modal-overlay" id="miniGraphModal" onclick="if(event.target===this) ST.closeMiniGraphModal()">
+  <div class="st-modal" style="max-width:920px;width:96vw;height:86dvh;">
+    <div class="st-modal-header">
+      <div class="st-modal-title" id="miniGraphModalTitle"><i class="bi bi-diagram-3-fill"></i> <span>Preview</span></div>
+      <div style="display:flex;align-items:center;gap:6px;">
+        <a id="miniGraphNewTabLink" href="#" target="_blank" rel="noopener" class="btn-hdr" title="Open in new tab"><i class="bi bi-box-arrow-up-right"></i></a>
+        <button type="button" class="st-modal-close" onclick="ST.closeMiniGraphModal()"><i class="bi bi-x-lg"></i></button>
+      </div>
+    </div>
+    <div class="st-modal-body" style="padding:0;overflow:hidden;display:flex;">
+      <iframe id="miniGraphIframe" src="about:blank" style="width:100%;height:100%;border:none;background:var(--bg);flex:1;"></iframe>
+    </div>
+  </div>
+</div>
+
+<!-- GUIDED STYLE & STORY HELPER MODAL -->
+<div class="st-modal-overlay" id="studioHelperModal" onclick="if(event.target===this) ST.closeHelperModal()">
+  <div class="st-modal st-helper-modal">
+    <div class="st-modal-header">
+      <div class="st-modal-title" id="helperModalTitle">🪄 <span>Style Helper</span></div>
+      <div style="display:flex;align-items:center;gap:6px;">
+        <button type="button" class="btn-sec" style="padding:4px 10px;font-size:0.68rem;" onclick="ST.newHelperChat()"><i class="bi bi-plus-lg"></i> <span data-i18n="btn_new">New</span></button>
+        <button type="button" class="st-modal-close" onclick="ST.closeHelperModal()"><i class="bi bi-x-lg"></i></button>
+      </div>
+    </div>
+    <div class="st-helper-subbar">
+      <select class="f-select" id="helperSessPicker" style="flex:1;min-width:130px;" onchange="ST.onPickHelperChat()"></select>
+      <select class="f-select" id="helperModelSelect" style="width:auto;min-width:155px;max-width:250px;" onchange="ST.onHelperModelChange()" title="Model for this helper modal"></select>
+      <button type="button" id="helperApplyLatestBtn" class="btn-inject-apply" style="display:none;padding:6px 12px;font-size:0.68rem;" onclick="ST.applyLatestHelperDraft()">
+        <i class="bi bi-check2-circle"></i> <span data-i18n="helper_apply_latest">Apply Draft to Form</span>
+      </button>
+    </div>
+        <div class="st-helper-polli-wrap" id="helperPolliWrap">
+      <details class="st-subcard" id="helperPolliDetails">
+        <summary>
+          <span id="helperPolliSummary">🌸 <span style="color:var(--text-dim);">Cost: — · 0 call(s)</span></span>
+          <button type="button" class="btn-sec" style="margin-left:auto;padding:2px 8px;font-size:0.62rem;" onclick="event.preventDefault(); event.stopPropagation(); ST.syncHelperPolliBilling(this)">
+            <i class="bi bi-arrow-clockwise"></i> <span data-i18n="sync_billing">Sync Billing</span>
+          </button>
+        </summary>
+        <div class="st-helper-polli-scroll" id="helperPolliTableWrap">
+          <div style="font-size:0.66rem;color:var(--text-dim);padding:6px 2px;">No API calls recorded in this session yet.</div>
+        </div>
+      </details>
+    </div>
+    <div class="st-helper-feed" id="helperChatFeed"></div>
+    <div class="chat-input-wrap">
+      <div class="chat-input-row">
+        <textarea class="chat-ta" id="helperChatInput" rows="1" placeholder="Describe what vibe or idea you have in mind..." onkeydown="ST.onHelperKey(event)"></textarea>
+        <button class="btn-send" id="btnHelperSend" onclick="ST.handleHelperSendOrStop()" title="Send">
+          <i class="bi bi-send-fill" id="helperSendIcon"></i>
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+    <div class="st-tts-bar" id="stTtsBar">
+      <span style="font-family:var(--mono);font-size:0.68rem;color:var(--teal);">🔊</span>
+      <audio id="stTtsAudioEl" controls></audio>
+      <button type="button" class="btn-sec" style="padding:3px 8px;font-size:0.64rem;" onclick="ST.stopTts()"><i class="bi bi-x-lg"></i></button>
+    </div>
 <div class="toast-box" id="toastBox"></div>
 
 <script>
@@ -955,6 +1154,36 @@ const STUDIO_I18N = {
     cred_msg_low_key: 'Your active Pollinations API key only has {key} remaining in its key budget (even though your account has {paid} in Paid Credits). Generating comic pages usually costs more than {key}, so the workflow may stop early unless you raise the key budget or reconnect a higher-budget key.',
     cred_msg_low_paid: 'Your account only has {paid} in Paid Credits remaining. Multi-page comic illustrations may exceed this before finishing unless you top up.',
     cred_btn_keys: 'Manage Keys on Pollinations',
+    btn_style_helper: 'Style Helper',
+    btn_story_helper: 'Story & Franchise Helper',
+    helper_style_title: 'Anime & Comic Style Helper',
+    helper_story_title: 'Story & Franchise Helper',
+    helper_style_welcome: 'Tell me what mood, favorite anime/comic, or vibe you love—or tap a starter below. I can draw quick sample frames right here and craft a clean style prompt for your order!',
+    helper_story_welcome: 'Share a rough spark or pick a starter below. I will break down world-class franchise engines (without copying surfaces) and help you shape an original Show DNA for your order!',
+    helper_style_ph: 'Describe a vibe, artist influence, or ask for preview images...',
+    helper_story_ph: 'Share your rough idea, genre, or ask for 3 franchise pitches...',
+    helper_apply_btn: 'Use in Order Form',
+    helper_apply_latest: 'Apply Draft to Form',
+    helper_applied_toast: 'Applied to your order form!',
+    helper_use_msg: 'Use This',
+    helper_chips_style: [
+      '90s dark sci-fi OVA (cel-shaded, moody neon)',
+      'Warm painted fantasy (watercolor & expressive ink)',
+      'Kinetic shonen action (bold brush ink, punchy spot color)',
+      'Surprise me! Ask me 2 quick questions'
+    ],
+    helper_chip_match_story: '✨ Propose 3 visual styles tailored to my story idea',
+    helper_chip_match_story_prompt: 'Please analyze my story idea above, propose 3 contrasting visual style directions tailored to its mood and world, and immediately generate preview images with studio_generate_style_previews so I can compare them in a live gallery!',
+    helper_chips_story: [
+      'Pitch 3 original anime show engines (one-shot or season)',
+      'Mystery thriller with a clever hidden-truth clock',
+      'Mismatched buddy duo in a strange new world',
+      'Help sharpen my rough idea — ask me 2 quick questions'
+    ],
+    helper_model_default: 'Studio Default',
+    tts_speak: 'Listen',
+    tts_loading: 'Voice...',
+    tts_stop: 'Stop',
     sketches_label: 'sketches',
     lang_names: { en: 'English (EN)', de: 'Deutsch (DE)', pt: 'Português (PT)' }
   },
@@ -1085,6 +1314,36 @@ const STUDIO_I18N = {
     cred_msg_low_key: 'Dein aktiver Pollinations-API-Key ist auf {key} Restbudget begrenzt (obwohl dein Konto {paid} Paid-Credits hat). Ein Comic benötigt meist mehr als {key}, daher könnte der Workflow abbrechen, wenn du das Key-Limit nicht erhöhst oder neu verbindest.',
     cred_msg_low_paid: 'Dein Konto hat nur noch {paid} Paid-Credits. Für mehrseitige Comic-Illustrationen reicht das evtl. nicht bis zum Ende.',
     cred_btn_keys: 'Keys bei Pollinations verwalten',
+    btn_style_helper: 'Stil-Helfer',
+    btn_story_helper: 'Story- & Franchise-Helfer',
+    helper_style_title: 'Anime- & Comic-Stil-Helfer',
+    helper_story_title: 'Story- & Franchise-Helfer',
+    helper_style_welcome: 'Sag mir, welche Stimmung oder welche Anime/Comics du magst – oder wähle unten einen Schnellstart. Ich kann dir direkt Testbilder zeichnen und eine knackige Stil-Anweisung erstellen!',
+    helper_story_welcome: 'Teile eine erste Idee oder wähle unten einen Schnellstart. Ich nutze Erfolgsmechaniken großer Franchises (ohne Kopien), um mit dir eine originelle Show-DNA zu bauen!',
+    helper_style_ph: 'Beschreibe einen Stil, Vorbilder oder bitte um Testbilder...',
+    helper_story_ph: 'Teile deine grobe Idee oder bitte um 3 Franchise-Konzepte...',
+    helper_apply_btn: 'Ins Formular übernehmen',
+    helper_apply_latest: 'Entwurf übernehmen',
+    helper_applied_toast: 'Ins Auftragsformular übernommen!',
+    helper_use_msg: 'Übernehmen',
+    helper_chips_style: [
+      '90er Dark-Sci-Fi-OVA (Cel-Shading, Neon-Schatten)',
+      'Warme Märchen-Fantasy (Aquarell & Tusche)',
+      'Dynamischer Shonen-Action-Stil (starke Outlines & Akzentfarbe)',
+      'Überrasch mich! Stell mir 2 kurze Fragen'
+    ],
+    helper_chip_match_story: '✨ 3 passende Stilrichtungen für meine Story-Idee vorschlagen',
+    helper_chip_match_story_prompt: 'Bitte analysiere meine obige Story-Idee, schlage mir 3 kontrastreiche visuelle Stilrichtungen passend zu Stimmung und Welt vor und zeichne direkt Testbilder mit studio_generate_style_previews, damit ich sie sofort in einer Live-Galerie vergleichen kann!',
+    helper_chips_story: [
+      'Schlag mir 3 originelle Anime-Serien-Motoren vor',
+      'Mystery-Thriller mit cleverer Enthüllungs-Uhr',
+      'Ungleiches Duo in einer seltsamen neuen Welt',
+      'Hilf mir bei meiner groben Idee – stell mir 2 Fragen'
+    ],
+    helper_model_default: 'Studio-Standard',
+    tts_speak: 'Anhören',
+    tts_loading: 'Stimme...',
+    tts_stop: 'Stopp',
     sketches_label: 'Seiten',
     lang_names: { en: 'English (EN)', de: 'Deutsch (DE)', pt: 'Português (PT)' }
   },
@@ -1215,6 +1474,36 @@ const STUDIO_I18N = {
     cred_msg_low_key: 'Sua chave Pollinations ativa tem apenas {key} restantes no limite dela (mesmo sua conta tendo {paid} em Créditos Pagos). Gerar páginas de quadrinho geralmente custa mais que {key}, então o fluxo pode parar antes do fim a menos que você aumente o limite ou reconecte.',
     cred_msg_low_paid: 'Sua conta tem apenas {paid} em Créditos Pagos restantes. Ilustrações de várias páginas podem precisar de recarga para concluir.',
     cred_btn_keys: 'Gerenciar Chaves na Pollinations',
+    btn_style_helper: 'Guia de Estilo',
+    btn_story_helper: 'Guia de História & Franquia',
+    helper_style_title: 'Guia de Estilo Anime & Quadrinhos',
+    helper_story_title: 'Guia de História & Franquia',
+    helper_style_welcome: 'Diga qual clima, anime ou HQ você curte — ou toque em uma opção abaixo. Posso gerar imagens de teste aqui mesmo e criar uma instrução de estilo pronta!',
+    helper_story_welcome: 'Compartilhe uma ideia inicial ou escolha um ponto de partida abaixo. Vou usar mecânicas de grandes franquias (sem cópias) para criar um DNA original para sua obra!',
+    helper_style_ph: 'Descreva o visual desejado ou peça imagens de teste...',
+    helper_story_ph: 'Compartilhe sua ideia ou peça 3 conceitos originais...',
+    helper_apply_btn: 'Usar no Formulário',
+    helper_apply_latest: 'Aplicar Rascunho',
+    helper_applied_toast: 'Aplicado ao formulário do pedido!',
+    helper_use_msg: 'Usar Texto',
+    helper_chips_style: [
+      'OVA Sci-Fi sombrio dos anos 90 (cel-shaded, neon)',
+      'Fantasia pintada acolhedora (aquarela e nanquim)',
+      'Ação shonen cinética (traço forte e cor de destaque)',
+      'Me surpreenda! Faça 2 perguntas rápidas'
+    ],
+    helper_chip_match_story: '✨ Propor 3 estilos adaptados à minha ideia de história',
+    helper_chip_match_story_prompt: 'Por favor, analise a minha ideia de história acima, proponha 3 direções de estilo visual contrastantes adaptadas ao clima e ao mundo dela, e gere imagens de teste imediatamente com studio_generate_style_previews para que eu possa compará-las em uma galeria ao vivo!',
+    helper_chips_story: [
+      'Crie 3 motores originais de franquia anime',
+      'Thriller de mistério com relógio de revelações',
+      'Dupla improvável em um mundo estranho',
+      'Lapidar minha ideia inicial — faça 2 perguntas'
+    ],
+    helper_model_default: 'Padrão do Studio',
+    tts_speak: 'Ouvir',
+    tts_loading: 'Voz...',
+    tts_stop: 'Parar',
     sketches_label: 'cenas',
     lang_names: { en: 'English (EN)', de: 'Deutsch (DE)', pt: 'Português (PT)' }
   }
@@ -1281,6 +1570,26 @@ const ST = {
   pendingNewRun: false,
   prevMaxRunId: 0,
   newRunPollTimer: null,
+  helperPreset: null,
+  helperTargetFieldId: null,
+  helperTargetKey: null,
+  helperSessionId: null,
+  helperSessions: [],
+  helperConversation: [],
+  helperIsGenerating: false,
+  helperPollTimer: null,
+  helperLatestDraft: null,
+  helperSelectedModel: '',
+  lastHelperPolliSig: '',
+  feedRenderState: {
+    main: { rendered: [], wasGen: false },
+    helper: { rendered: [], wasGen: false }
+  },
+  ttsAudio: null,
+  ttsActiveBtn: null,
+  ttsJobCancelled: false,
+  ttsSeq: 0,
+  ttsAudioUnlocked: false,
 
   generateUUID() {
     return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
@@ -1863,6 +2172,7 @@ const ST = {
       this.lastRunDetailSig = '';
       this.refreshRuns();
     }
+    this.populateHelperModelSelect();
     if (!this.conversation.length) {
       this.renderChatFeed();
     }
@@ -2021,6 +2331,26 @@ const ST = {
     const fbOpts = `<option value="">${this.escapeHtml(this.t('no_fallback'))}</option>` + renderOpts(this.selectedFallbackModel);
     if (chatFb) { chatFb.innerHTML = fbOpts; chatFb.value = this.selectedFallbackModel || ''; }
     if (orderFb) { orderFb.innerHTML = fbOpts; orderFb.value = this.selectedFallbackModel || ''; }
+    this.populateHelperModelSelect();
+  },
+
+  populateHelperModelSelect() {
+    const sel = document.getElementById('helperModelSelect');
+    if (!sel) return;
+    const defLbl = `${this.t('helper_model_default')} (${this.selectedModel || 'openai'})`;
+    const opts = [`<option value="">✨ ${this.escapeHtml(defLbl)}</option>`].concat(
+      (this.models || []).map(m => {
+        const label = m.supportsTools ? `${m.id} [🔧]` : m.id;
+        return `<option value="${this.escapeHtml(m.id)}">${this.escapeHtml(label)}</option>`;
+      })
+    );
+    sel.innerHTML = opts.join('');
+    if (this.helperSelectedModel) {
+      this.ensureModelOption(sel, this.helperSelectedModel);
+      sel.value = this.helperSelectedModel;
+    } else {
+      sel.value = '';
+    }
   },
 
   ensureModelOption(selEl, modelId) {
@@ -2046,6 +2376,7 @@ const ST = {
     const orderFb = document.getElementById('orderFallbackSelect');
     if (orderSel) orderSel.value = this.selectedModel;
     if (orderFb) orderFb.value = this.selectedFallbackModel;
+    this.populateHelperModelSelect();
     await this.persistModelChoice(this.selectedModel);
     this.toast(`Chat model set to: ${this.selectedModel}`, 'info');
   },
@@ -2060,6 +2391,7 @@ const ST = {
     const chatFb = document.getElementById('chatFallbackSelect');
     if (chatSel) chatSel.value = this.selectedModel;
     if (chatFb) chatFb.value = this.selectedFallbackModel;
+    this.populateHelperModelSelect();
     await this.persistModelChoice(this.selectedModel);
     this.toast(`Order model set to: ${this.selectedModel}`, 'info');
   },
@@ -2229,8 +2561,20 @@ const ST = {
         <div id="${id}_hint" style="font-family:var(--mono);font-size:0.63rem;color:var(--teal);margin-top:4px;display:none;"></div>
       `;
     } else if (f.type === 'textarea') {
+      let hp = String(f.helper_preset || '').trim();
+      if (!hp) {
+        if (f.key === 'style_vibe' || /style|vibe/i.test(String(f.key || ''))) hp = 'style_mastermind';
+        else if (f.key === 'story_idea' || /story_idea|premise|concept/i.test(String(f.key || ''))) hp = 'franchise_oracle';
+      }
+      let helperBtnHtml = '';
+      if (hp === 'style_mastermind') {
+        helperBtnHtml = `<button type="button" class="f-helper-btn style" onclick="ST.openHelperModal('style_mastermind','${id}','${this.escapeHtml(f.key)}')">🪄 <span>${this.escapeHtml(this.t('btn_style_helper'))}</span></button>`;
+      } else if (hp === 'franchise_oracle') {
+        helperBtnHtml = `<button type="button" class="f-helper-btn" onclick="ST.openHelperModal('franchise_oracle','${id}','${this.escapeHtml(f.key)}')">🔮 <span>${this.escapeHtml(this.t('btn_story_helper'))}</span></button>`;
+      }
       inputHtml = `
-        <div style="display:flex;justify-content:flex-end;margin-bottom:4px;">
+        <div class="f-field-actions">
+          ${helperBtnHtml}
           <button type="button" class="f-attach-btn" onclick="ST.attachFileToField('${id}')"><i class="bi bi-paperclip"></i> ${this.escapeHtml(this.t('attach_file'))}</button>
         </div>
         <textarea class="f-textarea" id="${id}" data-key="${this.escapeHtml(f.key)}" placeholder="${this.escapeHtml(fPlaceholder)}">${this.escapeHtml(def)}</textarea>
@@ -2545,8 +2889,8 @@ const ST = {
         chat_session_id: sessId,
         message: compiled,
         settings: {
-          model: this.selectedModel,
-          fallback_model: this.selectedFallbackModel || '',
+          model: this.helperSelectedModel || this.selectedModel,
+          fallback_model: this.selectedFallbackModel || (this.helperSelectedModel && this.helperSelectedModel !== this.selectedModel ? this.selectedModel : ''),
           agent_mode: true,
           tool_protocol: 'auto',
           tool_profile: 'full',
@@ -2828,8 +3172,8 @@ const ST = {
         chat_session_id: sessId,
         message: seedPrompt,
         settings: {
-          model: this.selectedModel,
-          fallback_model: this.selectedFallbackModel || '',
+          model: this.helperSelectedModel || this.selectedModel,
+          fallback_model: this.selectedFallbackModel || (this.helperSelectedModel && this.helperSelectedModel !== this.selectedModel ? this.selectedModel : ''),
           system_prompt: this.assistantLangInstruction(),
           agent_mode: false,
           tool_protocol: 'auto',
@@ -3407,6 +3751,7 @@ const ST = {
     const val = document.getElementById('chatSessPicker')?.value;
     if (val) {
       this.chatSessionId = val;
+      this.resetFeedState('main');
       await this.loadChat(val);
     }
   },
@@ -3428,6 +3773,7 @@ const ST = {
     if (this.pollTimer) { clearInterval(this.pollTimer); this.pollTimer = null; }
     this.isGenerating = false;
     this.updateSendButton();
+    this.resetFeedState('main');
     this.chatSessionId = this.generateUUID();
     this.conversation = [];
     this.renderChatFeed();
@@ -3444,7 +3790,7 @@ const ST = {
 
   async loadChat(sessId, silent = false) {
     try {
-      const res = await this.api('chatty_api.php', { action: 'load_chat', session_id: sessId }, 'GET');
+      const res = await this.api('chatty_api.php', { action: 'load_chat', session_id: sessId, include_polli: 1 }, 'GET');
       this.conversation = res.conversation || [];
       this.isGenerating = !!res.is_generating;
 
@@ -3465,7 +3811,7 @@ const ST = {
         clearInterval(this.pollTimer);
         this.pollTimer = null;
       }
-    } catch(e) {}
+    } catch(e) { console.error('loadChat error:', e); }
   },
 
   handleSendOrStop() {
@@ -3511,8 +3857,8 @@ const ST = {
         chat_session_id: this.chatSessionId,
         message: text,
         settings: {
-          model: this.selectedModel,
-          fallback_model: this.selectedFallbackModel || '',
+          model: this.helperSelectedModel || this.selectedModel,
+          fallback_model: this.selectedFallbackModel || (this.helperSelectedModel && this.helperSelectedModel !== this.selectedModel ? this.selectedModel : ''),
           system_prompt: this.assistantLangInstruction(),
           agent_mode: true,
           tool_protocol: 'auto',
@@ -3577,10 +3923,151 @@ const ST = {
     }
   },
 
+  // ── Shared Rich Chat Renderer (Incremental DOM updates — zero gallery iframe flicker) ──
+  resetFeedState(scope) {
+    if (!this.feedRenderState) this.feedRenderState = {};
+    this.feedRenderState[scope] = { rendered: [], wasGen: false };
+  },
+
+  msgSignature(m) {
+    if (!m) return '';
+    const tcLen = Array.isArray(m.tool_calls) ? m.tool_calls.length : 0;
+    return `${m.role || ''}|${String(m.content || '')}|${m.tool_name || ''}|${tcLen}`;
+  },
+
+  renderSingleMessageHtml(msg, idx, scope, autoLoadGal = false) {
+    const isUser = (msg.role === 'user');
+    const isTool = (msg.role === 'tool');
+
+    if (isTool) {
+      return this.renderToolMessageHtml(msg, idx, autoLoadGal);
+    }
+
+    let tcHtml = '';
+    if (Array.isArray(msg.tool_calls) && msg.tool_calls.length > 0) {
+      tcHtml = msg.tool_calls.map(tc => {
+        const fn = tc.function?.name || 'tool';
+        const args = tc.function?.arguments || '{}';
+        return `<div style="margin-top:6px;font-family:var(--mono);font-size:0.68rem;color:var(--amber);background:var(--surface);border:1px solid var(--border);border-radius:6px;padding:4px 8px;">⚡ Calling <strong>${this.escapeHtml(fn)}</strong> <span style="color:var(--text-dim);">${this.escapeHtml(String(args).slice(0, 120))}</span></div>`;
+      }).join('');
+    }
+
+    const hasText = !!(msg.content && String(msg.content).trim() !== '');
+    const bodyHtml = hasText
+      ? (isUser ? this.formatUserContent(msg.content) : this.formatContent(msg.content))
+      : (tcHtml ? '' : '<span style="color:var(--text-dim);">…</span>');
+
+    let metaBar = '';
+    if (!isUser && hasText) {
+      const useBtn = (scope === 'helper' && this.helperTargetKey)
+        ? `<button type="button" class="c-use-btn" onclick="ST.applyMessageText('${scope}', ${idx})"><i class="bi bi-check2"></i> ${this.escapeHtml(this.t('helper_use_msg'))}</button>`
+        : '';
+      metaBar = `
+        <div class="c-msg-meta">
+          <span style="font-family:var(--mono);font-size:0.62rem;color:var(--text-dim);">✨ SAGE</span>
+          <div style="display:flex;align-items:center;gap:6px;">
+            ${useBtn}
+            <button type="button" class="c-tts-btn" onclick="ST.speakBubble('${scope}', ${idx}, this)" title="${this.escapeHtml(this.t('tts_speak'))}">🔊 <span>${this.escapeHtml(this.t('tts_speak'))}</span></button>
+          </div>
+        </div>`;
+    }
+
+    const av = isUser ? 'U' : (scope === 'helper' ? (this.helperPreset === 'franchise_oracle' ? '🔮' : '🪄') : '✨');
+    return `
+      <div class="c-msg ${isUser ? 'user' : 'assistant'}" data-msg-idx="${idx}">
+        <div class="c-av">${av}</div>
+        <div class="c-bubble">${metaBar}${bodyHtml}${tcHtml}</div>
+      </div>
+    `;
+  },
+
+  renderThinkingBubbleHtml(scope) {
+    const av = (scope === 'helper') ? (this.helperPreset === 'franchise_oracle' ? '🔮' : '🪄') : '✨';
+    return `
+      <div class="c-msg assistant c-thinking-msg">
+        <div class="c-av">${av}</div>
+        <div class="c-bubble" style="color:var(--text-dim);font-family:var(--mono);font-size:0.76rem;">${this.escapeHtml(this.t('chat_thinking'))}</div>
+      </div>`;
+  },
+
+  renderFeedIncremental(feed, conv, opts = {}) {
+    const scope = opts.scope || 'main';
+    const isGen = !!opts.isGenerating;
+    const autoLoadLatestGal = !!opts.autoLoadLatestGallery;
+    const state = this.feedRenderState[scope] || (this.feedRenderState[scope] = { rendered: [], wasGen: false });
+
+    const prev = state.rendered;
+    const canIncrement = conv.length >= prev.length && prev.every((pm, i) => this.msgSignature(pm) === this.msgSignature(conv[i]));
+
+    if (canIncrement && prev.length > 0 && feed.querySelector('[data-msg-idx]')) {
+      const sameCount = (conv.length === prev.length);
+      if (sameCount && state.wasGen === isGen) {
+        return; // Zero DOM change -> zero flicker / zero iframe reload
+      }
+
+      const wasNearBottom = (feed.scrollHeight - feed.scrollTop - feed.clientHeight) < 160;
+      const oldThink = feed.querySelector('.c-thinking-msg');
+      if (oldThink) oldThink.remove();
+
+      if (!sameCount) {
+        let lastGalIdx = -1;
+        if (autoLoadLatestGal) {
+          for (let i = conv.length - 1; i >= prev.length; i--) {
+            if (conv[i]?.role === 'tool') {
+              try {
+                const p = JSON.parse(conv[i].content || '{}');
+                const g = p?.gallery_item || p?.result?.gallery_item;
+                if (g && g.url) { lastGalIdx = i; break; }
+              } catch (e) {}
+            }
+          }
+        }
+        let appendHtml = '';
+        for (let i = prev.length; i < conv.length; i++) {
+          appendHtml += this.renderSingleMessageHtml(conv[i], i, scope, i === lastGalIdx);
+        }
+        feed.insertAdjacentHTML('beforeend', appendHtml);
+      }
+
+      if (isGen) {
+        feed.insertAdjacentHTML('beforeend', this.renderThinkingBubbleHtml(scope));
+      }
+
+      state.rendered = conv.map(m => ({ ...m }));
+      state.wasGen = isGen;
+
+      if (wasNearBottom) {
+        feed.scrollTop = feed.scrollHeight;
+      }
+      return;
+    }
+
+    // Full initial render for this session
+    let lastGalleryIdx = -1;
+    if (autoLoadLatestGal) {
+      for (let i = conv.length - 1; i >= 0; i--) {
+        if (conv[i]?.role === 'tool') {
+          try {
+            const p = JSON.parse(conv[i].content || '{}');
+            const g = p?.gallery_item || p?.result?.gallery_item;
+            if (g && g.url) { lastGalleryIdx = i; break; }
+          } catch (e) {}
+        }
+      }
+    }
+
+    feed.innerHTML = conv.map((m, idx) => this.renderSingleMessageHtml(m, idx, scope, idx === lastGalleryIdx)).join('')
+      + (isGen ? this.renderThinkingBubbleHtml(scope) : '');
+    state.rendered = conv.map(m => ({ ...m }));
+    state.wasGen = isGen;
+    feed.scrollTop = feed.scrollHeight;
+  },
+
   renderChatFeed() {
     const feed = document.getElementById('chatFeed');
     if (!feed) return;
     if (!this.conversation.length) {
+      this.resetFeedState('main');
       feed.innerHTML = `
         <div class="st-card" style="max-width:600px;margin:24px auto;text-align:center;">
           <div style="font-size:28px;margin-bottom:6px;">✨</div>
@@ -3592,44 +4079,205 @@ const ST = {
       return;
     }
 
-    feed.innerHTML = this.conversation.map(msg => {
-      const isUser = (msg.role === 'user');
-      const isTool = (msg.role === 'tool');
+    this.renderFeedIncremental(feed, this.conversation, {
+      scope: 'main',
+      isGenerating: this.isGenerating,
+      autoLoadLatestGallery: false
+    });
+  },
 
-      if (isTool) {
-        return `
-          <div class="c-tool-pill">
-            <details>
-              <summary>🛠️ Tool Output: ${this.escapeHtml(msg.tool_name || msg.name || 'tool')}</summary>
-              <pre>${this.escapeHtml(msg.content || '')}</pre>
-            </details>
+  renderToolMessageHtml(msg, idx, autoLoadGallery = false) {
+    let parsed = null;
+    try { parsed = JSON.parse(msg.content || '{}'); } catch (e) {}
+    const isOk = parsed ? (parsed.ok !== false && (!parsed.result || parsed.result.ok !== false)) : true;
+    const prettyOut = parsed ? JSON.stringify(parsed, null, 2) : (msg.content || '');
+    const tName = msg.tool_name || msg.name || 'tool';
+
+    const dlItem = parsed ? (parsed.download_item || (parsed.result && parsed.result.download_item) || null) : null;
+    let dlHtml = '';
+    if (dlItem && (dlItem.url || dlItem.post_payload)) {
+      const metaParts = [];
+      if (dlItem.filename) metaParts.push(dlItem.filename);
+      if (typeof dlItem.size_bytes === 'number') metaParts.push(this.formatBytes(dlItem.size_bytes));
+      dlHtml = `
+        <div class="dl-card">
+          <div class="dl-card-icon"><i class="bi bi-file-earmark-arrow-down"></i></div>
+          <div class="dl-card-info">
+            <div class="dl-card-title">${this.escapeHtml(dlItem.label || dlItem.filename || 'File Download')}</div>
+            <div class="dl-card-meta">${this.escapeHtml(metaParts.join(' • '))}</div>
           </div>
-        `;
-      }
+          <button type="button" class="dl-card-btn" data-url="${this.escapeHtml(dlItem.url || '')}" data-payload="${this.escapeHtml(JSON.stringify(dlItem.post_payload || null))}" data-filename="${this.escapeHtml(dlItem.filename || 'download')}" onclick="ST.triggerDownload(this)">
+            <i class="bi bi-download"></i> Download
+          </button>
+        </div>`;
+    }
 
-      let tcHtml = '';
-      if (Array.isArray(msg.tool_calls) && msg.tool_calls.length > 0) {
-        tcHtml = msg.tool_calls.map(tc => {
-          const fn = tc.function?.name || 'tool';
-          const args = tc.function?.arguments || '{}';
-          return `<div style="margin-top:6px;font-family:var(--mono);font-size:0.68rem;color:var(--amber);background:var(--surface);border:1px solid var(--border);border-radius:6px;padding:4px 8px;">⚡ Calling <strong>${this.escapeHtml(fn)}</strong> <span style="color:var(--text-dim);">${this.escapeHtml(String(args).slice(0, 140))}</span></div>`;
-        }).join('');
-      }
-      const bodyHtml = msg.content ? this.formatContent(msg.content) : (tcHtml ? '' : '<span style="color:var(--text-dim);">…</span>');
+    const graphItem = parsed ? (parsed.graph_item || (parsed.result && parsed.result.graph_item) || null) : null;
+    let graphHtml = '';
+    if (graphItem && graphItem.url) {
+      const gMeta = [(graphItem.graph || 'kg').toUpperCase() + ' #' + graphItem.node_id, graphItem.node_type || '', (graphItem.hops || 1) + ' hop(s)'].filter(Boolean).join(' • ');
+      graphHtml = `
+        <div class="dl-card graph-card">
+          <div class="dl-card-icon"><i class="bi bi-diagram-3-fill"></i></div>
+          <div class="dl-card-info">
+            <div class="dl-card-title">${this.escapeHtml(graphItem.label || ('Node #' + graphItem.node_id))}</div>
+            <div class="dl-card-meta">${this.escapeHtml(gMeta)}</div>
+          </div>
+          <button type="button" class="dl-card-btn" data-url="${this.escapeHtml(graphItem.url)}" data-title="${this.escapeHtml(graphItem.label || ('Mini Graph #' + graphItem.node_id))}" onclick="ST.openMiniGraphModal(this)">
+            <i class="bi bi-diagram-2-fill"></i> Open Graph
+          </button>
+        </div>`;
+    }
 
-      return `
-        <div class="c-msg ${isUser ? 'user' : 'assistant'}">
-          <div class="c-av">${isUser ? 'U' : '✨'}</div>
-          <div class="c-bubble">${bodyHtml}${tcHtml}</div>
-        </div>
-      `;
-    }).join('') + (this.isGenerating ? `
-      <div class="c-msg assistant">
-        <div class="c-av">✨</div>
-        <div class="c-bubble" style="color:var(--text-dim);font-family:var(--mono);font-size:0.76rem;">⏳ Thinking / working...</div>
-      </div>` : '');
+    const galleryItem = parsed ? (parsed.gallery_item || (parsed.result && parsed.result.gallery_item) || null) : null;
+    let galleryHtml = '';
+    if (galleryItem && galleryItem.url) {
+      const galMeta = [
+        galleryItem.frame_count !== undefined ? (galleryItem.frame_count + ' frames') : '',
+        galleryItem.note ? galleryItem.note : ''
+      ].filter(Boolean).join(' • ');
+      const frameBody = autoLoadGallery
+        ? `<iframe src="${this.escapeHtml(galleryItem.url)}" loading="lazy" allowfullscreen style="width:100%;height:100%;border:none;background:var(--bg);display:block;"></iframe>`
+        : `<div class="inline-gallery-placeholder" onclick="ST.loadInlineGallery(this)">
+             <i class="bi bi-collection-play" style="font-size:28px;color:var(--text-dim);"></i>
+             <div style="font-family:var(--mono);font-size:0.8rem;font-weight:700;color:var(--text-bright);">Tap to load gallery</div>
+             ${galMeta ? `<div style="font-family:var(--mono);font-size:0.66rem;color:var(--text-dim);">${this.escapeHtml(galMeta)}</div>` : ''}
+           </div>`;
+      galleryHtml = `
+        <div class="inline-gallery-card">
+          <div class="inline-gallery-head">
+            <i class="bi bi-images" style="color:var(--amber);"></i>
+            <div class="inline-gallery-title">
+              ${this.escapeHtml(galleryItem.label || ('Map Run #' + galleryItem.map_run_id))}
+              ${galMeta ? `<div class="inline-gallery-meta">${this.escapeHtml(galMeta)}</div>` : ''}
+            </div>
+            <button type="button" class="btn-hdr inline-gallery-unload-btn" style="display:${autoLoadGallery ? 'inline-flex' : 'none'};" onclick="ST.unloadInlineGallery(this)" title="Collapse gallery"><i class="bi bi-x-lg"></i></button>
+            <button type="button" class="btn-hdr" data-url="${this.escapeHtml(galleryItem.full_url || galleryItem.url)}" data-title="${this.escapeHtml(galleryItem.label || ('Map Run #' + galleryItem.map_run_id))}" onclick="ST.openMiniGraphModal(this)" title="Open in large modal"><i class="bi bi-arrows-fullscreen"></i></button>
+          </div>
+          <div class="inline-gallery-frame-wrap" data-url="${this.escapeHtml(galleryItem.url)}" data-meta="${this.escapeHtml(galMeta)}">
+            ${frameBody}
+          </div>
+        </div>`;
+    }
 
-    this.scrollChatBottom();
+    const injectItems = parsed ? (parsed.studio_inject_items || (parsed.result && parsed.result.studio_inject_items) || null) : null;
+    const injectSingle = parsed ? (parsed.studio_inject_item || (parsed.result && parsed.result.studio_inject_item) || null) : null;
+    const injectList = (Array.isArray(injectItems) && injectItems.length > 0)
+      ? injectItems
+      : ((injectSingle && injectSingle.value) ? [injectSingle] : []);
+    let injectHtml = '';
+    if (injectList.length > 0) {
+      injectHtml = injectList.map((inj, cIdx) => `
+        <div class="st-inject-card">
+          <div class="st-inject-head">
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+              <span class="st-inject-title">✦ ${this.escapeHtml(inj.title || 'Ready Draft')}</span>
+              ${inj.genre ? `<span class="chip">${this.escapeHtml(inj.genre)}</span>` : ''}
+            </div>
+            <button type="button" class="c-tts-btn" onclick="ST.speakInjectCard(${idx}, ${cIdx}, this)" title="${this.escapeHtml(this.t('tts_speak'))}">🔊 <span>${this.escapeHtml(this.t('tts_speak'))}</span></button>
+          </div>
+          <div class="st-inject-preview">${this.escapeHtml(inj.value)}</div>
+          ${inj.notes ? `<div style="font-size:0.71rem;color:var(--text-dim);line-height:1.4;">${this.escapeHtml(inj.notes)}</div>` : ''}
+          <button type="button" class="btn-inject-apply" onclick="ST.applyInjectedFromTool(${idx}, ${cIdx})">
+            <i class="bi bi-check2-circle"></i> ${this.escapeHtml(this.t('helper_apply_btn'))}
+          </button>
+        </div>`).join('');
+    }
+
+    return `
+      <div class="c-tool-pill" data-msg-idx="${idx}" style="padding-left:0;max-width:840px;width:100%;margin:0 auto;">
+        <details>
+          <summary style="color:${isOk ? 'var(--teal)' : 'var(--red)'};">🛠️ ${this.escapeHtml(tName)} (${isOk ? 'ok' : 'error'})</summary>
+          <pre>${this.escapeHtml(prettyOut)}</pre>
+        </details>
+        ${dlHtml}
+        ${graphHtml}
+        ${galleryHtml}
+        ${injectHtml}
+      </div>
+    `;
+  },
+
+  loadInlineGallery(placeholderEl) {
+    const wrap = placeholderEl.closest('.inline-gallery-frame-wrap');
+    if (!wrap) return;
+    const url = wrap.getAttribute('data-url');
+    if (!url) return;
+    const card = wrap.closest('.inline-gallery-card');
+    const unloadBtn = card ? card.querySelector('.inline-gallery-unload-btn') : null;
+    if (unloadBtn) unloadBtn.style.display = 'inline-flex';
+    wrap.innerHTML = `<iframe src="${this.escapeHtml(url)}" loading="lazy" allowfullscreen style="width:100%;height:100%;border:none;background:var(--bg);display:block;"></iframe>`;
+  },
+
+  unloadInlineGallery(btn) {
+    const card = btn.closest('.inline-gallery-card');
+    if (!card) return;
+    const wrap = card.querySelector('.inline-gallery-frame-wrap');
+    if (!wrap) return;
+    const meta = wrap.getAttribute('data-meta') || '';
+    btn.style.display = 'none';
+    wrap.innerHTML = `
+      <div class="inline-gallery-placeholder" onclick="ST.loadInlineGallery(this)">
+        <i class="bi bi-collection-play" style="font-size:28px;color:var(--text-dim);"></i>
+        <div style="font-family:var(--mono);font-size:0.8rem;font-weight:700;color:var(--text-bright);">Tap to load gallery</div>
+        ${meta ? `<div style="font-family:var(--mono);font-size:0.66rem;color:var(--text-dim);">${this.escapeHtml(meta)}</div>` : ''}
+      </div>`;
+  },
+
+  openMiniGraphModal(btn) {
+    const url = btn.getAttribute('data-url');
+    const title = btn.getAttribute('data-title') || 'Preview';
+    if (!url) return;
+    const modal = document.getElementById('miniGraphModal');
+    const iframe = document.getElementById('miniGraphIframe');
+    const titleEl = document.getElementById('miniGraphModalTitle');
+    const extLink = document.getElementById('miniGraphNewTabLink');
+    if (titleEl) titleEl.innerHTML = `<i class="bi bi-diagram-3-fill"></i> <span>${this.escapeHtml(title)}</span>`;
+    if (extLink) extLink.href = url;
+    if (iframe) iframe.src = url;
+    if (modal) modal.classList.add('open');
+  },
+
+  closeMiniGraphModal() {
+    const modal = document.getElementById('miniGraphModal');
+    const iframe = document.getElementById('miniGraphIframe');
+    if (modal) modal.classList.remove('open');
+    if (iframe) iframe.src = 'about:blank';
+  },
+
+  async triggerDownload(btn) {
+    const url = btn.getAttribute('data-url');
+    const payloadRaw = btn.getAttribute('data-payload');
+    const filename = btn.getAttribute('data-filename') || 'download';
+    const origHtml = btn.innerHTML;
+    btn.disabled = true;
+    btn.innerHTML = '<i class="bi bi-hourglass-split"></i> Downloading...';
+    try {
+      let res;
+      if (payloadRaw && payloadRaw !== 'null') {
+        res = await fetch('/chatty_download.php', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: payloadRaw });
+      } else if (url) {
+        res = await fetch(url, { method: 'GET' });
+      } else throw new Error('No download source');
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const blob = await res.blob();
+      const blobUrl = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.style.display = 'none'; a.href = blobUrl; a.download = filename;
+      document.body.appendChild(a); a.click();
+      setTimeout(() => { URL.revokeObjectURL(blobUrl); a.remove(); }, 2000);
+      this.toast('Downloaded: ' + filename, 'info');
+    } catch (e) {
+      this.toast('Download failed: ' + e.message, 'error');
+    } finally {
+      btn.disabled = false;
+      btn.innerHTML = origHtml;
+    }
+  },
+
+  copyCode(btn) {
+    const code = btn.parentElement?.querySelector('code')?.textContent || '';
+    this.copyTextSafe(code, 'Copied code');
   },
 
   scrollChatBottom() {
@@ -3644,16 +4292,700 @@ const ST = {
     }
   },
 
-  formatContent(text) {
-    return this.escapeHtml(text)
-      .replace(/\n/g, '<br/>')
-      .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
-      .replace(/\*(.*?)\*/g, '<em>$1</em>')
-      .replace(/`([^`]+)`/g, '<code style="background:var(--surface);padding:1px 4px;border-radius:4px;font-family:var(--mono);font-size:0.85em;">$1</code>');
+  formatUserContent(text) {
+    return this.escapeHtml(text).replace(/\n/g, '<br/>');
   },
 
-  escapeHtml(str) {
-    if (!str) return '';
+  formatContent(text) {
+    let html = this.escapeHtml(text);
+    const codeBlocks = [];
+    html = html.replace(/```([\s\S]*?)```/g, (_, p1) => {
+      const ph = `__CODEBLOCK_${codeBlocks.length}__`;
+      codeBlocks.push(p1);
+      return ph;
+    });
+    html = html.replace(/`([^`\n]+)`/g, '<code style="background:var(--surface);padding:1px 5px;border-radius:4px;font-family:var(--mono);font-size:0.85em;">$1</code>');
+    html = html.replace(/\*\*([^*]+)\*\*/g, '<strong style="color:var(--text-bright);">$1</strong>');
+    html = html.replace(/\*([^*\n]+)\*/g, '<em>$1</em>');
+    html = html.replace(/^(#{1,6})\s+(.+)$/gm, '<div style="font-family:var(--mono);color:var(--teal);margin:8px 0 4px;font-weight:700;">$2</div>');
+    html = html.replace(/^[•\-]\s+(.+)$/gm, '<div style="margin-left:8px;border-left:2px solid var(--teal);padding-left:8px;margin-top:3px;">$1</div>');
+    html = html.replace(/\n/g, '<br/>');
+    html = html.replace(/__CODEBLOCK_(\d+)__/g, (_, idx) => (
+      '<div class="code-block-wrapper">' +
+      '<button type="button" class="code-copy-btn" onclick="ST.copyCode(this)"><i class="bi bi-clipboard"></i> Copy</button>' +
+      '<pre><code>' + codeBlocks[idx] + '</code></pre></div>'
+    ));
+    return html;
+  },
+
+  // ── Pollinations TTS (🔊 on Every Speech Bubble, Async via PyAPI) ─────────
+  stopTts() {
+    this.ttsSeq = (this.ttsSeq || 0) + 1;
+    this.ttsJobCancelled = true;
+    const el = document.getElementById('stTtsAudioEl');
+    if (el) {
+      el.onended = null;
+      el.onerror = null;
+      try { el.pause(); } catch (e) {}
+      try { el.currentTime = 0; } catch (e) {}
+    }
+    const bar = document.getElementById('stTtsBar');
+    if (bar) bar.classList.remove('open');
+    if (this.ttsActiveBtn) {
+      this.ttsActiveBtn.classList.remove('playing', 'loading');
+      this.ttsActiveBtn.disabled = false;
+      this.ttsActiveBtn.innerHTML = `🔊 <span>${this.escapeHtml(this.t('tts_speak'))}</span>`;
+      this.ttsActiveBtn = null;
+    }
+  },
+
+  getInjectItemsFromMsg(msg) {
+    if (!msg) return [];
+    try {
+      const p = JSON.parse(msg.content || '{}');
+      const arr = p?.studio_inject_items || p?.result?.studio_inject_items;
+      if (Array.isArray(arr) && arr.length > 0) return arr;
+      const single = p?.studio_inject_item || p?.result?.studio_inject_item;
+      if (single && single.value) return [single];
+    } catch (e) {}
+    return [];
+  },
+
+  async speakInjectCard(msgIdx, cardIdx, btn) {
+    const msg = this.helperConversation[msgIdx] || this.conversation[msgIdx];
+    const items = this.getInjectItemsFromMsg(msg);
+    const item = items[cardIdx];
+    if (!item || !item.value) return;
+    const spoken = [item.title, item.genre, item.value, item.notes].filter(Boolean).join('. ');
+    await this.speakText(spoken, btn, this.helperSessionId || this.chatSessionId || '');
+  },
+
+  async speakBubble(scope, msgIdx, btn) {
+    const conv = (scope === 'helper') ? this.helperConversation : this.conversation;
+    const msg = conv[msgIdx];
+    const text = String(msg?.content || '').trim();
+    if (!text) return;
+    const sid = (scope === 'helper') ? this.helperSessionId : this.chatSessionId;
+    await this.speakText(text, btn, sid || '');
+  },
+
+  async speakText(text, btn, sessionId = '') {
+    if (!text) return;
+    if (this.ttsActiveBtn === btn && (btn.classList.contains('playing') || btn.classList.contains('loading'))) {
+      this.stopTts();
+      return;
+    }
+
+    this.stopTts();
+    const mySeq = ++this.ttsSeq;
+    this.ttsJobCancelled = false;
+    this.ttsActiveBtn = btn;
+    btn.classList.add('loading');
+    btn.disabled = true;
+    btn.innerHTML = `⏳ <span>${this.escapeHtml(this.t('tts_loading'))}</span>`;
+
+    // Unlock audio element synchronously once per session inside user tap gesture (with handlers cleared!)
+    const audioEl = document.getElementById('stTtsAudioEl');
+    if (audioEl && !this.ttsAudioUnlocked) {
+      try {
+        audioEl.onended = null;
+        audioEl.onerror = null;
+        audioEl.src = 'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
+        await audioEl.play().catch(() => {});
+        audioEl.pause();
+        this.ttsAudioUnlocked = true;
+      } catch (e) {}
+    }
+
+    try {
+      const req = await this.api('chatty_api.php', {
+        action: 'tts_request',
+        chat_session_id: sessionId || '',
+        text,
+        voice: 'auto',
+        model: 'auto',
+        lang: this.lang || 'en'
+      });
+      if (this.ttsSeq !== mySeq) return;
+      if (!req || req.error) throw new Error(req?.error || 'TTS failed');
+
+      let audioUrl = req.audio_url || '';
+      if (req.status === 'processing' && req.job_key) {
+        const deadline = Date.now() + 65000;
+        while (Date.now() < deadline) {
+          if (this.ttsSeq !== mySeq) return;
+          await new Promise(r => setTimeout(r, 1500));
+          if (this.ttsSeq !== mySeq) return;
+          const p = await this.api('chatty_api.php', { action: 'tts_poll', job_key: req.job_key }, 'GET');
+          if (this.ttsSeq !== mySeq) return;
+          if (!p || p.error) throw new Error(p?.error || 'TTS polling failed');
+          if (p.status === 'done' && p.audio_url) {
+            audioUrl = p.audio_url;
+            break;
+          }
+          if (p.status === 'failed') {
+            throw new Error(p.error || 'TTS generation failed');
+          }
+        }
+      }
+      if (!audioUrl) throw new Error('TTS timed out');
+      if (this.ttsSeq !== mySeq) return;
+
+      btn.disabled = false;
+      btn.classList.remove('loading');
+      btn.classList.add('playing');
+      btn.innerHTML = `⏹ <span>${this.escapeHtml(this.t('tts_stop'))}</span>`;
+
+      if (audioEl) {
+        audioEl.onended = () => { if (this.ttsSeq === mySeq) this.stopTts(); };
+        audioEl.onerror = () => { if (this.ttsSeq === mySeq) this.stopTts(); };
+        audioEl.src = audioUrl;
+        const bar = document.getElementById('stTtsBar');
+        if (document.getElementById('studioHelperModal')?.classList.contains('open')) {
+          this.refreshHelperPolli(false);
+        }
+        try {
+          await audioEl.play();
+        } catch (playErr) {
+          if (this.ttsSeq !== mySeq) return;
+          if (bar) bar.classList.add('open');
+        }
+      }
+    } catch (e) {
+      if (this.ttsSeq === mySeq) {
+        this.stopTts();
+        this.toast('TTS error: ' + e.message, 'error');
+      }
+    }
+  },
+
+  // ── Guided Helper Modal (🪄 Anime Style & 🔮 Story/Franchise Oracle) ───────
+  async refreshHelperPolli(sync = false) {
+    if (!this.helperSessionId) {
+      this.renderHelperPolli(null);
+      return;
+    }
+    try {
+      const res = await this.api('chatty_api.php', {
+        action: 'get_session_polli_requests',
+        session_id: this.helperSessionId,
+        sync: sync ? 1 : 0
+      }, 'GET');
+      if (res && res.success) {
+        this.renderHelperPolli(res);
+      }
+    } catch (e) {}
+  },
+
+  async syncHelperPolliBilling(btnEl) {
+    if (btnEl) { btnEl.disabled = true; btnEl.textContent = this.t('syncing'); }
+    try {
+      const res = await this.api('chatty_api.php', {
+        action: 'sync_polli_usage',
+        session_id: this.helperSessionId || ''
+      });
+      const sync = res?.sync || {};
+      this.toast(sync.ok ? `Billing synced (${sync.matched_new || 0} matched)` : (sync.error || 'Sync finished'), sync.error ? 'error' : 'info');
+      if (res?.breakdown) {
+        this.lastHelperPolliSig = '';
+        this.renderHelperPolli(res.breakdown);
+      } else {
+        await this.refreshHelperPolli(false);
+      }
+      this.refreshBalanceBanner();
+    } catch (e) {
+      this.toast('Sync failed: ' + e.message, 'error');
+    } finally {
+      if (btnEl) {
+        btnEl.disabled = false;
+        btnEl.innerHTML = `<i class="bi bi-arrow-clockwise"></i> <span>${this.escapeHtml(this.t('sync_billing'))}</span>`;
+      }
+    }
+  },
+
+  renderHelperPolli(polli) {
+    const sumEl = document.getElementById('helperPolliSummary');
+    const tblWrap = document.getElementById('helperPolliTableWrap');
+    if (!sumEl || !tblWrap) return;
+
+    const ps = polli?.run_summary || null;
+    const reqs = Array.isArray(polli?.requests) ? polli.requests : [];
+    const sig = ps ? JSON.stringify([ps.total_calls, ps.matched_calls, ps.total_cost_pollen, ps.total_tokens, ps.account_balance, reqs.length, reqs.map(r => r.cost_pollen)]) : 'empty';
+    if (sig === this.lastHelperPolliSig) return;
+    this.lastHelperPolliSig = sig;
+
+    if (!ps || !ps.total_calls) {
+      const ab = ps?.account_balance || {};
+      const balStr = (ab.total !== null && ab.total !== undefined) ? ` · Bal: ${this.fmtPollen(ab.total)} P` : '';
+      sumEl.innerHTML = `🌸 <span style="color:var(--text-dim);">Cost: — · 0 call(s)${this.escapeHtml(balStr)}</span>`;
+      tblWrap.innerHTML = `<div style="font-size:0.66rem;color:var(--text-dim);padding:6px 2px;">No API calls recorded in this session yet.</div>`;
+      return;
+    }
+
+    const costStr = (ps.matched_calls > 0 || ps.total_cost_pollen > 0)
+      ? `<strong style="color:var(--green);">${this.fmtPollen(ps.total_cost_pollen)} P</strong>`
+      : `<span style="color:var(--text-dim);">pending</span>`;
+    const tkStr = ps.total_tokens > 0
+      ? `${this.fmtTk(ps.prompt_tokens)}/${this.fmtTk(ps.completion_tokens)}`
+      : '—';
+    const ab = ps.account_balance || {};
+    const balStr = (ab.total !== null && ab.total !== undefined)
+      ? ` · Bal: <strong>${this.fmtPollen(ab.total)} P</strong>`
+      : '';
+
+    sumEl.innerHTML = `🌸 Cost: ${costStr} · ${tkStr} tok · ${ps.total_calls} call(s)${balStr}`;
+
+    const prevScroll = tblWrap.scrollTop;
+    tblWrap.innerHTML = `
+      <table class="st-polli-tbl">
+        <thead>
+          <tr><th>Time</th><th>Ref</th><th>Type</th><th>Model</th><th>Tokens</th><th>Cost</th></tr>
+        </thead>
+        <tbody>
+          ${reqs.map(rq => {
+            const ref = rq.sub_ref || rq.module_key || 'chat';
+            const tokCell = rq.total_tokens !== null
+              ? `${this.fmtTk(rq.prompt_tokens || 0)}/${this.fmtTk(rq.completion_tokens || 0)}`
+              : this.formatBytes(rq.resp_bytes || 0);
+            const costCell = rq.cost_pollen !== null
+              ? `${this.fmtPollen(rq.cost_pollen)} P`
+              : (rq.status === 'error' ? 'err' : '—');
+            const costClr = rq.cost_pollen !== null ? 'var(--green)' : (rq.status === 'error' ? 'var(--red)' : 'var(--text-dim)');
+            return `
+              <tr>
+                <td>${this.escapeHtml(this.formatEvTime(rq.started_at_ms))}</td>
+                <td><code>${this.escapeHtml(ref)}</code></td>
+                <td>${this.escapeHtml(rq.media_type || 'text')}</td>
+                <td>${this.escapeHtml(rq.model || rq.requested_model || '?')}</td>
+                <td>${this.escapeHtml(tokCell)}</td>
+                <td style="color:${costClr};">${this.escapeHtml(costCell)}</td>
+              </tr>`;
+          }).join('')}
+        </tbody>
+      </table>
+    `;
+    tblWrap.scrollTop = prevScroll;
+  },
+
+    getHelperSessionKind() {
+    return this.helperPreset === 'franchise_oracle' ? 'studio_story' : 'studio_style';
+  },
+
+  getHelperGeneratorConfigId() {
+    return this.helperPreset === 'franchise_oracle' ? 'studio_franchise_oracle_v1' : 'studio_style_mastermind_v1';
+  },
+
+  getHelperModelStorageKey(preset = null) {
+    return 'sage_studio_helper_model_' + (preset || this.helperPreset || 'style_mastermind');
+  },
+
+  onHelperModelChange() {
+    const sel = document.getElementById('helperModelSelect');
+    if (!sel) return;
+    this.helperSelectedModel = sel.value || '';
+    try { localStorage.setItem(this.getHelperModelStorageKey(), this.helperSelectedModel); } catch (e) {}
+    const disp = this.helperSelectedModel || `${this.t('helper_model_default')} (${this.selectedModel})`;
+    this.toast(`Helper model: ${disp}`, 'info');
+  },
+
+  async openHelperModal(preset, targetFieldId, targetKey) {
+    this.helperPreset = preset;
+    this.helperTargetFieldId = targetFieldId;
+    this.helperTargetKey = targetKey || (preset === 'franchise_oracle' ? 'story_idea' : 'style_vibe');
+    this.helperLatestDraft = null;
+    this.resetFeedState('helper');
+    try { this.helperSelectedModel = localStorage.getItem(this.getHelperModelStorageKey(preset)) || ''; } catch (e) { this.helperSelectedModel = ''; }
+    this.populateHelperModelSelect();
+
+    const modal = document.getElementById('studioHelperModal');
+    const titleEl = document.getElementById('helperModalTitle');
+    const ta = document.getElementById('helperChatInput');
+    if (titleEl) {
+      titleEl.innerHTML = preset === 'franchise_oracle'
+        ? `🔮 <span>${this.escapeHtml(this.t('helper_story_title'))}</span>`
+        : `🪄 <span>${this.escapeHtml(this.t('helper_style_title'))}</span>`;
+    }
+    if (ta) {
+      ta.placeholder = this.t(preset === 'franchise_oracle' ? 'helper_story_ph' : 'helper_style_ph');
+    }
+    if (modal) modal.classList.add('open');
+
+    await this.loadHelperSessions();
+    if (ta) ta.focus();
+  },
+
+  closeHelperModal() {
+    this.stopTts();
+    const modal = document.getElementById('studioHelperModal');
+    if (modal) modal.classList.remove('open');
+    if (this.helperPollTimer) {
+      clearInterval(this.helperPollTimer);
+      this.helperPollTimer = null;
+    }
+  },
+
+  async loadHelperSessions() {
+    const kind = this.getHelperSessionKind();
+    const picker = document.getElementById('helperSessPicker');
+    try {
+      const res = await this.api('chatty_api.php', { action: 'list_chat_sessions', session_kind: kind, page: 1, limit: 20 }, 'GET');
+      this.helperSessions = res.chat_sessions || [];
+      if (picker) {
+        if (this.helperSessions.length > 0) {
+          picker.innerHTML = this.helperSessions.map(s => `<option value="${this.escapeHtml(s.id)}">${this.escapeHtml(s.title || 'Session')}</option>`).join('');
+          this.helperSessionId = this.helperSessions[0].id;
+          picker.value = this.helperSessionId;
+          await this.loadHelperChat(this.helperSessionId);
+        } else {
+          this.newHelperChat(true);
+        }
+      }
+    } catch (e) {
+      this.newHelperChat(true);
+    }
+  },
+
+  async onPickHelperChat() {
+    const val = document.getElementById('helperSessPicker')?.value;
+    if (val) {
+      this.helperSessionId = val;
+      this.resetFeedState('helper');
+      await this.loadHelperChat(val);
+    }
+  },
+
+  newHelperChat(silent = false) {
+    if (this.helperPollTimer) { clearInterval(this.helperPollTimer); this.helperPollTimer = null; }
+    this.helperIsGenerating = false;
+    this.helperLatestDraft = null;
+    this.resetFeedState('helper');
+    this.helperSessionId = this.generateUUID();
+    this.helperConversation = [];
+    this.lastHelperPolliSig = '';
+    this.renderHelperPolli(null);
+    this.updateHelperSendButton();
+    this.renderHelperFeed();
+    const picker = document.getElementById('helperSessPicker');
+    if (picker) {
+      const opt = document.createElement('option');
+      opt.value = this.helperSessionId;
+      opt.textContent = this.helperPreset === 'franchise_oracle' ? 'New Story Session' : 'New Style Session';
+      opt.selected = true;
+      picker.prepend(opt);
+    }
+    if (!silent) this.toast(this.t('toast_new_chat'), 'info');
+  },
+
+  async loadHelperChat(sessId) {
+    try {
+      const res = await this.api('chatty_api.php', { action: 'load_chat', session_id: sessId, include_polli: 1 }, 'GET');
+      if (this.helperSessionId !== sessId) return;
+      if (res && res.error) console.error('loadHelperChat error:', res.error);
+      this.helperConversation = Array.isArray(res?.conversation) ? res.conversation : [];
+      this.helperIsGenerating = !!res?.is_generating;
+      this.renderHelperFeed();
+      this.updateHelperSendButton();
+      try { this.refreshLatestHelperDraft(); } catch (e) { console.error(e); }
+      try {
+        if (res && res.polli) this.renderHelperPolli(res.polli);
+        else this.refreshHelperPolli(false);
+      } catch (e) { console.error(e); }
+      if (this.helperIsGenerating && !this.helperPollTimer) {
+        this.startHelperPoll();
+      } else if (!this.helperIsGenerating && this.helperPollTimer) {
+        clearInterval(this.helperPollTimer);
+        this.helperPollTimer = null;
+      }
+    } catch (e) {
+      console.error('loadHelperChat exception:', e);
+    }
+  },
+
+  refreshLatestHelperDraft() {
+    let latest = null;
+    for (let i = this.helperConversation.length - 1; i >= 0; i--) {
+      const m = this.helperConversation[i];
+      if (m.role === 'tool') {
+        const items = this.getInjectItemsFromMsg(m);
+        if (items.length === 1 && items[0].value) {
+          latest = items[0];
+          break;
+        }
+        if (items.length > 1) {
+          // Multiple choices presented; user should pick directly on the card
+          latest = null;
+          break;
+        }
+      }
+    }
+    this.helperLatestDraft = latest;
+    const applyBtn = document.getElementById('helperApplyLatestBtn');
+    if (applyBtn) applyBtn.style.display = latest ? 'inline-flex' : 'none';
+  },
+
+  buildHelperContextHint() {
+    const snap = this.snapshotKickstarterValues();
+    const v = snap.vals || {};
+    const bits = [];
+    if (v.episodes) {
+      const epN = parseInt(v.episodes, 10) || 1;
+      bits.push(epN <= 1 ? 'Format: One-Shot (1 episode)' : `Format: Season (${epN} episodes)`);
+    }
+    if (v.comic_language) bits.push(`Comic Language: ${v.comic_language}`);
+
+    const styleVal = String(v.style_vibe || v.visual_style || v.style || '').trim();
+    const storyVal = String(v.story_idea || v.premise || v.concept || v.story || '').trim();
+
+    if (this.helperPreset === 'franchise_oracle' && styleVal) {
+      bits.push(`Chosen Visual Style:\n${styleVal.slice(0, 1000)}`);
+    }
+    if (this.helperPreset === 'style_mastermind' && storyVal) {
+      bits.push(`Current Story Idea (user's chosen/entered concept—use this to tailor visual style suggestions and preview scenes):\n${storyVal.slice(0, 2500)}`);
+    }
+    return bits.length ? (`Order Form Context:\n- ` + bits.join('\n- ')) : '';
+  },
+
+  useHelperQuickChip(encodedText) {
+    const ta = document.getElementById('helperChatInput');
+    if (!ta) return;
+    ta.value = decodeURIComponent(encodedText);
+    this.sendHelperChat();
+  },
+
+  onHelperKey(e) {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      this.handleHelperSendOrStop();
+    }
+  },
+
+  handleHelperSendOrStop() {
+    if (this.helperIsGenerating) this.stopHelperChat();
+    else this.sendHelperChat();
+  },
+
+  async stopHelperChat() {
+    try {
+      await this.api('chatty_api.php', { action: 'stop_waiting', chat_session_id: this.helperSessionId });
+      this.helperIsGenerating = false;
+      if (this.helperPollTimer) { clearInterval(this.helperPollTimer); this.helperPollTimer = null; }
+      this.updateHelperSendButton();
+      this.toast(this.t('toast_stopped'), 'info');
+    } catch (e) {}
+  },
+
+  async sendHelperChat() {
+    const ta = document.getElementById('helperChatInput');
+    if (!ta) return;
+    const text = ta.value.trim();
+    if (!text || this.helperIsGenerating) return;
+
+    ta.value = '';
+    ta.style.height = 'auto';
+    if (!this.helperSessionId) this.helperSessionId = this.generateUUID();
+
+    this.helperConversation.push({ role: 'user', content: text, id: 'temp_' + Date.now() });
+    this.helperIsGenerating = true;
+    this.lastHelperPolliSig = '';
+    this.renderHelperPolli(null);
+    this.updateHelperSendButton();
+    this.renderHelperFeed();
+
+    const sysParts = [this.assistantLangInstruction(), this.buildHelperContextHint()].filter(Boolean);
+
+    try {
+      const res = await this.api('chatty_api.php', {
+        action: 'send_message',
+        chat_session_id: this.helperSessionId,
+        session_kind: this.getHelperSessionKind(),
+        message: text,
+        settings: {
+          model: this.helperSelectedModel || this.selectedModel,
+          fallback_model: this.selectedFallbackModel || (this.helperSelectedModel && this.helperSelectedModel !== this.selectedModel ? this.selectedModel : ''),
+          system_prompt: sysParts.join('\n\n'),
+          generator_config_id: this.getHelperGeneratorConfigId(),
+          session_kind: this.getHelperSessionKind(),
+          agent_mode: true,
+          tool_protocol: 'auto',
+          tool_profile: 'production',
+          tool_loading: 'all',
+          audience_level: 'creator',
+          max_steps: 10,
+          max_seconds: 240
+        }
+      });
+      if (!res || res.error || res.ok === false) {
+        throw new Error(res?.error || 'Failed to send');
+      }
+      this.startHelperPoll();
+    } catch (e) {
+      this.toast('Helper error: ' + e.message, 'error');
+      this.helperIsGenerating = false;
+      this.updateHelperSendButton();
+    }
+  },
+
+  startHelperPoll() {
+    if (this.helperPollTimer) clearInterval(this.helperPollTimer);
+    this.helperPollTimer = setInterval(async () => {
+      const sid = this.helperSessionId;
+      if (!sid) return;
+      try {
+        const res = await this.api('chatty_api.php', { action: 'load_chat', session_id: sid, include_polli: 1 }, 'GET');
+        if (this.helperSessionId !== sid) return;
+        if (!res || res.ok === false || res.error) return;
+        this.helperIsGenerating = !!res.is_generating;
+        if (Array.isArray(res.conversation)) this.helperConversation = res.conversation;
+        this.renderHelperFeed();
+        this.updateHelperSendButton();
+        try { this.refreshLatestHelperDraft(); } catch (e) { console.error(e); }
+        try { if (res.polli) this.renderHelperPolli(res.polli); } catch (e) { console.error(e); }
+        if (!this.helperIsGenerating) {
+          clearInterval(this.helperPollTimer);
+          this.helperPollTimer = null;
+        }
+      } catch (e) {
+        clearInterval(this.helperPollTimer);
+        this.helperPollTimer = null;
+        this.helperIsGenerating = false;
+        this.updateHelperSendButton();
+      }
+    }, 1500);
+  },
+
+  updateHelperSendButton() {
+    const btn = document.getElementById('btnHelperSend');
+    const icon = document.getElementById('helperSendIcon');
+    if (!btn || !icon) return;
+    if (this.helperIsGenerating) {
+      btn.classList.add('stop');
+      icon.className = 'bi bi-stop-fill';
+    } else {
+      btn.classList.remove('stop');
+      icon.className = 'bi bi-send-fill';
+    }
+  },
+    getStoryIdeaValue() {
+    // 1. Direct ID lookups on Kickstarter textareas
+    const directIds = ['ksField_story_idea', 'ksField_premise', 'ksField_concept', 'ksField_story'];
+    for (const id of directIds) {
+      const el = document.getElementById(id);
+      if (el && typeof el.value === 'string' && el.value.trim() !== '') {
+        return el.value.trim();
+      }
+    }
+    // 2. Query selector on data-key attributes
+    const byKey = document.querySelector('textarea[data-key="story_idea"], textarea[data-key="premise"], textarea[data-key="concept"], textarea[data-key="story"], [data-key="story_idea"]');
+    if (byKey && typeof byKey.value === 'string' && byKey.value.trim() !== '') {
+      return byKey.value.trim();
+    }
+    // 3. Textarea linked to the 🔮 story helper button
+    const oracleBtn = document.querySelector('.f-helper-btn:not(.style)');
+    if (oracleBtn) {
+      const parentGroup = oracleBtn.closest('.f-group') || oracleBtn.closest('.st-card');
+      const ta = parentGroup?.querySelector('textarea');
+      if (ta && typeof ta.value === 'string' && ta.value.trim() !== '') {
+        return ta.value.trim();
+      }
+    }
+    // 4. Kickstarter snapshot fallback
+    try {
+      const snap = this.snapshotKickstarterValues?.() || {};
+      const v = snap.vals || {};
+      for (const k of ['story_idea', 'premise', 'concept', 'story']) {
+        if (v[k] && String(v[k]).trim() !== '') return String(v[k]).trim();
+      }
+    } catch (e) {}
+    return '';
+  },
+
+  renderHelperFeed() {
+    const feed = document.getElementById('helperChatFeed');
+    if (!feed) return;
+    if (!this.helperConversation.length) {
+      const isStory = (this.helperPreset === 'franchise_oracle');
+      const storyVal = this.getStoryIdeaValue();
+      const hasStoryIdea = !isStory && (storyVal.length > 0);
+
+      const chips = (STUDIO_I18N[this.lang]?.[isStory ? 'helper_chips_story' : 'helper_chips_style'])
+        || STUDIO_I18N.en[isStory ? 'helper_chips_story' : 'helper_chips_style'] || [];
+
+      let storyHighlightHtml = '';
+      if (hasStoryIdea) {
+        const label = this.t('helper_chip_match_story') || '✨ Propose 3 visual styles tailored to my story idea';
+        const promptText = this.t('helper_chip_match_story_prompt') || 'Please analyze my story idea above, propose 3 contrasting visual style directions tailored to its mood and world, and immediately generate preview images with studio_generate_style_previews so I can compare them in a live gallery!';
+        const snippet = storyVal.length > 55 ? (storyVal.slice(0, 52) + '...') : storyVal;
+        storyHighlightHtml = `
+          <button type="button" class="st-quick-chip highlight" onclick="ST.useHelperQuickChip('${encodeURIComponent(promptText)}')">
+            <span style="display:block;">${this.escapeHtml(label)}</span>
+            <small style="display:block;font-size:0.65rem;opacity:0.85;margin-top:2px;font-weight:400;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">(${this.escapeHtml(snippet)})</small>
+          </button>`;
+      }
+
+      feed.innerHTML = `
+        <div class="st-card" style="max-width:620px;margin:18px auto;text-align:center;">
+          <div style="font-size:30px;margin-bottom:6px;">${isStory ? '🔮' : '🪄'}</div>
+          <div style="font-weight:700;font-size:1rem;color:var(--text-bright);">
+            ${this.escapeHtml(this.t(isStory ? 'helper_story_title' : 'helper_style_title'))}
+          </div>
+          <p style="font-size:0.82rem;color:var(--text-dim);margin-top:6px;">
+            ${this.escapeHtml(this.t(isStory ? 'helper_story_welcome' : 'helper_style_welcome'))}
+          </p>
+          <div class="st-quick-chips">
+            ${storyHighlightHtml}
+            ${chips.map(c => `<button type="button" class="st-quick-chip" onclick="ST.useHelperQuickChip('${encodeURIComponent(c)}')">${this.escapeHtml(c)}</button>`).join('')}
+          </div>
+        </div>`;
+      return;
+    }
+
+    this.renderFeedIncremental(feed, this.helperConversation, {
+      scope: 'helper',
+      isGenerating: this.helperIsGenerating,
+      autoLoadLatestGallery: true
+    });
+  },
+
+  applyInjectedFromTool(msgIdx, cardIdx = 0) {
+    const msg = this.helperConversation[msgIdx] || this.conversation[msgIdx];
+    if (!msg) return;
+    const items = this.getInjectItemsFromMsg(msg);
+    const inj = items[cardIdx] || items[0];
+    if (inj && inj.value) {
+      this.injectValueIntoOrderForm(inj.value, inj.target_field);
+    }
+  },
+
+  applyLatestHelperDraft() {
+    if (this.helperLatestDraft && this.helperLatestDraft.value) {
+      this.injectValueIntoOrderForm(this.helperLatestDraft.value, this.helperLatestDraft.target_field);
+    }
+  },
+
+  applyMessageText(scope, msgIdx) {
+    const conv = (scope === 'helper') ? this.helperConversation : this.conversation;
+    const txt = String(conv[msgIdx]?.content || '').trim();
+    if (!txt) return;
+    this.injectValueIntoOrderForm(txt, this.helperTargetKey);
+  },
+
+  injectValueIntoOrderForm(val, targetFieldKey = null) {
+    const targetEl = (this.helperTargetFieldId && document.getElementById(this.helperTargetFieldId))
+      || (targetFieldKey ? document.getElementById(`ksField_${targetFieldKey}`) : null);
+    if (!targetEl) {
+      this.toast('Target order field not found', 'error');
+      return;
+    }
+    targetEl.value = String(val).trim();
+    targetEl.dispatchEvent(new Event('input'));
+    this.closeHelperModal();
+    targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    targetEl.focus();
+    this.toast(this.t('helper_applied_toast'), 'info');
+  },
+
+    escapeHtml(str) {
+    if (str === null || str === undefined) return '';
     return String(str)
       .replace(/&/g, '&amp;')
       .replace(/</g, '&lt;')
@@ -3690,9 +5022,12 @@ document.addEventListener('click', (e) => {
   if (wrap && !wrap.contains(e.target)) ST.closeMenu();
 });
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') { ST.closeMenu(); ST.closeContinuityGuideModal(); ST.resolveCreditModal(false); ST.closeUpdaterModal(); }
+  if (e.key === 'Escape') { ST.closeMenu(); ST.closeHelperModal(); ST.closeMiniGraphModal(); ST.closeContinuityGuideModal(); ST.resolveCreditModal(false); ST.closeUpdaterModal(); }
 });
 document.addEventListener('DOMContentLoaded', () => ST.init());
 </script>
+
+<?php //echo $eruda ?? ''; ?>
+
 </body>
 </html>

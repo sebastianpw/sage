@@ -4,6 +4,7 @@ require_once __DIR__ . '/bootstrap.php';
 require_once __DIR__ . '/env_locals.php';
 require_once dirname(__DIR__) . '/src/Service/AgentToolService.php';
 require_once dirname(__DIR__) . '/src/Service/RecipeEngine.php';
+require_once dirname(__DIR__) . '/src/Service/StudioHelperService.php';
 
 if (session_status() === PHP_SESSION_NONE) {
     session_start();
@@ -80,6 +81,8 @@ try { $pdo->exec("ALTER TABLE chatty_session_settings ADD COLUMN fallback_model 
 
 try { $pdo->exec("ALTER TABLE chatty_chat_sessions ADD COLUMN is_generating TINYINT(1) DEFAULT 0"); } catch (\Exception $e) {}
 try { $pdo->exec("ALTER TABLE chatty_chat_sessions ADD COLUMN plan_json MEDIUMTEXT DEFAULT NULL"); } catch (\Exception $e) {}
+try { $pdo->exec("ALTER TABLE chatty_chat_sessions ADD COLUMN session_kind VARCHAR(32) NOT NULL DEFAULT 'chat'"); } catch (\Exception $e) {}
+try { $pdo->exec("ALTER TABLE chatty_session_settings ADD COLUMN generator_config_id VARCHAR(255) DEFAULT NULL"); } catch (\Exception $e) {}
 
 try { $pdo->exec("ALTER TABLE chatty_conversation ADD COLUMN tool_calls_json MEDIUMTEXT DEFAULT NULL"); } catch (\Exception $e) {}
 try { $pdo->exec("ALTER TABLE chatty_conversation ADD COLUMN tool_call_id VARCHAR(100) DEFAULT NULL"); } catch (\Exception $e) {}
@@ -88,6 +91,22 @@ try { $pdo->exec("ALTER TABLE chatty_conversation ADD COLUMN tool_name VARCHAR(1
 $data = json_decode(file_get_contents('php://input'), true) ?: [];
 $action = $_GET['action'] ?? $data['action'] ?? '';
 
+function chattyExtractMapRunIdsForSession(PDO $pdo, int $userId, string $sessionId): array {
+    $ids = [];
+    try {
+        $st = $pdo->prepare("SELECT content FROM chatty_conversation WHERE user_id = ? AND session_id = ? AND role = 'tool' AND content LIKE '%map_run_id%'");
+        $st->execute([$userId, $sessionId]);
+        foreach ($st->fetchAll(PDO::FETCH_COLUMN) as $raw) {
+            if (preg_match_all('/"map_run_id"\s*:\s*(\d+)/', (string)$raw, $m)) {
+                foreach ($m[1] as $idStr) {
+                    $v = (int)$idStr;
+                    if ($v > 0) $ids[$v] = $v;
+                }
+            }
+        }
+    } catch (\Throwable $e) {}
+    return array_values($ids);
+}
 function formatConversationRow(array $row): array {
     return [
         'id' => (int)$row['id'],
@@ -296,8 +315,8 @@ function chattySeedDefaultKickstarters(PDO $pdo, int $userId, bool $force = fals
                 ['key' => 'comic_language', 'label' => 'Comic Book Language', 'type' => 'select', 'required' => true, 'default' => 'en', 'options' => ['en', 'de', 'pt'], 'placeholder' => ''],
                 ['key' => 'episodes', 'label' => 'Number of Episodes', 'type' => 'number', 'required' => true, 'default' => '1', 'placeholder' => '1 for one-shot, or e.g. 4 for a season'],
                 ['key' => 'pages_per_episode', 'label' => 'Pages per Episode', 'type' => 'number', 'required' => true, 'default' => '35', 'placeholder' => 'e.g. 35'],
-                ['key' => 'style_vibe', 'label' => 'Visual Style / Vibe (Optional)', 'type' => 'textarea', 'required' => false, 'default' => '', 'placeholder' => 'Describe visual style, palette, medium...'],
-                ['key' => 'story_idea', 'label' => 'Story Idea / Preparation', 'type' => 'textarea', 'required' => true, 'default' => '', 'placeholder' => 'Paste or describe your story idea here, or attach a .md / .txt / .json file...'],
+                ['key' => 'style_vibe', 'label' => 'Visual Style / Vibe (Optional)', 'type' => 'textarea', 'required' => false, 'default' => '', 'helper_preset' => 'style_mastermind', 'placeholder' => 'Describe visual style, palette, medium...'],
+                ['key' => 'story_idea', 'label' => 'Story Idea / Preparation', 'type' => 'textarea', 'required' => true, 'default' => '', 'helper_preset' => 'franchise_oracle', 'placeholder' => 'Paste or describe your story idea here, or attach a .md / .txt / .json file...'],
             ],
             'prompt_template' => "Please start a new wtf workflow_id {{workflow_id}} (\"{{workflow_title}}\") with this prompt:\n\n"
                 . "Please let us do a {{episodes}}-episode ({{pages_per_episode}} pages per episode) comic book{{#if comic_language}} in language \"{{comic_language}}\"{{/if}} with truly iconic style.\n\n"
@@ -405,6 +424,14 @@ function chattySeedDefaultKickstarters(PDO $pdo, int $userId, bool $force = fals
                             }
                             if (($cf['key'] ?? '') === 'style_vibe' && ($cf['default'] ?? '') === 'I WISH TO USE AN ANIME STYLE THAT HAS A UNIQUE AND ICONIC VIBE.') {
                                 $cf['default'] = '';
+                                $fieldsDirty = true;
+                            }
+                            if (($cf['key'] ?? '') === 'style_vibe' && !isset($cf['helper_preset'])) {
+                                $cf['helper_preset'] = 'style_mastermind';
+                                $fieldsDirty = true;
+                            }
+                            if (($cf['key'] ?? '') === 'story_idea' && !isset($cf['helper_preset'])) {
+                                $cf['helper_preset'] = 'franchise_oracle';
                                 $fieldsDirty = true;
                             }
                         }
@@ -846,8 +873,10 @@ if ($action === 'load_state') {
     $stmt->execute([$userId]);
     $globalSettings = $stmt->fetch(PDO::FETCH_ASSOC) ?: [];
     
-    $stmt = $pdo->prepare("SELECT session_id as id, title, updated_at FROM chatty_chat_sessions WHERE user_id = ? ORDER BY updated_at DESC");
-    $stmt->execute([$userId]);
+    $sessionKind = trim((string)($_GET['session_kind'] ?? $data['session_kind'] ?? 'chat'));
+    if (!in_array($sessionKind, ['chat', 'studio_style', 'studio_story'], true)) $sessionKind = 'chat';
+    $stmt = $pdo->prepare("SELECT session_id as id, title, updated_at FROM chatty_chat_sessions WHERE user_id = ? AND COALESCE(session_kind, 'chat') = ? ORDER BY updated_at DESC");
+    $stmt->execute([$userId, $sessionKind]);
     $chatSessions = $stmt->fetchAll(PDO::FETCH_ASSOC);
     
     $currentSessionId = $chatSessions[0]['id'] ?? null;
@@ -947,14 +976,17 @@ if ($action === 'list_chat_sessions') {
     $limit = max(1, (int)($_GET['limit'] ?? $data['limit'] ?? 20));
     $offset = ($page - 1) * $limit;
 
-    $countStmt = $pdo->prepare("SELECT COUNT(*) FROM chatty_chat_sessions WHERE user_id = ?");
-    $countStmt->execute([$userId]);
+    $sessionKind = trim((string)($_GET['session_kind'] ?? $data['session_kind'] ?? 'chat'));
+    if (!in_array($sessionKind, ['chat', 'studio_style', 'studio_story'], true)) $sessionKind = 'chat';
+    $countStmt = $pdo->prepare("SELECT COUNT(*) FROM chatty_chat_sessions WHERE user_id = ? AND COALESCE(session_kind, 'chat') = ?");
+    $countStmt->execute([$userId, $sessionKind]);
     $total = (int)$countStmt->fetchColumn();
 
-    $stmt = $pdo->prepare("SELECT session_id as id, title, updated_at FROM chatty_chat_sessions WHERE user_id = ? ORDER BY updated_at DESC LIMIT ? OFFSET ?");
+    $stmt = $pdo->prepare("SELECT session_id as id, title, updated_at FROM chatty_chat_sessions WHERE user_id = ? AND COALESCE(session_kind, 'chat') = ? ORDER BY updated_at DESC LIMIT ? OFFSET ?");
     $stmt->bindValue(1, $userId, PDO::PARAM_INT);
-    $stmt->bindValue(2, $limit, PDO::PARAM_INT);
-    $stmt->bindValue(3, $offset, PDO::PARAM_INT);
+    $stmt->bindValue(2, $sessionKind, PDO::PARAM_STR);
+    $stmt->bindValue(3, $limit, PDO::PARAM_INT);
+    $stmt->bindValue(4, $offset, PDO::PARAM_INT);
     $stmt->execute();
     $chatSessions = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
@@ -999,6 +1031,7 @@ if ($action === 'load_chat') {
         'max_steps' => (int)($sessSettingsRow['max_steps'] ?? $globalSettings['max_steps'] ?? 15),
         'max_seconds' => (int)($sessSettingsRow['max_seconds'] ?? $globalSettings['max_seconds'] ?? 300),
         'audience_level' => normalizeAudienceLevel($sessSettingsRow['audience_level'] ?? $globalSettings['audience_level'] ?? 'creator'),
+        'generator_config_id' => $sessSettingsRow['generator_config_id'] ?? null,
     ];
 
     $stmt = $pdo->prepare("SELECT is_generating, plan_json FROM chatty_chat_sessions WHERE session_id = ? AND user_id = ?");
@@ -1007,13 +1040,25 @@ if ($action === 'load_chat') {
     $isGenerating = (bool)($sessRow['is_generating'] ?? false);
     $plan = !empty($sessRow['plan_json']) ? (json_decode($sessRow['plan_json'], true) ?: null) : null;
 
+    $polliPayload = null;
+    if (!empty($_GET['include_polli']) && $sessionId !== '') {
+        try {
+            require_once dirname(__DIR__) . '/src/Service/PolliTelemetry.php';
+            $tel = \App\Service\PolliTelemetry::getInstance();
+            $tel->syncIfStale(20);
+            $mrIds = chattyExtractMapRunIdsForSession($pdo, (int)$userId, (string)$sessionId);
+            $polliPayload = $tel->getChatSessionBreakdown((string)$sessionId, $mrIds);
+        } catch (\Throwable $e) {}
+    }
+
     echo json_encode([
         'success' => true,
         'conversation' => $conversation,
         'settings' => $settings,
         'plan' => $plan,
-        'is_generating' => $isGenerating
-    ]);
+        'is_generating' => $isGenerating,
+        'polli' => $polliPayload,
+    ], JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
     exit;
 }
 
@@ -1235,17 +1280,27 @@ if ($action === 'send_message') {
     $maxSeconds = max(10, min(3600, (int)($settings['max_seconds'] ?? 300)));
     $audienceLevel = normalizeAudienceLevel($settings['audience_level'] ?? 'creator');
     $fallbackModel = trim((string)($settings['fallback_model'] ?? ''));
+    $generatorConfigId = trim((string)($settings['generator_config_id'] ?? ''));
+    if ($generatorConfigId !== '') {
+        \App\Service\StudioHelperService::ensureDefaultGeneratorConfigs($pdo);
+    }
+    $sessionKind = trim((string)($data['session_kind'] ?? $settings['session_kind'] ?? 'chat'));
+    if (!in_array($sessionKind, ['chat', 'studio_style', 'studio_story'], true)) {
+        $sessionKind = 'chat';
+    }
 
     $stmt = $pdo->prepare("
-        INSERT INTO chatty_session_settings (session_id, user_id, model, fallback_model, system_prompt, agent_mode, tool_protocol, tool_profile, tool_loading, max_steps, max_seconds, audience_level)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO chatty_session_settings (session_id, user_id, model, fallback_model, system_prompt, generator_config_id, agent_mode, tool_protocol, tool_profile, tool_loading, max_steps, max_seconds, audience_level)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON DUPLICATE KEY UPDATE 
         model=VALUES(model), fallback_model=VALUES(fallback_model), system_prompt=VALUES(system_prompt),
+        generator_config_id=COALESCE(VALUES(generator_config_id), generator_config_id),
         agent_mode=VALUES(agent_mode), tool_protocol=VALUES(tool_protocol), tool_profile=VALUES(tool_profile), tool_loading=VALUES(tool_loading),
         max_steps=VALUES(max_steps), max_seconds=VALUES(max_seconds), audience_level=VALUES(audience_level)
     ");
     $stmt->execute([
         $sessionId, $userId, $settings['model'] ?? 'openai', $fallbackModel, $settings['system_prompt'] ?? '',
+        $generatorConfigId !== '' ? $generatorConfigId : null,
         $agentMode, $toolProtocol, $toolProfile, $toolLoading, $maxSteps, $maxSeconds, $audienceLevel
     ]);
 
@@ -1258,11 +1313,11 @@ if ($action === 'send_message') {
         $title = mb_substr($titleRaw, 0, 40);
         
         $stmt = $pdo->prepare("
-            INSERT INTO chatty_chat_sessions (session_id, user_id, title, updated_at, is_generating)
-            VALUES (?, ?, ?, NOW(), 1)
-            ON DUPLICATE KEY UPDATE title=VALUES(title), is_generating=1
+            INSERT INTO chatty_chat_sessions (session_id, user_id, title, session_kind, updated_at, is_generating)
+            VALUES (?, ?, ?, ?, NOW(), 1)
+            ON DUPLICATE KEY UPDATE title=VALUES(title), session_kind=VALUES(session_kind), is_generating=1
         ");
-        $stmt->execute([$sessionId, $userId, $title]);
+        $stmt->execute([$sessionId, $userId, $title, $sessionKind]);
     } else {
         $pdo->prepare("UPDATE chatty_chat_sessions SET updated_at = NOW(), is_generating = 1 WHERE session_id = ? AND user_id = ?")
             ->execute([$sessionId, $userId]);
@@ -1295,6 +1350,172 @@ if ($action === 'send_message') {
         'user_msg_id' => $userMsgId,
         'status' => 'processing'
     ]);
+    exit;
+}
+
+// ── STUDIO POLLINATIONS TTS (ASYNC VIA PYAPI + TEMP MP3 GC) ─────────────
+if ($action === 'tts_request') {
+    try {
+        $rawText = (string)($data['text'] ?? '');
+        $ttsChatSessionId = trim((string)($data['chat_session_id'] ?? ''));
+        $lang = strtolower(substr(trim((string)($data['lang'] ?? 'en')), 0, 2)) ?: 'en';
+        $rawVoice = preg_replace('/[^a-zA-Z0-9_-]/', '', strtolower(trim((string)($data['voice'] ?? 'auto')))) ?: 'auto';
+        $rawModel = trim((string)($data['model'] ?? 'auto')) ?: 'auto';
+
+        $cleanText = \App\Service\StudioHelperService::cleanTextForSpeech($rawText);
+        if ($cleanText === '') {
+            echo json_encode(['error' => 'No speakable text found.']);
+            exit;
+        }
+
+        $svc = new \App\Service\StudioHelperService($pdo);
+        $svc->gcTtsCache();
+        $target = $svc->resolveTtsTarget($lang, $rawModel, $rawVoice);
+        $model = $target['model'];
+        $voice = $target['voice'];
+
+        $cacheKey = $svc->computeTtsCacheKey($cleanText, $voice, $model, $lang);
+        if ($svc->getCachedTtsPath($cacheKey) !== null) {
+            echo json_encode([
+                'success' => true,
+                'status' => 'done',
+                'cached' => true,
+                'cache_key' => $cacheKey,
+                'model' => $model,
+                'voice' => $voice,
+                'audio_url' => '/chatty_api.php?action=tts_audio&key=' . $cacheKey,
+            ]);
+            exit;
+        }
+
+        $jobKey = bin2hex(random_bytes(12));
+        $jobFile = $svc->getTtsCacheDir() . "/job_{$jobKey}.json";
+        @file_put_contents($jobFile, json_encode([
+            'job_key' => $jobKey,
+            'user_id' => (int)$userId,
+            'status' => 'running',
+            'text' => $cleanText,
+            'chat_session_id' => $ttsChatSessionId,
+            'lang' => $lang,
+            'voice' => $voice,
+            'model' => $model,
+            'created_at' => time(),
+        ], JSON_UNESCAPED_UNICODE));
+
+        $pyapiUrl = rtrim($GLOBALS['WORDNET_PYAPI_URL'] ?? 'http://127.0.0.1:8009', '/');
+        $ch = curl_init($pyapiUrl . '/aiprovider/tts_bg');
+        curl_setopt($ch, CURLOPT_POST, 1);
+        curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode(['job_key' => $jobKey, 'user_id' => (int)$userId]));
+        curl_setopt($ch, CURLOPT_HTTPHEADER, ['Content-Type: application/json']);
+        curl_setopt($ch, CURLOPT_IPRESOLVE, CURL_IPRESOLVE_V4);
+        curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+        curl_setopt($ch, CURLOPT_TIMEOUT, 6);
+        $pyResp = curl_exec($ch);
+        $pyCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        curl_close($ch);
+
+        if ($pyResp === false || $pyCode < 200 || $pyCode >= 300) {
+            // Resilient async fallback if PyAPI hasn't auto-reloaded yet
+            $runner = dirname(__DIR__) . '/bash/studio_tts_bg_runner.php';
+            $phpBin = (defined('PHP_BINDIR') && is_executable(PHP_BINDIR . '/php')) ? (PHP_BINDIR . '/php') : 'php';
+            $ttsLog = dirname(__DIR__) . '/temp/studio_tts.log';
+            $cmd = 'nohup ' . escapeshellarg($phpBin) . ' ' . escapeshellarg($runner) . ' ' . escapeshellarg($jobKey) . ' ' . (int)$userId . ' >> ' . escapeshellarg($ttsLog) . ' 2>&1 < /dev/null &';
+            @shell_exec($cmd);
+        }
+
+        echo json_encode([
+            'success' => true,
+            'status' => 'processing',
+            'job_key' => $jobKey,
+        ]);
+    } catch (\Throwable $e) {
+        echo json_encode(['error' => $e->getMessage()]);
+    }
+    exit;
+}
+
+if ($action === 'tts_poll') {
+    $jobKey = preg_replace('/[^a-f0-9]/', '', (string)($_GET['job_key'] ?? $data['job_key'] ?? ''));
+    if ($jobKey === '') {
+        echo json_encode(['error' => 'Missing job_key']);
+        exit;
+    }
+    $svc = new \App\Service\StudioHelperService($pdo);
+    $jobFile = $svc->getTtsCacheDir() . "/job_{$jobKey}.json";
+    if (!is_file($jobFile)) {
+        echo json_encode(['error' => 'TTS job not found or expired.']);
+        exit;
+    }
+    $job = json_decode((string)@file_get_contents($jobFile), true);
+    if (!is_array($job) || (int)($job['user_id'] ?? 0) !== (int)$userId) {
+        echo json_encode(['error' => 'Unauthorized TTS job.']);
+        exit;
+    }
+    $status = (string)($job['status'] ?? 'running');
+    $createdAt = (int)($job['created_at'] ?? 0);
+    if ($status === 'running' && $createdAt > 0 && (time() - $createdAt) > 65) {
+        $status = 'failed';
+        $job['status'] = 'failed';
+        $job['error'] = 'TTS worker timed out or did not start (check temp/studio_tts.log).';
+        @file_put_contents($jobFile, json_encode($job, JSON_UNESCAPED_UNICODE));
+    }
+    $out = ['success' => true, 'status' => $status];
+    if ($status === 'done' && !empty($job['cache_key'])) {
+        $out['cache_key'] = $job['cache_key'];
+        $out['audio_url'] = '/chatty_api.php?action=tts_audio&key=' . $job['cache_key'];
+    } elseif ($status === 'failed') {
+        $out['error'] = $job['error'] ?? 'TTS failed';
+    }
+    echo json_encode($out);
+    exit;
+}
+
+if ($action === 'tts_audio') {
+    $key = preg_replace('/[^a-f0-9]/', '', (string)($_GET['key'] ?? ''));
+    $svc = new \App\Service\StudioHelperService($pdo);
+    $path = $svc->getCachedTtsPath($key);
+    if (!$path) {
+        http_response_code(404);
+        header('Content-Type: application/json');
+        echo json_encode(['error' => 'Audio file expired or not found']);
+        exit;
+    }
+    $size = filesize($path);
+    header('Content-Type: audio/mpeg');
+    header('Content-Length: ' . $size);
+    header('Accept-Ranges: bytes');
+    header('Cache-Control: private, max-age=300');
+    readfile($path);
+    exit;
+}
+
+if ($action === 'tts_gc') {
+    $svc = new \App\Service\StudioHelperService($pdo);
+    $deleted = $svc->gcTtsCache();
+    echo json_encode(['success' => true, 'deleted' => $deleted]);
+    exit;
+}
+
+if ($action === 'get_session_polli_requests') {
+    $sessionId = trim((string)($_GET['session_id'] ?? $data['session_id'] ?? ''));
+    require_once dirname(__DIR__) . '/src/Service/PolliTelemetry.php';
+    $tel = \App\Service\PolliTelemetry::getInstance();
+    if (!empty($_GET['sync']) || !empty($data['sync'])) {
+        $tel->syncIfStale(15);
+    }
+    $mrIds = $sessionId !== '' ? chattyExtractMapRunIdsForSession($pdo, (int)$userId, $sessionId) : [];
+    echo json_encode(['success' => true] + $tel->getChatSessionBreakdown($sessionId, $mrIds), JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+    exit;
+}
+
+if ($action === 'sync_polli_usage') {
+    require_once dirname(__DIR__) . '/src/Service/PolliTelemetry.php';
+    $tel = \App\Service\PolliTelemetry::getInstance();
+    $syncRes = $tel->syncUsage(true, 500);
+    $sessionId = trim((string)($_GET['session_id'] ?? $data['session_id'] ?? ''));
+    $mrIds = $sessionId !== '' ? chattyExtractMapRunIdsForSession($pdo, (int)$userId, $sessionId) : [];
+    $breakdown = $sessionId !== '' ? $tel->getChatSessionBreakdown($sessionId, $mrIds) : null;
+    echo json_encode(['success' => true, 'sync' => $syncRes, 'breakdown' => $breakdown], JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
     exit;
 }
 
